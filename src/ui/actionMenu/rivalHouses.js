@@ -8,9 +8,10 @@ import { ActionMenu } from './_ref.js';
 import { Names } from '../../core/names.js';
 import { RivalHouses } from '../../systems/rivalHouses.js';
 import { openRivalAudience } from './rivalAudience.js';
-import { esc, lede, bullets, chips, card, more } from './uiKit.js';
+import { esc, lede, bullets, chips, card, more, rowList, price } from './uiKit.js';
 import { Utils } from '../../core/utils.js';
 import { MaimMarks } from '../../systems/maimMarks.js';
+import { PlayerSchemes } from '../../systems/playerSchemes.js';
 
 const NOTE = 'font-size: 11px; color: #9d937c;';
 
@@ -61,6 +62,49 @@ function headCard(v, rival = null) {
     return card(body, { icon: '🏰', title: `${esc(v.name)}, ${v.age}${marks ? ` · <span style="color:#e0846a;">${esc(marks)}</span>` : ''}`, side: `<span title="Their feud with your House, 0–100">${feudLabel(v.feud)} · feud ${v.feud}</span>`, tone });
 }
 
+/** A move against a House, as a row routed through rivalSchemesAct (greyed with the reason when it cannot be done). */
+function schemeRow(icon, name, desc, op, args, why = null, side = '', tone = '') {
+    return { icon, name, desc, side, tone, off: !!why, why: why ? esc(why) : desc, act: 'rivalSchemesAct', args: [op, ...args] };
+}
+
+/** "Schemes & agents" against one House (systems/playerSchemes.js): plots in hand, people planted, what they tell you, what can be set going. */
+function schemesHtml(player, world, rival) {
+    const v = PlayerSchemes.view(player, world, rival);
+    if (!v) return '';
+    const gold = player.gold || 0;
+    const key = v.key;
+    let body = '';
+    if (v.intel) {
+        const i = v.intel;
+        const facts = [`💰 Their purse: ${Utils.formatGold(i.gold)}g${i.guards ? ` · ${i.guards} guards` : ''}`, `🧭 ${esc(i.doing)}${i.intent ? ` — ${esc(i.intent)}` : ''}`];
+        if (i.ambition) facts.push(`${i.ambition.icon || ''} Set on: ${esc(i.ambition.name)}`);
+        facts.push(i.plots.length ? `🗡️ Plotting against you: ${i.plots.map(p => `${esc(String(p.type).replace(/_/g, ' '))}${p.target ? ` (${esc(p.target)})` : ''}, day ${p.dueDay}`).join('; ')}` : '🗡️ No plot against you in hand.');
+        if (i.agents) facts.push(`🕵️ They keep ${i.agents} ${i.agents === 1 ? 'person' : 'people'} in your towns.`);
+        body += `<div style="${NOTE}">Word from your informant, day ${i.day}:</div>` + bullets(facts);
+    }
+    const rows = [];
+    for (const p of v.plots) {
+        rows.push({ icon: p.icon, name: `${esc(p.name)}${p.target ? ` (${esc(p.target.who === 'head' ? 'the head' : p.target.name)})` : ''} · ${esc(p.where)}`, desc: `Through ${esc(p.agent.name)}, ${esc(p.agent.role)} of ${esc(p.agent.town)} · ${p.days} day${p.days === 1 ? '' : 's'} to go · ${p.chance}% by your reckoning`, side: 'in hand' });
+        rows.push(schemeRow('✋', 'Call it off', 'What was paid is gone.', 'abandon', [key, p.id]));
+    }
+    for (const a of v.agents) {
+        rows.push({ icon: a.icon, name: `${esc(a.name)}, ${esc(a.role)} of ${esc(a.town)}`, desc: `Your ${esc(String(a.label).toLowerCase())} in their household since day ${a.day} · ${Utils.formatGold(a.weekly)}g a week`, side: 'yours', tone: 'good' });
+        rows.push(schemeRow('🚪', `Let ${esc(a.name)} go`, 'Stop paying them.', 'dismiss', [key, a.id]));
+    }
+    if (rows.length) body += rowList(rows);
+    const plots = [];
+    for (const o of v.options) {
+        const side = price(o.cost, gold >= o.cost);
+        const odds = `${esc(o.desc)} (~${o.chance}%)`;
+        if (o.estates && o.estates.length && !o.why) for (const e of o.estates) plots.push(schemeRow(o.icon, `${esc(o.name)}: ${esc(e.name)}`, `${odds} Near ${esc(e.town)}.`, 'hatch', [key, o.type, String(e.id)], null, side, 'bad'));
+        else if (o.targets && o.targets.length && !o.why) for (const t of o.targets) plots.push(schemeRow(o.icon, `${esc(o.name)}: ${esc(t.name)}`, odds, 'hatch', [key, o.type, t.who], null, side, 'bad'));
+        else plots.push(schemeRow(o.icon, esc(o.name), odds, 'hatch', [key, o.type, ''], o.why, side, 'bad'));
+    }
+    body += rowList(plots, 'Set a plot going');
+    body += rowList(v.plant.map(p => schemeRow(p.icon, `Plant a ${esc(p.label.toLowerCase())}`, `${esc(p.desc)} ${Utils.formatGold(p.weekly)}g a week after.`, 'plant', [key, p.kind], p.why, price(p.cost, gold >= p.cost))), 'Plant someone in their household');
+    return more(`🕵️ Schemes & agents against ${esc(rival.name)}${v.plots.length || v.agents.length ? ` (${v.plots.length} plot${v.plots.length === 1 ? '' : 's'}, ${v.agents.length} agent${v.agents.length === 1 ? '' : 's'})` : ''}`, body);
+}
+
 Object.assign(ActionMenu, {
     /** Meet a rival House's head and retinue within a hex: a conversation (ui/actionMenu/rivalAudience.js). */
     showRivalHead(game, unitId) {
@@ -68,16 +112,40 @@ Object.assign(ActionMenu, {
     },
 
     /** Every rival House's head: the overview. */
-    showRivalHouses(game) {
+    showRivalHouses(game, message = null) {
         const { player, world } = game;
         const rivals = RivalHouses.rivals(player).filter(r => r.head);
         let html = '<div style="font-size:12px; max-height:var(--panel-max-h, 560px); overflow-y:auto; min-width:440px;">';
         html += lede(rivals.length
             ? 'The Houses that resent yours. Their lords ride the map (🏰) with their retinues: come within a hex of one to talk. They remember what you do to them, trade in your markets and pay for their plots from their own purses.'
             : 'No rival House has shown its face yet.');
-        for (const r of rivals) html += headCard(RivalHouses.view(player, world, r), r);
+        if (message) html += card(esc(message.text), { tone: message.ok ? 'good' : 'warn' });
+        for (const r of rivals) {
+            html += headCard(RivalHouses.view(player, world, r), r);
+            // (their pacts with other Houses: systems/rivalHouses.js _houseLawMonth)
+            const pacts = Object.keys(r.pacts || {}).map(k => { const o = RivalHouses.rival(player, k); return o ? o.name : null; }).filter(Boolean);
+            if (pacts.length) html += `<div style="${NOTE} margin:-4px 0 4px 8px;">📜 Sworn in a pact with ${pacts.map(esc).join(', ')}</div>`;
+            html += schemesHtml(player, world, r);
+        }
         html += '</div>';
         game.ui.showCustomPanel('🏰 Rival Houses', html);
+    },
+
+    /** The "Schemes & agents" buttons (data-am-act="rivalSchemesAct"): plots and planted agents against a rival House. */
+    rivalSchemesAct(game, op, key, ...args) {
+        const { player, world } = game;
+        let res;
+        if (op === 'hatch') {
+            const type = args[0];
+            const arg = args[1] || '';
+            res = PlayerSchemes.hatch(player, world, key, type, type === 'assassin' ? { target: arg || null } : { estate: arg || null });
+        } else if (op === 'abandon') res = PlayerSchemes.abandon(player, world, Number(args[0]));
+        else if (op === 'plant') res = PlayerSchemes.plant(player, world, key, args[0]);
+        else if (op === 'dismiss') res = PlayerSchemes.dismiss(player, world, Number(args[0]));
+        else return;
+        if (game.updateUI) game.updateUI();
+        else if (game.ui.updateStats) game.ui.updateStats(player, world);
+        ActionMenu.showRivalHouses(game, { text: res.success ? res.text : res.reason, ok: !!res.success });
     },
 
     /** The old button route (parley, gift, insult, match): acts through RivalHouses, then the meeting reopens. */

@@ -5,6 +5,7 @@
 import { ActionMenu } from './_ref.js';
 import { TownLabour } from '../../world/townLabour.js';
 import { Labour } from '../../systems/labour.js';
+import { TownJobs } from '../../systems/townJobs.js';
 import { CARD } from './uiKit.js';
 // (the town's trades and who works them: systems/townJobs.js)
 import { tradesHtml } from './trades.js';
@@ -40,6 +41,33 @@ export function peopleLine(settlement, day = null) {
     if (sum.strike) parts.push('<span style="color:#e74c3c;">on strike</span>');
     const pl = poorLine(settlement);
     if (pl) parts.push(pl);
+    const fears = townMoodsLine(settlement, day);
+    if (fears) parts.push(fears);
+    return parts.join(' · ');
+}
+
+/**
+ * The town's hidden weathers, as short phrases: thieves cowed by a hanging
+ * (settlement.gallowsFear, systems/executions.js) or by the mines and galleys
+ * (settlement.penalFear, systems/penalLabour.js), and the lean season's toll on
+ * its mood (settlement.leanMood, world/economy.js). '' when none.
+ */
+export function townMoodsLine(settlement, day = null) {
+    if (!settlement) return '';
+    const d = Number.isFinite(day) ? day : 0;
+    const parts = [];
+    const g = settlement.gallowsFear;
+    if (g && Number(g.until) > d) {
+        const m = Math.max(0.2, Math.min(1, Number(g.m) || 1));
+        parts.push(`<span style="color:#c9a0a0;" title="A public death still frightens the town's thieves">gallows fear: theft ${Math.round((1 - m) * 100)}% less, till day ${g.until}</span>`);
+    }
+    const f = settlement.penalFear;
+    if (f && Number(f.until) > d) {
+        const m = Math.max(0.3, Math.min(1, Number(f.m) || 1));
+        parts.push(`<span style="color:#c9a0a0;" title="Sentences to hard labour keep would-be thieves honest">fear of the mines: theft ${Math.round((1 - m) * 100)}% less, till day ${f.until}</span>`);
+    }
+    const lean = Number(settlement.leanMood) || 0;
+    if (lean > 0) parts.push(`<span style="color:#e8a040;" title="Little food in store in the lean months: the mood comes back as the stores recover or the season turns">lean season: mood −${Math.round(lean)}</span>`);
     return parts.join(' · ');
 }
 
@@ -48,9 +76,12 @@ export function peopleHtml(game, settlement, q, r) {
     const { player, world } = game;
     const day = world.day;
     const sum = TownLabour.summary(settlement, day);
-    if (!sum) return '<div style="color:#aaa;">No one has counted the people here yet. Come back after market day.</div>' + tradesHtml(game, settlement);
+    // (the almshouse's box is there to give to all the same: townPoor.js)
+    if (!sum) return '<div style="color:#aaa;">No one has counted the people here yet. Come back after market day.</div>' + poorHtml(game, settlement) + tradesHtml(game, settlement);
     const wl = TownLabour.welfareLabel(sum.welfare);
     let html = `<p style="margin:0 0 6px; color:var(--text-secondary);">${esc(settlement.name)} · ${esc(settlement.type)} · ${Math.round(settlement.population || 0).toLocaleString()} people · <b style="color:${wl.color};">${wl.label}</b> (${Math.round(sum.welfare * 100)})${sum.mood ? ` · mood ${sum.mood > 0 ? '+' : ''}${sum.mood.toFixed(1)}` : ''}</p>`;
+    const moods = townMoodsLine(settlement, day);
+    if (moods) html += `<p style="margin:0 0 6px; font-size:12px;">${moods}</p>`;
     if (sum.strike) html += `<div style="${CARD} border-color:#c0392b;">✊ <b>The artisans are on strike</b> until day ${sum.strike}: the trades and the works stand idle.</div>`;
 
     // ── The classes ──
@@ -115,7 +146,7 @@ export function peopleHtml(game, settlement, q, r) {
 
 Object.assign(ActionMenu, {
     /** The People panel for the settlement on `tile` (or at q, r; the player's own tile by default). */
-    showTownPeople(game, tile = null, q = null, r = null) {
+    showTownPeople(game, tile = null, q = null, r = null, message = null) {
         const world = game.world;
         let t = tile && typeof tile === 'object' ? tile : null;
         if (!t && Number.isFinite(q) && Number.isFinite(r)) t = world.getTile(q, r);
@@ -125,7 +156,32 @@ Object.assign(ActionMenu, {
             game.ui.showNotification('No Town', 'There are no townsfolk here to count.', 'info');
             return;
         }
-        const html = `<div style="font-size:12px; max-height:620px; overflow-y:auto;">${peopleHtml(game, s, t.q, t.r)}</div>`;
+        const note = message ? `<div style="${CARD} border-color:${message.ok ? '#c9a227' : '#c0392b'};">${esc(message.text || '')}</div>` : '';
+        const html = `<div style="font-size:12px; max-height:620px; overflow-y:auto;">${note}${peopleHtml(game, s, t.q, t.r)}</div>`;
         game.ui.showCustomPanel(`👥 The People of ${s.name}`, html);
+    },
+
+    /**
+     * The Trades & Workers buttons (actionMenu/trades.js): send for a hand of an
+     * empty trade from another town (`a` = [q, r, jobId, fromQ, fromR, pid]), or
+     * call one off (`a` = [q, r, key]). q, r: the town whose panel it is.
+     */
+    tradesAct(game, op, a = null) {
+        const { player, world } = game;
+        const args = Array.isArray(a) ? a : [];
+        const [q, r] = args;
+        const t = Number.isFinite(q) && Number.isFinite(r) ? world.getTile(q, r) : null;
+        const s = t && t.settlement;
+        let res = { success: false, reason: 'There is no town there.' };
+        if (s && op === 'send') {
+            const [, , id, fq, fr, pid] = args;
+            res = TownJobs.sendForHand(player, world, s, id, fq, fr, pid);
+            if (res.success) res.text = `You send to ${res.candidate.town} for ${res.coming.name}, with ${Utils.formatGold(res.candidate.total)}g for the road and to leave their shop. They should arrive in ${res.candidate.days} day${res.candidate.days === 1 ? '' : 's'}.`;
+        } else if (s && op === 'calloff') {
+            res = TownJobs.callOffHand(player, world, args[2]);
+            if (res.success) res.text = `You send word to ${res.name} not to come.`;
+        }
+        if (res.success && game.ui && typeof game.ui.updateStats === 'function') game.ui.updateStats(player, world);
+        ActionMenu.showTownPeople(game, t, q, r, { ok: !!res.success, text: res.success ? res.text : res.reason });
     },
 });

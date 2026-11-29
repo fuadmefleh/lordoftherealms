@@ -263,6 +263,7 @@ describe('matters keep their word', () => {
             for (const [lv, add] of [[100, () => loyal++], [0, () => sour++]]) {
                 const n = meet(40);
                 n.loyalty = lv;
+                n.purse = 100; // (what they repay from: their own coin)
                 player.relationships[n.id].debt = { amount: 50, due: world.day, lent: 0 };
                 Relationships.processMatters(player, world);
                 if (!player.relationships[n.id].debt) add();

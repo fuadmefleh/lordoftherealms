@@ -43,6 +43,13 @@ import { TownTrade } from './townTrade.js';
 // (the player's leased graves ask after their kin: world/graveBook.js)
 import { GraveBook } from '../world/graveBook.js';
 import { MoneySupply } from '../world/moneySupply.js';
+import { SettlementWealth } from '../world/settlementWealth.js';
+// (real moves between rosters — those who leave, those who come, a founded village's
+// settlers; used inside functions only, so the import cycle is harmless)
+import { Migration } from './migration.js';
+import { Founding } from './founding.js';
+// (the player's faith's followers are real people: carried by birth and wedding; systems/faithFollowers.js)
+import { FaithFollowers } from './faithFollowers.js';
 
 const DEFAULTS = {
     enabled: true,
@@ -59,7 +66,9 @@ const DEFAULTS = {
     marriage: { minAge: 17, maxAge: 45, chance: 0.22, outsiderChance: 0.06 },
     birth: { motherMin: 18, motherMax: 42, chance: 0.32, maxChildren: 5, childbedDeath: 0.02, namedForKin: 0.3 },
     departure: { minAge: 17, maxAge: 30, chance: 0.05, crowdedChance: 0.15 },
-    arrival: { belowShare: 0.85, chance: 0.9 },
+    // (seedHexes/seedTowns/seedPerDay/seedMinPop: a town keeping no roster within seedHexes has its people
+    // reckoned (Townsfolk.seed) to send one — nearest first, at most seedTowns a call and seedPerDay a day)
+    arrival: { belowShare: 0.85, chance: 0.9, real: true, maxCalls: 4, nearHexes: 8, minSource: 6, minSourceFill: 0.6, fillerBy: 0.1, maxHousehold: 6, wanderersFrom: 'the countryside', seedHexes: 16, seedTowns: 2, seedPerDay: 2, seedMinPop: 60 },
     retireAge: 62,
     retiringRoles: ['guard', 'farmer', 'blacksmith_npc'],
     inheritRoleChance: 0.55,
@@ -81,7 +90,10 @@ const DEFAULTS = {
     compact: {
         afterYears: 1,
         drop: ['practiceSkills', 'skillAge', 'imm', 'ill', 'job', 'brawled', 'atService', 'devout', 'heart', 'literacy', 'school',
-            'shopped', 'robbedDay', 'diet', 'seen', 'hurt', 'nmSaid', 'preg', 'postpartum', 'cbChk', 'jailedUntil'],
+            'shopped', 'robbedDay', 'diet', 'seen', 'hurt', 'nmSaid', 'preg', 'postpartum', 'cbChk', 'jailedUntil',
+            // (a living one's marks: put out of a let house, a house or tenancy held, sent for
+            // from afar or to a temple, an informant, a band's man, a pilot, at adult school, promised)
+            'putOut', 'tenancy', 'lotHome', 'farCall', 'templeCall', 'informant', 'band', 'piloting', 'adultSchool', 'promised'],
     },
     names: {
         male: ['Brom', 'Dorn', 'Finn', 'Holt', 'Lars', 'Nils', 'Rolf', 'Tor', 'Arne', 'Dag', 'Knut', 'Sven', 'Ulf'],
@@ -270,10 +282,25 @@ export const Townsfolk = {
         const day = _num(world.day, 1);
         let folk = settlement.folk;
         if (!_obj(folk) || !Array.isArray(folk.people)) {
-            folk = Townsfolk._create(settlement, world, npcs || [], opts, day);
+            // (a village founded by named settlers: its roster is them — systems/founding.js)
+            folk = settlement.settlers ? Townsfolk._settlersRoster(settlement, world, opts, day)
+                : Townsfolk._create(settlement, world, npcs || [], opts, day);
         } else {
             Townsfolk.catchUp(world, settlement, day);
         }
+        // Those who came in off the road while no one walked it (world/unitCrews.js walkIns)
+        if (_num(folk.walkIns) > 0) {
+            const n = Math.floor(_num(folk.walkIns));
+            folk.walkIns = 0;
+            Townsfolk.welcome(world, settlement, n, { day, counted: true });
+        }
+        // The newcomers it asked for while no one walked it (Townsfolk.answerCalls)
+        if (Array.isArray(folk.calls) && folk.calls.length) {
+            const views = typeof world.getSettlementViews === 'function' ? world.getSettlementViews() : [];
+            Townsfolk._answer(world, settlement, folk, day, null, views);
+        }
+        // Those who left other towns for this one are here now (Townsfolk._queueTo)
+        Townsfolk._takeInbox(world, settlement, folk, day);
         // Every grown resident at a trade (an old save's on first sight: systems/townJobs.js)
         TownJobs.ensure(folk, settlement, world, day);
         // (scaled by how far the town has grown or shrunk since its roster was made: systems/migration.js)
@@ -311,6 +338,7 @@ export const Townsfolk = {
         const day = _num(world.day, 1);
         const q = _num(opts.q, settlement.q);
         const r = _num(opts.r, settlement.r);
+        if (settlement.settlers) return Townsfolk._settlersRoster(settlement, world, { q, r }, day);
         const pools = _obj(C.seedPools) || DEFAULTS.seedPools;
         const pool = _obj(pools[settlement.type]) || _obj(pools.village) || DEFAULTS.seedPools.village;
         const rng = _rng(world, { q, r }, day, 'seed');
@@ -437,6 +465,17 @@ export const Townsfolk = {
             const hi = Math.min(...kids.map(k => k.born)) - 17 * Y;
             if (lo <= hi && par.born < lo) par.born = lo + Math.floor(rng() * Math.min(hi - lo + 1, 8 * Y));
         }
+        // A dawn village whose clan came off a mother village keeping no roster (world/dawn.js
+        // settledFrom): those of its people old enough came with the clan — named now, from there
+        const sf = _obj(settlement.settledFrom);
+        if (sf && sf.name) {
+            const at = _num(sf.d, day);
+            for (const p of folk.people) {
+                if (!(p.born < at) || p.from) continue;
+                p.from = { q: Number.isFinite(sf.q) ? sf.q : null, r: Number.isFinite(sf.r) ? sf.r : null, id: null, town: sf.name };
+                p.log.push({ d: at, k: 'arrived', x: sf.name });
+            }
+        }
         settlement.folk = folk;
         // The town's courtships, a few already under way (systems/romance.js)
         if (Romance.config().enabled) Romance.state(folk, world, folk.tick);
@@ -514,25 +553,48 @@ export const Townsfolk = {
 
     /** The daily hook: every tickDays, every town with a roster lives a season (its courtships step more often). */
     processDay(world, player = null) {
+        const steps = Townsfolk.processDaySteps(world, player);
+        let r = steps.next();
+        while (!r.done) r = steps.next();
+        return r.value;
+    },
+
+    /**
+     * processDay as steps, a town a step (the day's end run across frames:
+     * ui/game/dayTurn.js). The same towns in the same order either way. → news
+     */
+    *processDaySteps(world, player = null) {
         const C = Townsfolk.config();
         const step = Romance.config().enabled ? Math.max(1, _num(Romance.config().stepDays, C.tickDays)) : C.tickDays;
         // Every day: the player's own servants paid (systems/townJobs.js), the holy day and the burials (systems/townWorship.js)
         const views = world && typeof world.getSettlementViews === 'function' ? world.getSettlementViews() : [];
         const news = [];
         if (C.enabled && world) {
+            // (a daughter village's settlers set out today: named households of their mother's roster, systems/founding.js)
+            Founding.nameBudSettlers(world);
             // (one who leaves unpaid says so in the town's annals)
             TownJobs.processDay(world, player);
             // Each town's day: its worship and its trade (shopping, producers to market, barter, pedlars:
             // systems/townTrade.js) — before the seasons, as a late catch-up lives them (_days). Its sick
             // come after (here on a season's or a step's day, else systems/illness.js processDay)
-            for (const s of views) if (s && _obj(s.folk) && Array.isArray(s.folk.people)) Townsfolk._days(world, s, s.folk, _num(world.day, 1), news, player, false);
+            for (const s of views) {
+                if (s && _obj(s.folk) && Array.isArray(s.folk.people)) {
+                    Townsfolk._days(world, s, s.folk, _num(world.day, 1), news, player, false);
+                    yield;
+                }
+            }
             // (the ruler in town who sat out the holy day: systems/townWorship.js)
             TownWorship.processDay(world, player);
         }
         if (!C.enabled || !world || (_num(world.day) % C.tickDays !== 0 && _num(world.day) % step !== 0)) return news;
         for (const s of views) {
-            if (s && s.folk) news.push(...Townsfolk.catchUp(world, s, world.day, player));
+            if (s && s.folk) {
+                news.push(...Townsfolk.catchUp(world, s, world.day, player));
+                yield;
+            }
         }
+        // (every town has lived the day: the newcomers they asked for come from the others' rosters)
+        yield* Townsfolk.answerCallsSteps(world, player, views);
         return news;
     },
 
@@ -548,11 +610,352 @@ export const Townsfolk = {
             ctx.enemy = foe ? foe.name : 'the enemy';
         }
         const views = typeof world.getSettlementViews === 'function' ? world.getSettlementViews() : [];
-        for (const s of views) if (s && s.name && s !== settlement && s.name !== settlement.name) ctx.towns.push(s.name);
+        // (ctx.townViews runs alongside ctx.towns: the same pick names the town and finds its roster)
+        ctx.townViews = [];
+        for (const s of views) if (s && s.name && s !== settlement && s.name !== settlement.name) { ctx.towns.push(s.name); ctx.townViews.push(s); }
         // A rival House of the player's holds this realm (systems/house.js rivals, keyed by kingdom)
         const rival = player && player.house && player.house.rivals && settlement.kingdom != null ? player.house.rivals[settlement.kingdom] : null;
         if (rival) { ctx.rivalHouse = rival.name; ctx.feud = _num(rival.feud); }
         return ctx;
+    },
+
+    // ── Real moves between rosters ───────────────────────
+
+    /** A town's reference for systems/migration.js (_leave / _place). */
+    _ref(settlement, folk) {
+        return { name: settlement.name, q: folk ? folk.q : settlement.q, r: folk ? folk.r : settlement.r, culture: settlement.culture || null, kingdom: settlement.kingdom != null ? settlement.kingdom : null };
+    },
+
+    /**
+     * `group` leaves `folk` for the town `toV`, which keeps a roster: marked away
+     * here now (purse and kin carried on the clone), written into its roster once
+     * every town has lived the day (Townsfolk.answerCalls), or when it is walked
+     * (toV.folk.inbox → Townsfolk._takeInbox). → true if queued
+     */
+    _queueTo(world, settlement, folk, group, toV, why, day) {
+        const tf = toV && _obj(toV.folk) && Array.isArray(toV.folk.people) ? toV.folk : null;
+        if (!tf || tf === folk || !Number.isFinite(toV.q)) return false;
+        const from = Townsfolk._ref(settlement, folk);
+        const to = Townsfolk._ref(toV, tf);
+        const n = folk.annals.length;
+        const moved = Migration._leave(world, folk, group, from, to, why, 'season', day);
+        if (folk.annals.length > n) folk.annals.splice(n);
+        delete folk._index;
+        // (their coin goes ahead of them into the town they go to — counted there, never on the
+        // road unseen: systems/coinCensus.js counts purses of those at home)
+        const coin = Migration._householdCoin([moved]);
+        const e = toV.economy;
+        if (coin > 0 && e && Number.isFinite(e.gold) && !toV.inKind) {
+            e.gold = Math.round((e.gold + coin) * 100) / 100;
+            for (const c of moved.people) if (c) c.purse = 0;
+        }
+        if (!Array.isArray(tf.inbox)) tf.inbox = [];
+        tf.inbox.push({ d: day, h: moved, from });
+        // (a town no one walks: the oldest wait no longer)
+        const cap = Math.max(1, _num(Townsfolk.config().inboxMax, 40));
+        if (tf.inbox.length > cap) tf.inbox.splice(0, tf.inbox.length - cap);
+        return true;
+    },
+
+    /** Those on their way to this town (Townsfolk._queueTo) settle on its roster. → how many */
+    _takeInbox(world, settlement, folk, day, player = null) {
+        if (!folk || !Array.isArray(folk.inbox) || !folk.inbox.length) return 0;
+        const list = folk.inbox;
+        delete folk.inbox;
+        const to = { ...Townsfolk._ref(settlement, folk), folk };
+        let n = 0;
+        for (const e of list) n += Migration._place(world, to, [e.h], e.from, day, player);
+        return n;
+    },
+
+    // ── Arrivals from other towns ────────────────────────
+
+    /**
+     * Invented newcomers (a couple, perhaps little ones) — only with the
+     * arrivals' `real` switched off (data/townsfolk.json arrival.real: false,
+     * the old way): with it on, everyone who comes is a real person of a real
+     * town (Townsfolk._fetch). The draws are those the arrivals always made.
+     */
+    _wanderers(folk, day, rng, from, note) {
+        const C = Townsfolk.config();
+        const roleWeights = { ...C.roleWeights };
+        const a = Townsfolk._newcomer(folk, day, rng, { age: 19 + Math.floor(rng() * 22), from, role: _weighted(roleWeights, rng) });
+        note('arrived', a.id, null, from);
+        if (rng() < 0.45) {
+            const b = Townsfolk._newcomer(folk, day, rng, {
+                gender: a.gender === 'male' ? 'female' : 'male',
+                age: Math.max(18, Townsfolk.age(a, day) - 3 + Math.floor(rng() * 7)),
+                from, role: _weighted(roleWeights, rng), last: a.last,
+            });
+            Townsfolk._wed(folk, a, b, day, true);
+            const kids = Math.floor(rng() * 3);
+            const mother = a.gender === 'female' ? a : b;
+            const father = a.gender === 'female' ? b : a;
+            for (let i = 0; i < kids && Townsfolk.age(mother, day) >= 20; i++) {
+                const c = Townsfolk._born(folk, mother, father, day - Math.floor(rng() * 10 * C.daysPerYear), rng, true);
+                c.log = [{ d: day, k: 'arrived', x: from }];
+            }
+        }
+        return a;
+    },
+
+    /**
+     * The last answer to a town short of people when no other town can send
+     * anyone: a household of its own people not yet on its roster. A roster
+     * names a share of the town's people (folk.target follows its head count,
+     * systems/migration.js mScale); while it names fewer than that share, the
+     * town's head count holds people it does not name, and one of their
+     * households is written in — of the town, no newcomers (no arrival in
+     * their lives: p.local the day they were named). Only while the roster
+     * is short of its share, and never past the town's head count. → the people named, or null
+     */
+    _nameLocal(world, settlement, folk, day, rng) {
+        if (!settlement || !folk) return null;
+        const res = Townsfolk.residents(folk).length;
+        if (!(_num(folk.target) > res)) return null;
+        // (never more named than the town has people)
+        if (typeof settlement.population === 'number' && settlement.population <= res) return null;
+        const n0 = folk.people.length;
+        Townsfolk._wanderers(folk, day, rng, settlement.name || 'here', () => {});
+        const named = folk.people.slice(n0);
+        for (const p of named) { p.log = []; p.local = day; }
+        return named.length ? named : null;
+    },
+
+    /** The other towns keeping a roster that could send people to `folk`'s town. */
+    _sources(world, settlement, folk, views) {
+        const out = [];
+        for (const v of views || []) {
+            if (!v || v === settlement || !_obj(v.folk) || !Array.isArray(v.folk.people) || v.folk === folk) continue;
+            out.push(v);
+        }
+        return out;
+    },
+
+    /**
+     * The towns near `folk`'s keeping no roster yet whose people could be
+     * reckoned (Townsfolk.seed) to send someone: within arrival.seedHexes, of
+     * seedMinPop people or more, nearest first (ties by name). Reads only
+     * whether a town keeps a roster, never what is on one.
+     */
+    _seedable(world, settlement, folk, views) {
+        const A = Townsfolk.config().arrival;
+        const reach = Math.max(0, _num(A.seedHexes, 16));
+        if (!(reach > 0) || !folk || !Number.isFinite(folk.q)) return [];
+        const out = [];
+        for (const v of views || []) {
+            if (!v || v === settlement || (_obj(v.folk) && Array.isArray(v.folk.people)) || !Number.isFinite(v.q)) continue;
+            if (v.name && settlement && v.name === settlement.name) continue;
+            // (a town of too few people to spare any; one whose head count is not kept is not turned away)
+            if (typeof v.population === 'number' && v.population < _num(A.seedMinPop, 60)) continue;
+            const d = Hex.wrappingOffsetDistance(folk.q, folk.r, v.q, v.r, (world && world.width) || 1e9);
+            if (d <= reach) out.push({ v, d });
+        }
+        out.sort((a, b) => a.d - b.d || String(a.v.name).localeCompare(String(b.v.name)));
+        return out.map(x => x.v);
+    },
+
+    /** Is there a real town that could send people to this one (keeping a roster, or near enough to reckon one)? */
+    _anySource(world, settlement, folk, views) {
+        return Townsfolk._sources(world, settlement, folk, views).length > 0
+            || Townsfolk._seedable(world, settlement, folk, views).length > 0;
+    },
+
+    /** A town short of people asks for a household (o: { job, role } for a tradesman). Answered by answerCalls. */
+    _callFor(folk, day, o = null) {
+        if (!Array.isArray(folk.calls)) folk.calls = [];
+        const cap = Math.max(1, _num(Townsfolk.config().arrival.maxCalls, 4));
+        if (folk.calls.length >= cap) return false;
+        folk.calls.push(o ? { d: day, ...o } : { d: day });
+        return true;
+    },
+
+    /**
+     * Every town's calls for newcomers answered, once all of them have lived
+     * the day (Townsfolk.processDay; on entry, Townsfolk.attach): a real
+     * household leaves a real town's roster for each — nearer, poorer and more
+     * crowded towns the likelier — or, where none of the rostered towns has
+     * anyone free to go, the nearest town keeping no roster has its people
+     * reckoned and sends one of its households (arrival.seedPerDay towns a day
+     * at most). No town can send anyone: a household of the town's own people
+     * its roster does not yet name (Townsfolk._nameLocal — only while the
+     * roster names fewer than its share of the head count); nobody comes from
+     * nowhere. Each town's draws are its own stream (day + town), never the
+     * shared one. → how many people came
+     */
+    answerCalls(world, player = null, views = null) {
+        const steps = Townsfolk.answerCallsSteps(world, player, views);
+        let r = steps.next();
+        while (!r.done) r = steps.next();
+        return r.value;
+    },
+
+    /** answerCalls as steps, a town's calls a step. → how many people came */
+    *answerCallsSteps(world, player = null, views = null) {
+        if (!world) return 0;
+        const list = views || (typeof world.getSettlementViews === 'function' ? world.getSettlementViews() : []);
+        const budget = { seeds: Math.max(0, Math.floor(_num(Townsfolk.config().arrival.seedPerDay, 2))) };
+        let n = 0;
+        // (those who left other towns for one keeping a roster settle there now, walked or not —
+        // never left waiting on the road until the player comes: Townsfolk._queueTo)
+        for (const s of list) {
+            if (s && _obj(s.folk) && Array.isArray(s.folk.inbox) && s.folk.inbox.length) n += Townsfolk._takeInbox(world, s, s.folk, _num(world.day, 1), player);
+        }
+        for (const s of list.slice()) {
+            if (s && _obj(s.folk) && Array.isArray(s.folk.calls) && s.folk.calls.length) {
+                n += Townsfolk._answer(world, s, s.folk, _num(world.day, 1), player, list, budget);
+                yield;
+            }
+        }
+        return n;
+    },
+
+    _answer(world, settlement, folk, day, player, views, budget = null) {
+        const calls = folk.calls || [];
+        delete folk.calls;
+        if (!Array.isArray(folk.people)) return 0;
+        const A = Townsfolk.config().arrival;
+        const rng = _rng(world, folk, day, 'arrive');
+        const before = folk.people.length;
+        const note = (k, a, b, x) => Townsfolk._annal(folk, world, day, { k, a, b, x }, []);
+        const bud = budget || { seeds: Math.max(0, Math.floor(_num(A.seedPerDay, 2))) };
+        for (const c of calls) {
+            // (a match met elsewhere: Townsfolk._outsiderMatch)
+            if (c.wed != null) { Townsfolk._fetchSpouse(world, settlement, folk, c, day, rng, player, views, bud); continue; }
+            const got = Townsfolk._fetch(world, settlement, folk, c, day, rng, player, views, bud);
+            if (got) continue;
+            // (no town can send anyone: a household of its own people its roster does not yet name)
+            if (A.real !== false) { if (!c.job) Townsfolk._nameLocal(world, settlement, folk, day, rng); continue; }
+            // (the old way, arrival.real off: invented wanderers from the road)
+            const from = A.wanderersFrom || 'the countryside';
+            if (c.job) {
+                const Y = Townsfolk.config().daysPerYear;
+                const p = Townsfolk._newcomer(folk, day, rng, { age: 24 + Math.floor(rng() * 16), from, role: c.role || 'villager' });
+                p.job = { id: c.job, rank: 'master', since: day - Y * (3 + Math.floor(rng() * 8)) };
+                if (folk.vacant) delete folk.vacant[c.job];
+                note('arrived', p.id, null, from);
+            } else Townsfolk._wanderers(folk, day, rng, from, note);
+        }
+        if (folk.people.length !== before) delete folk._index;
+        return folk.people.length - before;
+    },
+
+    /**
+     * A real household for one call: the source town picked by weight (near,
+     * poor, crowded; never one itself short of people), a household there that
+     * may go (Migration._mayGo — for a tradesman's call, one whose grown member
+     * keeps that trade) moved off its roster onto this one. None of the rostered
+     * towns can spare one: the nearest towns keeping no roster (_seedable) have
+     * their people reckoned, at most arrival.seedTowns a call and `budget.seeds`
+     * in all, and one of theirs comes. → the people, or null
+     */
+    _fetch(world, settlement, folk, call, day, rng, player, views, budget = null) {
+        const A = Townsfolk.config().arrival;
+        const near = Math.max(1, _num(A.nearHexes, 8));
+        const cands = [];
+        // (people go from fuller towns to emptier: never from one as short of people as this one)
+        const here = Townsfolk.residents(folk).length / Math.max(1, _num(folk.target, 1));
+        const fuller = call.job ? _num(A.minSourceFill, 0.6) : Math.max(_num(A.minSourceFill, 0.6), here + _num(A.fillerBy, 0.1));
+        for (const v of Townsfolk._sources(world, settlement, folk, views)) {
+            const ff = v.folk;
+            const res = Townsfolk.residents(ff).length;
+            const tgt = Math.max(1, _num(ff.target, res));
+            if (res < _num(A.minSource, 6) || res < tgt * fuller) continue;
+            const dist = Number.isFinite(v.q) && Number.isFinite(folk.q)
+                ? Hex.wrappingOffsetDistance(folk.q, folk.r, v.q, v.r, world.width || 1e9) : near * 3;
+            const wealth = SettlementWealth.score(v);
+            const w = (1 / (1 + dist / near)) * Math.min(3, res / tgt) * (1.5 - wealth);
+            if (w > 0) cands.push({ v, w });
+        }
+        while (cands.length) {
+            const tot = cands.reduce((t, c) => t + c.w, 0);
+            let roll = rng() * tot;
+            let i = 0;
+            for (; i < cands.length - 1; i++) { roll -= cands[i].w; if (roll <= 0) break; }
+            const { v } = cands.splice(i, 1)[0];
+            const placed = Townsfolk._takeFrom(world, settlement, folk, v, call, day, rng, player);
+            if (placed) return placed;
+        }
+        // None of the rostered towns can spare anyone: the nearest towns keeping no roster are reckoned
+        if (A.real === false || !budget) return null;
+        let tries = Math.max(0, Math.floor(_num(A.seedTowns, 2)));
+        for (const v of Townsfolk._seedable(world, settlement, folk, views)) {
+            if (tries <= 0 || !(budget.seeds > 0)) break;
+            tries--;
+            budget.seeds--;
+            let ff = null;
+            try { ff = Townsfolk.seed(v, world, { q: v.q, r: v.r }); } catch (e) { ff = null; }
+            if (!ff || !Array.isArray(ff.people)) continue;
+            const placed = Townsfolk._takeFrom(world, settlement, folk, v, call, day, rng, player);
+            if (placed) return placed;
+        }
+        return null;
+    },
+
+    /** One household of town `v`'s roster that may go, moved onto `folk`'s (a tradesman's call: one keeping the trade). → the people placed, or null */
+    _takeFrom(world, settlement, folk, v, call, day, rng, player) {
+        const A = Townsfolk.config().arrival;
+        const adult = p => Townsfolk.age(p, day) >= 17;
+        const ff = v.folk;
+        let hs = Migration.households(ff, day).filter(g => g.length <= _num(A.maxHousehold, 6)
+            && !g.some(p => p.camp || p.lotHome || p.away) && Migration._mayGo(g, day, player));
+        if (call.job) hs = hs.filter(g => g.some(p => adult(p) && p.job && p.job.id === call.job && p.job.employer !== 'player'));
+        if (!hs.length) return null;
+        const g = hs[Math.floor(rng() * hs.length)];
+        const fromRef = Townsfolk._ref(v, ff);
+        const to = { ...Townsfolk._ref(settlement, folk), folk };
+        const why = call.job ? 'wages' : (Townsfolk.residents(ff).length > _num(ff.target, 0) * 1.2 ? 'crowding' : 'better');
+        const moved = Migration._leave(world, ff, g, fromRef, to, why, 'season', day);
+        delete ff._index;
+        const n0 = folk.people.length;
+        Migration._place(world, to, [moved], fromRef, day, player);
+        const placed = folk.people.slice(n0);
+        if (call.job) {
+            // (the one who keeps the trade takes it up here, at their rank)
+            const i0 = g.findIndex(p => adult(p) && p.job && p.job.id === call.job);
+            const p = placed[i0];
+            if (p) p.job = { id: call.job, rank: g[i0].job.rank || 'master', since: _num(g[i0].job.since, day) };
+            if (folk.vacant) delete folk.vacant[call.job];
+        }
+        return placed;
+    },
+
+    /** One who leaves for a town with no roster takes their coin there (its purse); else home's. */
+    _purseTo(world, folk, p, toV) {
+        const e = toV && toV.economy;
+        if (typeof p.purse === 'number' && p.purse > 0 && e && Number.isFinite(e.gold) && !toV.inKind) {
+            e.gold = Math.round((e.gold + p.purse) * 100) / 100;
+            p.purse = 0;
+            return;
+        }
+        Townsfolk.leavePurse(folk, p, world, _num(world && world.day, 1), { toTown: true });
+    },
+
+    /**
+     * The roster of a village founded by named settlers (settlement.settlers,
+     * set by world/villageFounding.js found): the households who went, moved
+     * off their old town's roster into this one. → the folk
+     */
+    _settlersRoster(settlement, world, opts, day) {
+        const st = settlement.settlers;
+        const q = _num(opts.q, settlement.q);
+        const r = _num(opts.r, settlement.r);
+        const folk = Townsfolk._create(settlement, world, [], { q, r, target: 0 }, day);
+        folk.seeded = day;
+        delete settlement.settlers;
+        const t = st && st.q != null && typeof world.getTile === 'function' ? world.getTile(st.q, st.r) : null;
+        const ff = t && t.settlement && _obj(t.settlement.folk) && Array.isArray(t.settlement.folk.people) ? t.settlement.folk : null;
+        if (!ff || !Array.isArray(st.ids)) return folk;
+        const g = st.ids.map(id => Townsfolk.get(ff, id))
+            .filter(p => p && p.died == null && p.away && p.away.settling != null && (!st.key || p.away.settling === st.key));
+        if (!g.length) return folk;
+        for (const p of g) p.away = null;
+        const from = Townsfolk._ref(t.settlement, ff);
+        const to = { ...Townsfolk._ref(settlement, folk), folk };
+        const moved = Migration._leave(world, ff, g, from, to, 'founded a village', 'founding', day);
+        delete ff._index;
+        Migration._place(world, to, [moved], from, day, null);
+        return folk;
     },
 
     _season(world, settlement, folk, day, news, player) {
@@ -614,18 +1017,12 @@ export const Townsfolk = {
         if (Romance.config().enabled) {
             for (const a of pool) {
                 if (!eligible(a) || Romance.courtOf(folk, a.id) || rng() >= _seasonal(M.outsiderChance * _num(Romance.config().outsiderShare, 0.6))) continue;
-                const ageA = Townsfolk.age(a, day);
-                const from = _pick(ctx.towns, rng) || 'a distant town';
+                // (the town they met in: the same draw as ever)
+                const toV = _pick(ctx.townViews, rng);
                 // (whom they could love: systems/romance.js leaning)
                 const lean = Romance.leaning(world, folk, a);
                 const same = lean === 'same' || (lean === 'both' && rng() < 0.5);
-                const b = Townsfolk._newcomer(folk, day, rng, {
-                    gender: same ? a.gender : (a.gender === 'male' ? 'female' : 'male'),
-                    age: Math.max(M.minAge, ageA - 4 + Math.floor(rng() * 9)),
-                    from,
-                });
-                Townsfolk._wed(folk, a, b, day);
-                note('wed', a.id, b.id, from);
+                Townsfolk._outsiderMatch(world, settlement, folk, a, same ? a.gender : (a.gender === 'male' ? 'female' : 'male'), toV, day, note, player, eligible);
             }
         }
         for (const a of Romance.config().enabled ? [] : pool) {
@@ -638,14 +1035,7 @@ export const Townsfolk = {
                 Townsfolk._wed(folk, a, match, day);
                 note('wed', a.id, match.id);
             } else if (rng() < M.outsiderChance / Math.max(0.01, M.chance)) {
-                const from = _pick(ctx.towns, rng) || 'a distant town';
-                const b = Townsfolk._newcomer(folk, day, rng, {
-                    gender: a.gender === 'male' ? 'female' : 'male',
-                    age: Math.max(M.minAge, ageA - 4 + Math.floor(rng() * 9)),
-                    from,
-                });
-                Townsfolk._wed(folk, a, b, day);
-                note('wed', a.id, b.id, from);
+                Townsfolk._outsiderMatch(world, settlement, folk, a, a.gender === 'male' ? 'female' : 'male', _pick(ctx.townViews, rng), day, note, player, eligible);
             }
         }
 
@@ -680,37 +1070,36 @@ export const Townsfolk = {
             const age = Townsfolk.age(p, day);
             if (age < D.minAge || age > D.maxAge || !single(p) || p.role === 'noble') continue;
             if (rng() >= _seasonal(crowded ? D.crowdedChance : D.chance)) continue;
-            const to = _pick(ctx.towns, rng) || 'the wider world';
-            Townsfolk.leavePurse(folk, p, world, day, { toTown: true });
-            p.away = { d: day, to };
-            Townsfolk._log(p, day, 'left', null, to);
+            const toV = _pick(ctx.townViews, rng);
+            const to = (toV && toV.name) || 'the wider world';
             // (word of it in the parents' lives: the living ones)
             for (const pid of p.parents) { const par = Townsfolk.get(folk, pid); if (par && par.died == null) Townsfolk._log(par, day, 'kidLeft', p.id, to); }
             note('left', p.id, null, to);
+            // A town with a roster of its own: they go there for real, purse and all — off this
+            // roster now, onto theirs once every town has lived the day or it is walked (Townsfolk._takeInbox:
+            // placing them inside the seasons would make that town's story hang on the order towns are reckoned)
+            if (toV && Townsfolk._queueTo(world, settlement, folk, [p], toV, 'left', day)) continue;
+            // Elsewhere: they sell up and take the coin with them — spent in the town they go to
+            if (toV) Townsfolk._purseTo(world, folk, p, toV);
+            else Townsfolk.leavePurse(folk, p, world, day, { toTown: true });
+            p.away = { d: day, to };
+            Townsfolk._log(p, day, 'left', null, to);
         }
 
         // New arrivals keep a shrinking town alive
         const A = C.arrival;
         if (folk.target && Townsfolk.residents(folk).length < folk.target * A.belowShare && rng() < _seasonal(A.chance)) {
             const from = _pick(ctx.towns, rng) || 'a distant town';
-            const roleWeights = { ...C.roleWeights };
-            const a = Townsfolk._newcomer(folk, day, rng, { age: 19 + Math.floor(rng() * 22), from, role: _weighted(roleWeights, rng) });
-            note('arrived', a.id, null, from);
-            if (rng() < 0.45) {
-                const b = Townsfolk._newcomer(folk, day, rng, {
-                    gender: a.gender === 'male' ? 'female' : 'male',
-                    age: Math.max(18, Townsfolk.age(a, day) - 3 + Math.floor(rng() * 7)),
-                    from, role: _weighted(roleWeights, rng), last: a.last,
-                });
-                Townsfolk._wed(folk, a, b, day, true);
-                const kids = Math.floor(rng() * 3);
-                const mother = a.gender === 'female' ? a : b;
-                const father = a.gender === 'female' ? b : a;
-                for (let i = 0; i < kids && Townsfolk.age(mother, day) >= 20; i++) {
-                    const c = Townsfolk._born(folk, mother, father, day - Math.floor(rng() * 10 * C.daysPerYear), rng, true);
-                    c.log = [{ d: day, k: 'arrived', x: from }];
-                }
-            }
+            // A real household of another town comes — sent for once every town has lived this
+            // day (Townsfolk.answerCalls), so this town's own story never hangs on whether that
+            // town was caught up first; one keeping no roster has its people reckoned to send them.
+            // No town near enough to send any: a household of its own people its roster does not yet name
+            // (Townsfolk._nameLocal — this town's roster only, so its story is the same lived daily or at
+            // once). arrival.real off: invented wanderers, the old way
+            if (A.real !== false) {
+                if (Townsfolk._anySource(world, settlement, folk, ctx.townViews)) Townsfolk._callFor(folk, day);
+                else Townsfolk._nameLocal(world, settlement, folk, day, rng);
+            } else Townsfolk._wanderers(folk, day, rng, from, note);
         }
 
         // A feuding rival House's men come asking after the player's House
@@ -734,6 +1123,133 @@ export const Townsfolk = {
         TownJobs.season(world, settlement, folk, day, news, player);
 
         Townsfolk._prune(folk, day, player, world);
+    },
+
+    /**
+     * A match met elsewhere (the seasons' outsider weddings) for `a`, who loves
+     * those of `gender`: with another town about (`toV`, the town they met in),
+     * a call is filed (folk.calls { wed, g, from }) and answered once every
+     * town has lived the day (Townsfolk._fetchSpouse: one of that town's — else
+     * another's — real unwed people comes to wed them, off their roster onto
+     * this one), so this town's story never hangs on another's. No other town:
+     * one of their own town's unwed, the nearest in age. Nobody is made up.
+     * → true if wed or sent for
+     */
+    _outsiderMatch(world, settlement, folk, a, gender, toV, day, note, player = null, eligible = null) {
+        if (toV && Townsfolk.config().arrival.real !== false) {
+            if (!Array.isArray(folk.calls)) folk.calls = [];
+            // (a match is sent for at most once at a time; a few more than the newcomers' calls in all)
+            const cap = Math.max(1, _num(Townsfolk.config().arrival.maxCalls, 4)) + 2;
+            if (folk.calls.length >= cap || folk.calls.some(c => c.wed === a.id)) return false;
+            folk.calls.push({ d: day, wed: a.id, g: gender, from: toV.name || null });
+            return true;
+        }
+        const b = Townsfolk._ownMatch(world, folk, a, gender, day, eligible);
+        if (!b) return false;
+        Townsfolk._wed(folk, a, b, day);
+        note('wed', a.id, b.id);
+        return true;
+    },
+
+    /** Unwed, of age to wed, free to (no priest, none courting another, none away or in a camp). */
+    _free(world, folk, p, day) {
+        const M = Townsfolk.config().marriage;
+        if (!p || !Townsfolk.isHere(p) || p.role === 'priest' || p.role === 'noble' || p.camp) return false;
+        const x = Townsfolk.age(p, day);
+        if (x < M.minAge || x > M.maxAge) return false;
+        const sp = Townsfolk.get(folk, p.spouse);
+        if (sp && sp.died == null) return false;
+        return !Romance.courtOf(folk, p.id);
+    },
+
+    /** Would `b` love one of `a`'s sex (systems/romance.js leaning)? */
+    _lovesSex(world, folk, b, gender) {
+        if (!Romance.config().enabled) return b.gender !== gender;
+        const l = Romance.leaning(world, folk, b);
+        return l === 'both' || (l === 'same' ? b.gender === gender : b.gender !== gender);
+    },
+
+    /** The best match for `a` among their own town's unwed of `gender` (no kin; the nearest in age, within 12 years). */
+    _ownMatch(world, folk, a, gender, day, eligible = null) {
+        const kin = new Set([...(a.parents || []), ...(a.kids || []), ...Townsfolk.siblings(folk, a).map(x => x.id)]);
+        const ageA = Townsfolk.age(a, day);
+        let best = null, bd = Infinity;
+        for (const b of Townsfolk.residents(folk)) {
+            if (b === a || b.gender !== gender || kin.has(b.id) || (eligible && !eligible(b)) || !Townsfolk._free(world, folk, b, day)) continue;
+            if (!Townsfolk._lovesSex(world, folk, b, a.gender)) continue;
+            const d = Math.abs(Townsfolk.age(b, day) - ageA);
+            if (d <= 12 && d < bd) { best = b; bd = d; }
+        }
+        return best;
+    },
+
+    /**
+     * Answer a wedding call (Townsfolk._outsiderMatch): one of the unwed of the
+     * town they met in — else of the other towns keeping a roster, nearest
+     * first, else of the nearest town keeping none (its people reckoned, within
+     * the day's `budget`) — of the sex they love and who would love them, the
+     * nearest in age, comes with their little children (Migration._leave /
+     * _place) and the two are wed. None anywhere: one of their own town's.
+     * `a` since wed, gone or courting: nothing. → the people placed (or [the match]) or null
+     */
+    _fetchSpouse(world, settlement, folk, call, day, rng, player, views, budget = null) {
+        const a = Townsfolk.get(folk, call.wed);
+        if (!a || !Townsfolk._free(world, folk, a, day)) return null;
+        const C = Townsfolk.config();
+        const ageA = Townsfolk.age(a, day);
+        const home = settlement && settlement.name;
+        const tryTown = (v) => {
+            const ff = v.folk;
+            let best = null, bd = Infinity;
+            for (const p of Townsfolk.residents(ff)) {
+                if (p.gender !== call.g || !Townsfolk._free(world, ff, p, day) || !Townsfolk._lovesSex(world, ff, p, a.gender)) continue;
+                // (no kin of theirs who moved there, nor the one they came here from)
+                if (p.from && p.from.town === home && (p.from.id === a.id || (a.parents || []).includes(p.from.id) || (a.kids || []).includes(p.from.id))) continue;
+                if (a.from && a.from.town === v.name && a.from.id === p.id) continue;
+                const d = Math.abs(Townsfolk.age(p, day) - ageA);
+                if (d > 12 || d >= bd) continue;
+                const young = (p.kids || []).map(id => Townsfolk.get(ff, id)).filter(k => k && Townsfolk.isHere(k) && Townsfolk.age(k, day) < C.comeOfAge);
+                if (young.some(k => k.camp || k.away) || !Migration._mayGo([p, ...young], day, player)) continue;
+                best = { p, young };
+                bd = d;
+            }
+            if (!best) return null;
+            const fromRef = Townsfolk._ref(v, ff);
+            const to = { ...Townsfolk._ref(settlement, folk), folk };
+            const moved = Migration._leave(world, ff, [best.p, ...best.young], fromRef, to, 'wed', 'season', day);
+            delete ff._index;
+            const n0 = folk.people.length;
+            Migration._place(world, to, [moved], fromRef, day, player);
+            const placed = folk.people.slice(n0);
+            const b = placed.find(x => x.from && x.from.id === best.p.id) || placed[0];
+            if (!b) return null;
+            Townsfolk._wed(folk, a, b, day);
+            Townsfolk._annal(folk, world, day, { k: 'wed', a: a.id, b: b.id, x: v.name }, []);
+            return placed;
+        };
+        const far = (v) => (Number.isFinite(v.q) && Number.isFinite(folk.q) ? Hex.wrappingOffsetDistance(folk.q, folk.r, v.q, v.r, world.width || 1e9) : 1e9);
+        const srcs = Townsfolk._sources(world, settlement, folk, views)
+            .map(v => ({ v, k: (v.name === call.from ? -1e9 : 0) + far(v) })).sort((x, y) => x.k - y.k || String(x.v.name).localeCompare(String(y.v.name))).map(x => x.v);
+        for (const v of srcs) { const got = tryTown(v); if (got) return got; }
+        if (budget) {
+            let tries = Math.max(0, Math.floor(_num(C.arrival.seedTowns, 2)));
+            for (const v of Townsfolk._seedable(world, settlement, folk, views)) {
+                if (tries <= 0 || !(budget.seeds > 0)) break;
+                tries--;
+                budget.seeds--;
+                let ff = null;
+                try { ff = Townsfolk.seed(v, world, { q: v.q, r: v.r }); } catch (e) { ff = null; }
+                if (!ff || !Array.isArray(ff.people)) continue;
+                const got = tryTown(v);
+                if (got) return got;
+            }
+        }
+        // (none free anywhere else: one of their own town's)
+        const b = Townsfolk._ownMatch(world, folk, a, call.g, day);
+        if (!b) return null;
+        Townsfolk._wed(folk, a, b, day);
+        Townsfolk._annal(folk, world, day, { k: 'wed', a: a.id, b: b.id }, []);
+        return [b];
     },
 
     /** Who a person is, for their practised skills (systems/practiceSkills.js) */
@@ -825,6 +1341,8 @@ export const Townsfolk = {
         b.spouse = a.id;
         a.wedDay = day;
         b.wedDay = day;
+        // (a spouse may take up the other's faith: systems/faithFollowers.js)
+        FaithFollowers.marry(a, b, day);
         const bride = a.gender === 'female' ? a : b;
         const groom = bride === a ? b : a;
         // (two brides or two grooms keep their own names)
@@ -868,6 +1386,8 @@ export const Townsfolk = {
             parents: [mother.id, father.id], kids: [], away: null, log: [],
         };
         if (namedFor != null) child.namedFor = namedFor;
+        // (the faithful's children are the faithful's: systems/faithFollowers.js)
+        FaithFollowers.inherit(child, mother, father);
         folk.people.push(child);
         mother.kids.push(child.id);
         father.kids.push(child.id);
@@ -898,6 +1418,37 @@ export const Townsfolk = {
         };
         folk.people.push(p);
         return p;
+    },
+
+    /**
+     * `n` people come to live in the town from elsewhere (men of a band or a
+     * crew whose own town is not known or is gone). Unless `opts.counted`, they
+     * join its head count; where it keeps a roster, its share of them are
+     * named newcomers on it (one in so many, as the roster stands for the town).
+     * opts { day, from, gender, counted }. → the named newcomers
+     */
+    welcome(world, settlement, n, opts = {}) {
+        const k = Math.max(0, Math.floor(_num(n)));
+        if (!settlement || !k) return [];
+        if (!opts.counted) settlement.population = Math.round(_num(settlement.population) + k);
+        const folk = _obj(settlement.folk) && Array.isArray(settlement.folk.people) ? settlement.folk : null;
+        if (!folk) return [];
+        const day = _num(opts.day, _num(world && world.day, 1));
+        const res = Townsfolk.residents(folk).length;
+        const pop = Math.max(1, _num(settlement.population));
+        const debt = _num(folk.walkDebt) + k * Math.max(1, res) / pop;
+        const take = Math.min(k, Math.floor(debt));
+        folk.walkDebt = Math.round(Math.max(0, Math.min(3, debt - take)) * 100) / 100;
+        const out = [];
+        if (!(take > 0)) return out;
+        const rng = _rng(world, folk, day, `walkin${k}`);
+        for (let i = 0; i < take; i++) {
+            out.push(Townsfolk._newcomer(folk, day, rng, {
+                gender: opts.gender || null, age: 18 + Math.floor(rng() * 28), from: opts.from || 'the road',
+            }));
+        }
+        delete folk._index;
+        return out;
     },
 
     _traits(rng) {
@@ -1166,6 +1717,9 @@ export const Townsfolk = {
                 const got = Math.min(p.purse, Math.max(0, s.economy.gold));
                 s.economy.gold = Math.round((s.economy.gold - got) * 100) / 100;
                 p.purse = got;
+            } else if (s && (s.dawnBorn || s.freshPurse || s.economy)) {
+                // (a town born with no coin of its own, or a record with no coin in it: an empty purse, not coin from nothing)
+                p.purse = 0;
             }
         }
         return p.purse;
@@ -1415,8 +1969,7 @@ export const Townsfolk = {
                 if (self) t = `I was born ${when}.`;
                 break;
             }
-            case 'left': t = self ? `I left for ${entry.x} ${when}.` : `${A} left for ${entry.x} ${when}.`; break;
-            case 'arrived': t = self ? `I came here from ${entry.x} ${when}.` : `${A} came here from ${entry.x} ${when}.`; break;
+            case 'left': t = self ? `I left for ${entry.x} ${when}.` : `${A} left for ${entry.x} ${when}.`; break;            case 'arrived': t = self ? `I came here from ${entry.x} ${when}.` : `${A} came here from ${entry.x} ${when}.`; break;
             case 'grown': t = self ? `I'm grown now — ${_article(Townsfolk.title(entry.x, a.gender))}.` : `${A} is grown now — ${_article(Townsfolk.title(entry.x, a.gender))}.`; break;
             // Rival Houses' plots (systems/schemes.js): x = "rival|deed"
             case 'plot': {

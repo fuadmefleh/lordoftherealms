@@ -310,5 +310,52 @@
             "duration": 20,
             "description": "Armed rebellion threatens the kingdom's stability"
         }
+    },
+    "folk": {
+        "_doc": "Spies are townsfolk (systems/espionage/spies.js). Each person: willing = the share of weeks they would take the work; intrigue = aptitude (quality); infiltration/sabotage/gathering/combat = skill bonuses; traits = spy traits their life may give them; loyalty = added to loyalty. Summed over their role (retired role), their trade (person.job.id, systems/townJobs.js) and their temper (person.traits). letterFeeMult: dearer when recruited by letter from another town.",
+        "minAge": 18,
+        "maxAge": 62,
+        "weekDays": 7,
+        "candidates": [2, 4],
+        "letterFeeMult": 1.6,
+        "letterCandidates": 3,
+        "aptitudeScale": 8,
+        "roles": {
+            "beggar": { "willing": 0.55, "intrigue": 3, "gathering": 1, "infiltration": 1, "traits": ["street_rat"] },
+            "villager": { "willing": 0.14, "intrigue": 1 },
+            "farmer": { "willing": 0.06, "intrigue": 0, "combat": 1 },
+            "merchant": { "willing": 0.22, "intrigue": 2, "gathering": 1, "traits": ["silver_tongue"] },
+            "guard": { "willing": 0.16, "intrigue": 1, "combat": 2, "traits": ["veteran_soldier"] },
+            "priest": { "willing": 0.04, "intrigue": 1, "gathering": 1, "loyalty": 5 },
+            "noble": { "willing": 0.12, "intrigue": 2, "infiltration": 1, "traits": ["court_insider"] },
+            "blacksmith_npc": { "willing": 0.06, "combat": 1, "sabotage": 1 }
+        },
+        "jobs": {
+            "unemployed": { "willing": 0.2, "intrigue": 1, "traits": ["street_rat"] },
+            "labourer": { "willing": 0.06 },
+            "server": { "willing": 0.1, "intrigue": 1, "gathering": 1 },
+            "innkeeper": { "willing": 0.1, "intrigue": 1, "gathering": 2, "traits": ["silver_tongue"] },
+            "servant": { "willing": 0.1, "intrigue": 1, "infiltration": 2, "traits": ["court_insider"] },
+            "washer": { "willing": 0.06, "gathering": 1 },
+            "carter": { "willing": 0.08, "infiltration": 1, "traits": ["shadow_walker"] },
+            "stallkeeper": { "willing": 0.06, "gathering": 1 },
+            "healer": { "willing": 0.05, "sabotage": 1, "traits": ["alchemist"] },
+            "scribe": { "willing": 0.08, "intrigue": 1, "gathering": 1, "traits": ["court_insider"] },
+            "smith": { "combat": 1, "sabotage": 1 },
+            "miner": { "sabotage": 1 },
+            "brewer": { "traits": ["alchemist"] }
+        },
+        "temper": {
+            "witty": { "willing": 0.08, "intrigue": 2, "gathering": 1, "traits": ["silver_tongue"] },
+            "quiet": { "willing": 0.04, "intrigue": 1, "infiltration": 1, "traits": ["shadow_walker"] },
+            "bold": { "willing": 0.08, "intrigue": 1, "combat": 1, "traits": ["ruthless"] },
+            "cautious": { "willing": 0.02, "intrigue": 1, "infiltration": 1, "traits": ["master_of_disguise"] },
+            "curious": { "willing": 0.06, "intrigue": 1, "gathering": 1, "traits": ["double_agent"] },
+            "kind": { "willing": -0.06, "loyalty": 6, "traits": ["loyal_servant"] },
+            "generous": { "willing": -0.03, "loyalty": 4, "traits": ["loyal_servant"] },
+            "stern": { "loyalty": 8 },
+            "stubborn": { "loyalty": 4 },
+            "jovial": { "gathering": 1 }
+        }
     }
 }

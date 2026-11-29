@@ -29,6 +29,7 @@ import { Utils } from '../core/utils.js';
 import { Economy } from '../world/economy.js';
 import { Townsfolk } from './townsfolk.js';
 import { Religion } from './religion.js';
+import { FaithFollowers } from './faithFollowers.js';
 import { Ledger } from './ledger.js';
 
 const _num = (v, d = 0) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
@@ -105,8 +106,11 @@ export const TownWorship = {
         if (p.job && p.job.id === 'priest') return 'town';
         const u = _roll(folk.q, folk.r, p.id, 'faith');
         const rel = player && player.religion;
-        const hold = rel ? Religion.getPresence(rel, folk.q, folk.r) : 0;
-        if (hold > 0 && u < hold) return 'player';
+        // (a follower of the player's faith is a real person who follows it: systems/faithFollowers.js)
+        if (rel) {
+            FaithFollowers.decide({ q: folk.q, r: folk.r, folk }, rel, p);
+            if (p.follows === true) return 'player';
+        }
         if (u > 1 - _num(C.otherFaith)) return 'other';
         return 'town';
     },
@@ -207,7 +211,7 @@ export const TownWorship = {
             faith.kingdom.religion.piety = _clamp(Math.round((faith.kingdom.religion.piety + dp) * 1000) / 1000, 0, 100);
         }
         // The player's own faithful gathering win their faith a little more of the town
-        if (player && player.religion && ofTheirs > 0 && theirs > 0) Religion.addPresence(player.religion, folk.q, folk.r, _num(C.playerPresence) * theirs);
+        if (player && player.religion && ofTheirs > 0 && theirs > 0) FaithFollowers.convert(world, player.religion, settlement, _num(C.playerPresence) * theirs);
         folk.worship = { d: day, went, of: people.length, offered: _r2(offered), theirs };
         return folk.worship;
     },

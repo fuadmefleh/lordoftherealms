@@ -321,6 +321,8 @@ export default function TopBar() {
           <span className="tb-ap-icon" aria-hidden="true">⚡</span>
           <span className="tb-ap-val" id="tbAPVal"></span>
           <span className="tb-ap-pips" id="tbAPPips" aria-hidden="true"></span>
+          {/* How you travel overland: on foot, riding, by cart (ui/travelModeChip.js; click or V for the next) */}
+          <button type="button" className="tb-travel" id="tbTravel" style={{display:'none'}}></button>
         </span>
       </div>
 

@@ -63,9 +63,16 @@ describe('Heirlooms', () => {
         const tile = world.getTile(player.q, player.r);
         try {
             C.finds.digChance = 1;
+            // (a cache with no treasure in it names none: nothing is added)
             tile.buried = { gold: 10, items: [], discovered: false };
+            expect(TreasureDigs.giveLoot(player, world, tile, 1).heirloom).toBe(null);
+            // (one with a relic in it: that relic becomes the heirloom, out of the packs)
+            delete (player.inventory || {}).ancient_artifact;
+            tile.buried = { gold: 10, items: ['ancient_relic'], discovered: false };
             const res = TreasureDigs.giveLoot(player, world, tile, 1);
             expect(res.heirloom).toBeTruthy();
+            expect(res.heirloom.itemId).toBe('ancient_artifact');
+            expect((player.inventory || {}).ancient_artifact || 0).toBe(0);
             expect(Heirlooms.list(player).some(h => h.id === res.heirloom.id && h.origin === 'found')).toBe(true);
             C.finds.digChance = 0;
             tile.buried = { gold: 10, items: [], discovered: false };
@@ -73,6 +80,32 @@ describe('Heirlooms', () => {
         } finally {
             C.finds.digChance = was;
             tile.buried = null;
+        }
+    });
+
+    it('found in the deep: one of the delve site’s own goods is named, never made', () => {
+        const game = newGame(42);
+        const { player, world } = game;
+        const C = Heirlooms.config();
+        const was = C.finds.delveChance;
+        try {
+            C.finds.delveChance = 1;
+            // (a site holding nothing a House would name: none)
+            expect(Heirlooms.onDelve(player, world, { items: { rope: 2 }, history: {} }, {}, 'a')).toBe(null);
+            const stock = { items: { rope: 2, enchanted_ring: 1 }, history: {} };
+            const n0 = Heirlooms.list(player).length;
+            const h = Heirlooms.onDelve(player, world, stock, {}, 'b');
+            expect(h.itemId).toBe('enchanted_ring');
+            expect(h.kind).toBe(C.treasures.enchanted_ring);
+            expect(stock.items.enchanted_ring).toBeUndefined();
+            expect(Heirlooms.list(player).length).toBe(n0 + 1);
+            // (the site picked clean of it: one the delver carries up)
+            player.inventory.ancient_artifact = 1;
+            const h2 = Heirlooms.onDelve(player, world, { items: {} }, { ancient_artifact: 1 }, 'c');
+            expect(h2.itemId).toBe('ancient_artifact');
+            expect(player.inventory.ancient_artifact || 0).toBe(0);
+        } finally {
+            C.finds.delveChance = was;
         }
     });
 

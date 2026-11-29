@@ -1,0 +1,2031 @@
+{
+    "_doc": "Street conversation lines (ui/npcDialog). byType: the old tables by NPC type; byJob: lines by occupation (systems/townJobs.js ids), used first; state: what the NPC's own day shows; greeting.weights: which greeting prefixes win when there are many (two at most); news: the \"What news?\" follow-ups; gossip: what one townsperson says of another, from real kin, feuds and courtships; worldHooks: tasks built from the town's real troubles; persuade: secret lines and refusals; drift: disposition settling toward 50 between visits; tongue: the language gap as the AI's persona hears it.",
+    "byType": {
+        "greetings": {
+            "merchant": [
+                "Welcome! Looking to trade?",
+                "Fine goods at fair prices!",
+                "Step right up! What catches your eye?",
+                "Ah, a customer! What can I do for you?"
+            ],
+            "guard": [
+                "Halt. State your business.",
+                "Keep your weapons sheathed in town.",
+                "Move along, citizen.",
+                "No trouble here, I hope."
+            ],
+            "farmer": [
+                "Good day! Harvest is coming along nicely.",
+                "*wipes brow* Hard work, but honest.",
+                "Fields won't tend themselves!",
+                "Mornin'. You here about the crops?"
+            ],
+            "priest": [
+                "Blessings upon you, child.",
+                "The gods watch over us all.",
+                "Peace be with you, traveler.",
+                "Come seeking wisdom, have you?"
+            ],
+            "blacksmith_npc": [
+                "*clang clang* Ah, hello there!",
+                "Need something forged?",
+                "I can put an edge on any blade.",
+                "The forge runs hot today!"
+            ],
+            "villager": [
+                "Oh, hello there!",
+                "Nice day, isn't it?",
+                "Haven't seen you around before.",
+                "Good to see a fresh face!"
+            ],
+            "child": [
+                "*giggles* Hi!",
+                "Are you an adventurer?!",
+                "My mama says I shouldn't talk to strangers...",
+                "Wow, you look strong!"
+            ],
+            "noble": [
+                "Ah, a visitor. How delightful.",
+                "I trust you know proper etiquette.",
+                "One must maintain standards, you know.",
+                "Do you come bearing news from abroad?"
+            ],
+            "traveler": [
+                "Greetings, fellow wanderer!",
+                "The roads have been long.",
+                "I've seen many lands on my journey.",
+                "Another traveler! Well met!"
+            ],
+            "beggar": [
+                "Spare a coin, kind soul?",
+                "*coughs* Anything to eat?",
+                "The cold is terrible tonight...",
+                "Bless you if you can help..."
+            ]
+        },
+        "returning": {
+            "merchant": [
+                "Back again! I knew you couldn't resist my prices.",
+                "My favorite customer returns!",
+                "I set aside something special for you."
+            ],
+            "guard": [
+                "You again. Staying out of trouble?",
+                "I remember you. Carry on.",
+                "Back so soon? The patrol routes haven't changed."
+            ],
+            "farmer": [
+                "Well well, the traveler returns! Good to see you.",
+                "Back for more stories? *chuckles*",
+                "Ah, my friend! How have the roads been?"
+            ],
+            "priest": [
+                "Ah, you have returned. The gods smile upon your devotion.",
+                "Welcome back, child. I sensed you would return.",
+                "Your spirit draws you here again. Good."
+            ],
+            "blacksmith_npc": [
+                "Back for more steel? I like your style!",
+                "Ah, you again! That blade holding up?",
+                "I've been working on some new pieces since last time."
+            ],
+            "villager": [
+                "Oh, it's you again! How lovely!",
+                "Welcome back, friend!",
+                "I was just thinking about you. Strange, that."
+            ],
+            "child": [
+                "You came back! *jumps excitedly*",
+                "I told my friends about you!",
+                "Yay, my adventurer friend is here!"
+            ],
+            "noble": [
+                "Ah, you return. I trust you bring something of interest.",
+                "Back again? At least you have taste.",
+                "I recall your face. What news?"
+            ],
+            "traveler": [
+                "Our paths cross again! Fate weaves strangely.",
+                "My friend! I have new tales to share!",
+                "Well met again, fellow wanderer!"
+            ],
+            "beggar": [
+                "You... you remembered me? *tears up*",
+                "Kind soul, you've returned...",
+                "I prayed someone would come. Thank you."
+            ]
+        },
+        "respectful": {
+            "merchant": [
+                "My lord! The finest goods in the land for you!",
+                "An honor to serve someone of your standing!"
+            ],
+            "guard": [
+                "*salutes* An honor, my lord! How may I serve?",
+                "Your reputation precedes you. Welcome."
+            ],
+            "farmer": [
+                "M-my lord! *bows* I didn't expect someone so important here!",
+                "Your fame has reached even these humble fields!"
+            ],
+            "priest": [
+                "A soul of great renown graces our humble sanctum.",
+                "The gods have marked you for greatness, I can see it."
+            ],
+            "blacksmith_npc": [
+                "Your lordship! I'd be honored to forge for you!",
+                "I've heard of your exploits. Let me craft something worthy!"
+            ],
+            "villager": [
+                "Oh my! You're... you're actually here! *awestruck*",
+                "Everyone talks about you! Welcome!"
+            ],
+            "child": [
+                "Are you really THE adventurer?! I heard you fought a whole army!",
+                "My da says you're the most famous person in the realm!"
+            ],
+            "noble": [
+                "Ah, a person of genuine accomplishment. A rare pleasure.",
+                "Your reputation does you justice. Welcome."
+            ],
+            "traveler": [
+                "The legendary wanderer! I've heard your name in every tavern!",
+                "Songs are sung about you on the road, you know."
+            ],
+            "beggar": [
+                "Even someone like me has heard your name. Please, a moment of your time...",
+                "They say you're a kind soul. I can see it."
+            ]
+        },
+        "hostile": {
+            "merchant": [
+                "Oh. It's you. *glares* Make it quick.",
+                "I'd rather not deal with you, but gold is gold..."
+            ],
+            "guard": [
+                "YOU. Keep your hands where I can see them.",
+                "I've got my eye on you. One wrong move..."
+            ],
+            "farmer": [
+                "*grips pitchfork tightly* What do you want?",
+                "I heard about you. Stay away from my family."
+            ],
+            "priest": [
+                "Even the gods' patience has limits, sinner.",
+                "I sense a dark aura about you. State your business."
+            ],
+            "blacksmith_npc": [
+                "*hefts hammer* I remember you. This better be good.",
+                "You've got nerve showing your face here."
+            ],
+            "villager": [
+                "Oh no, not you again... *backs away*",
+                "Please, I don't want trouble!"
+            ],
+            "child": [
+                "*hides behind barrel* Mama said to stay away from you!",
+                "Go away! You're mean!"
+            ],
+            "noble": [
+                "How dare you approach me after what you've done.",
+                "Security! ...very well, speak. But mind your tongue."
+            ],
+            "traveler": [
+                "I know your reputation. Don't expect kindness.",
+                "Word travels fast. You're not welcome."
+            ],
+            "beggar": [
+                "Even I have standards. What do you want?",
+                "*shuffles away nervously*"
+            ]
+        },
+        "rumours": {
+            "merchant": [
+                "Business isn't what it used to be. Taxes are bleeding us dry.",
+                "I heard a caravan from the east was robbed on the highway.",
+                "If you're buying, I have some rare spices — fell off a cart, you know.",
+                "The lord's been stockpiling weapons. Makes you wonder.",
+                "Trade routes to the north have been dangerous of late.",
+                "A wealthy merchant disappeared last week. Some say pirates, some say the crown.",
+                "There's a secret auction happening soon. Only the connected know about it."
+            ],
+            "guard": [
+                "We've had reports of bandits in the forest nearby.",
+                "There was a brawl at the tavern last night. Two men in the stocks.",
+                "The captain wants patrols doubled. Something has him worried.",
+                "If you see anything suspicious, report it to the barracks.",
+                "A prisoner escaped from the dungeons. Keep your eyes open.",
+                "Strange lights were seen on the old watchtower last midnight.",
+                "The armory was broken into. Someone stole a cache of weapons."
+            ],
+            "farmer": [
+                "The harvest festival should be grand this year, if the weather holds.",
+                "Something's been getting into the grain stores. Rats, maybe worse.",
+                "Old Thorvald says there'll be an early frost. He's usually right.",
+                "We lost two goats last week. Wolves, the tracks suggest.",
+                "They say the soil near the old ruins grows nothing but thorns.",
+                "The well water tastes different lately. Metallic, almost.",
+                "A strange traveler bought all our grain last week. Paid double. Suspicious."
+            ],
+            "priest": [
+                "Strange omens have appeared in the night sky. The faithful are uneasy.",
+                "A pilgrim passed through with tales of miracles in the southern temple.",
+                "The old scriptures speak of a darkness that returns every century.",
+                "I pray for peace, but my heart tells me trials are coming.",
+                "The relics in the church have been glowing faintly. A sign, perhaps.",
+                "A heretic sect has been spreading its influence in the surrounding villages.",
+                "The ancient burial grounds to the east — the dead do not rest easy there."
+            ],
+            "blacksmith_npc": [
+                "I got my hands on some fine ore from the mountains. Rare stuff.",
+                "A knight ordered a sword last week. Paid triple for a rush job.",
+                "The quality of iron from the mines has been declining lately.",
+                "I could forge you something special, if you bring the right materials.",
+                "They say dwarven steel never dulls. Wish I knew the secret.",
+                "Someone's been buying up all the coal. Preparing for something big.",
+                "I found strange markings on the ore from the northern mine. Ancient runes."
+            ],
+            "villager": [
+                "Did you hear? They found a body by the river last week.",
+                "My neighbor swears he saw lights in the old cemetery.",
+                "The baker's daughter ran off with a traveling minstrel!",
+                "Prices at market have been climbing. Hard times ahead, I reckon.",
+                "There's talk of raising a militia. The lord must be expecting trouble.",
+                "Old Marta claims she found a treasure map in her attic. Nobody believes her.",
+                "The fishermen are refusing to go out. Say something lurks beneath the water."
+            ],
+            "child": [
+                "I found a shiny rock by the stream! Want to see?",
+                "The other kids say there's a monster in the well. I don't believe them!",
+                "My da says I'll be a knight someday! Or maybe a dragon rider!",
+                "I saw a HUGE spider in the cellar! This big! *spreads arms*",
+                "Do you know any magic? Please please please show me!",
+                "I hid treasure behind the old oak tree! Don't tell anyone!",
+                "There's a secret passage behind the church! I saw a man use it!"
+            ],
+            "noble": [
+                "The court is abuzz with talk of alliances forming to the west.",
+                "I suspect the chancellor is embezzling from the treasury.",
+                "Do keep this between us — the lord's health is failing.",
+                "The neighboring realm has been making rather bold territorial claims.",
+                "One hears the most fascinating rumors at court dinners.",
+                "A delegation arrived from across the sea last month. Very hush-hush.",
+                "The heir apparent has been seen consorting with known rebels."
+            ],
+            "traveler": [
+                "I passed through a village two days' ride from here — completely abandoned.",
+                "The mountain pass to the north is blocked by an avalanche.",
+                "I met a group of monks on the road. They spoke of an ancient prophecy.",
+                "The taverns in the capital serve the best ale. Trust me on that.",
+                "There's a bounty out for a notorious bandit chief. Quite a sum.",
+                "I came across ruins in the forest. Ancient pillars covered in vines.",
+                "A caravan master told me of a shortcut through the marshes. Dangerous, but fast."
+            ],
+            "beggar": [
+                "I wasn't always like this. I used to be a soldier, you know.",
+                "The rats in the sewers are getting bolder. Bigger, too.",
+                "I see everything from down here. The rich don't bother watching their tongues.",
+                "A kind stranger gave me bread yesterday. Gives you faith in people.",
+                "I know where the thieves' guild meets. That information costs, though.",
+                "Last night I saw the tax collector slip into the noble's back entrance.",
+                "They dump bodies in the river at night. I've seen it. Don't ask me more."
+            ]
+        },
+        "farewells": {
+            "merchant": [
+                "Safe travels! Come back when you need supplies.",
+                "Good doing business!",
+                "May your purse stay heavy!"
+            ],
+            "guard": [
+                "Move along now.",
+                "Stay out of trouble.",
+                "Keep to the main roads after dark."
+            ],
+            "farmer": [
+                "Well, back to work! Fields won't plow themselves.",
+                "Take care now!",
+                "If you need fresh produce, you know where to find me."
+            ],
+            "priest": [
+                "Go with the gods' blessing.",
+                "May light guide your path.",
+                "I shall pray for your safe journey."
+            ],
+            "blacksmith_npc": [
+                "*turns back to forge* Come again!",
+                "If you need repairs, I'm your man.",
+                "Stay sharp out there!"
+            ],
+            "villager": [
+                "Well, nice chatting! I should be going.",
+                "Take care, stranger.",
+                "Hope to see you around!"
+            ],
+            "child": [
+                "Bye bye! *waves*",
+                "Come play again sometime!",
+                "I gotta go before mama finds me!"
+            ],
+            "noble": [
+                "It was... tolerable speaking with you.",
+                "Good day to you.",
+                "I have more pressing matters to attend to."
+            ],
+            "traveler": [
+                "May the roads be kind to you!",
+                "Perhaps our paths will cross again.",
+                "Safe travels, friend."
+            ],
+            "beggar": [
+                "Bless you... bless you...",
+                "*shuffles away*",
+                "The gods remember kindness."
+            ]
+        },
+        "threatResponses": {
+            "merchant": [
+                "P-please! I'm just a humble merchant! Don't hurt me!",
+                "Is that... is that a threat?! Guards! GUARDS!"
+            ],
+            "guard": [
+                "Oh, you want trouble? I'll give you trouble!",
+                "*hand moves to sword hilt* Choose your next words very carefully."
+            ],
+            "farmer": [
+                "*backs away* I-I don't want any trouble, friend...",
+                "What?! I've done nothing to you!"
+            ],
+            "priest": [
+                "Violence is the refuge of the small-minded.",
+                "I will pray for your soul. You clearly need it."
+            ],
+            "blacksmith_npc": [
+                "*hefts hammer* I'd rethink that if I were you.",
+                "You're threatening a man who bends iron for a living?"
+            ],
+            "villager": [
+                "*stammers* W-what did I do?!",
+                "Please, I have a family!"
+            ],
+            "child": [
+                "*lip trembles* I'm telling my mama!",
+                "*starts crying*"
+            ],
+            "noble": [
+                "How DARE you! Do you know who I am?!",
+                "I'll have you flogged for your insolence!"
+            ],
+            "traveler": [
+                "Easy now... I'm no one's enemy.",
+                "We can settle this like civilized folk, can't we?"
+            ],
+            "beggar": [
+                "*cowers* I have nothing! Nothing!",
+                "Hit me then. I've nothing left to lose."
+            ]
+        },
+        "threatSuccess": {
+            "merchant": [
+                "F-fine! A tenth off everything, from now on — just put that away!",
+                "Okay, okay! Take what's in the till — take it!"
+            ],
+            "guard": [
+                "*swallows hard* Here — take this, and we never spoke.",
+                "Fine! There's outlaws at {lair}, {dist} to the {dir}. We're told to leave them be. Now leave me be!"
+            ],
+            "farmer": [
+                "I'll talk! There's outlaws camped at {lair}, {dist} to the {dir} — I've seen their fires!",
+                "Please! Take some food, just go! *hands over bread*"
+            ],
+            "priest": [
+                "*shaking* Take the poor box, then! May the gods forgive you.",
+                "*trembling* The tithe rolls — the lord takes more than he says, and the treasury is not what they tell you. There. You have it."
+            ],
+            "blacksmith_npc": [
+                "*drops hammer* I-I made blades for the outlaws at {lair}, {dist} to the {dir}. They threatened my family!",
+                "Take this blade! It's my finest! Just leave me alone!"
+            ],
+            "villager": [
+                "I saw folk sneak out at night to meet the outlaws at {lair}, {dist} to the {dir}!",
+                "I'll tell you everything! The grain stores — the lord's books are lies, the treasury's not what they say!"
+            ],
+            "child": [
+                "*sobbing* I'll give you my treasure! Just don't yell!",
+                "There's an old place {dist} to the {dir} — {site}! Nobody goes there! Please don't hurt me!"
+            ],
+            "noble": [
+                "*composure breaks* Take my purse, you brute, and get out!",
+                "You brute! ...the treasury ledgers are falsified. The army is not what they parade. There, satisfied?!"
+            ],
+            "traveler": [
+                "Alright, alright! There's an outlaw hideout at {lair}, {dist} to the {dir}. I'll draw you a map.",
+                "I know these roads. Here — I'll mark them on your map. Just back off!"
+            ],
+            "beggar": [
+                "The outlaws who pay me to watch the gate camp at {lair}, {dist} to the {dir}! Please!",
+                "*holds out the bowl* Take it, take it all — it's everything I have!"
+            ]
+        },
+        "flatterResponses": {
+            "merchant": [
+                "Well now, aren't you sweet! Here, let me show you my finest wares...",
+                "Ha! Flattery will get you a discount, friend!"
+            ],
+            "guard": [
+                "*stands a little taller* Well, I do try to keep informed...",
+                "Hmph. At least someone appreciates the watch."
+            ],
+            "farmer": [
+                "*blushes* Oh, go on! I'm just a simple farmer...",
+                "Wise? Me? Well, I suppose I do know a thing or two about the land."
+            ],
+            "priest": [
+                "Your words are kind. Wisdom comes from the gods, not from me.",
+                "How gracious of you. Let me share a blessing in return."
+            ],
+            "blacksmith_npc": [
+                "*grins* You want the best steel? You've come to the right forge!",
+                "Well, I won't deny I know my craft!"
+            ],
+            "villager": [
+                "Oh my! *giggles* You're too kind, really!",
+                "Well aren't you charming! What do you want to know?"
+            ],
+            "child": [
+                "*beams* Really?! Nobody ever says that to me!",
+                "You're nice! Want to be friends?"
+            ],
+            "noble": [
+                "At last, someone with taste and breeding.",
+                "*nods approvingly* You clearly understand quality."
+            ],
+            "traveler": [
+                "Ha! You're a good sort. Let me buy you a drink sometime.",
+                "Indeed I am! *chuckles* Here, let me tell you something useful..."
+            ],
+            "beggar": [
+                "*eyes well up* Nobody's spoken kindly to me in... so long.",
+                "You... you mean that? Truly?"
+            ]
+        },
+        "flatterSuccess": {
+            "merchant": [
+                "Since you're so charming — a trade secret. {good} is going cheap here, and {short} is dear. Buy the one, carry the other.",
+                "You know what, I like you. I'll knock 10% off everything. Don't tell the others!"
+            ],
+            "guard": [
+                "Between you and me... the captain means to go after the outlaws at {lair}, {dist} to the {dir}. If you've a sword, he'd not say no.",
+                "You seem trustworthy. The garrison here is thinner than it looks, and the treasury that pays it thinner still."
+            ],
+            "farmer": [
+                "You're such a dear! Here, take some of my best produce. I insist!",
+                "Since you asked so nicely — I've a little put by under the hearthstone. Here, for your kindness."
+            ],
+            "priest": [
+                "Your kindness moves me. I shall bestow a blessing upon you.",
+                "Few souls are as kind. Come, let me lay hands on you — a prayer of healing."
+            ],
+            "blacksmith_npc": [
+                "For you? I'll give you my family's price from now on!",
+                "You've earned my trust. I know the lands round here — let me mark the old roads on your map."
+            ],
+            "villager": [
+                "Oh, you're just wonderful! Here, I baked too many loaves — please take one!",
+                "You're so kind! My cousin swears there's an old place {dist} to the {dir} — {site}. Nobody's been to the bottom of it."
+            ],
+            "child": [
+                "You're my best friend now! Here — my secret treasure!",
+                "Here! I found these shiny coins by the river! You can have them!"
+            ],
+            "noble": [
+                "I must say, your refinement is refreshing. I shall mention you favourably.",
+                "Someone of your calibre deserves to be known at court. I shall put in a word."
+            ],
+            "traveler": [
+                "A kindred spirit! Let me mark some safe roads on your map.",
+                "You've won my trust. I know paths hereabouts few do — here, on your map."
+            ],
+            "beggar": [
+                "*weeping* Thank you... Here, take this. It's all I have saved.",
+                "Your kindness gives me strength. I used to serve at court. Let me tell you what I know of the realm."
+            ]
+        },
+        "questHooks": {
+            "merchant": [
+                {
+                    "text": "Actually... I have a problem you might help with. A caravan of mine went missing on the northern road. Find it and I'll make it worth your while.",
+                    "type": "escort_trade_caravan",
+                    "task": "missing_caravan",
+                    "reward": "gold"
+                },
+                {
+                    "text": "I've been trying to get a shipment of rare spices, but the supplier won't deal with middlemen. Could you negotiate on my behalf?",
+                    "type": "merchant_delivery",
+                    "task": "spice_supplier",
+                    "reward": "gold"
+                }
+            ],
+            "guard": [
+                {
+                    "text": "Look, I'm not supposed to ask civilians, but... we're understaffed. There's a bandit camp in the forest that needs clearing out. Interested?",
+                    "type": "clear_bandits",
+                    "task": "bandit_camp",
+                    "reward": "reputation"
+                },
+                {
+                    "text": "Between us, I lost a patrol report. If the captain finds out... Could you help me search the tavern? I think I dropped it there.",
+                    "type": "fetch_item",
+                    "task": "lost_report",
+                    "reward": "favor"
+                }
+            ],
+            "farmer": [
+                {
+                    "text": "Something's been attacking my livestock at night. I can't afford to lose more animals. Could you investigate? I'll pay what I can.",
+                    "type": "investigate_threat",
+                    "task": "livestock_killer",
+                    "reward": "gold"
+                },
+                {
+                    "text": "My son went into the old forest three days ago and hasn't returned. Please, if you could look for him...",
+                    "type": "rescue_person",
+                    "task": "missing_son",
+                    "reward": "reputation"
+                }
+            ],
+            "priest": [
+                {
+                    "text": "There is a holy relic that was stolen from our shrine. I believe it was taken to the ruins east of here. Can you retrieve it?",
+                    "type": "retrieve_relic",
+                    "task": "stolen_relic",
+                    "reward": "blessing"
+                },
+                {
+                    "text": "A plague of dark spirits haunts the old cemetery. The faithful are too afraid to visit their ancestors' graves. Will you help?",
+                    "type": "clear_undead",
+                    "task": "restless_dead",
+                    "reward": "blessing"
+                }
+            ],
+            "blacksmith_npc": [
+                {
+                    "text": "I need rare ore from the mountain caves. The regular miners won't go — say it's too dangerous. I'll forge you a masterwork if you bring me some.",
+                    "type": "gather_resource",
+                    "task": "rare_ore",
+                    "reward": "equipment"
+                },
+                {
+                    "text": "A knight's sword I forged was stolen. My reputation is at stake! Track down the thief and I'll owe you one.",
+                    "type": "retrieve_item",
+                    "task": "stolen_sword",
+                    "reward": "equipment"
+                }
+            ],
+            "villager": [
+                {
+                    "text": "My grandmother's locket was taken by those awful bandits. It's all I have left of her. Could you... could you try to get it back?",
+                    "type": "retrieve_item",
+                    "task": "lost_locket",
+                    "reward": "gratitude"
+                },
+                {
+                    "text": "We need someone to deliver medicine to the old hermit in the hills. It's too dangerous for us townsfolk.",
+                    "type": "delivery",
+                    "task": "hermit_medicine",
+                    "reward": "gold"
+                }
+            ],
+            "noble": [
+                {
+                    "text": "I need a discreet individual for a delicate matter. A rival noble has documents that could... embarrass my family. Retrieve them.",
+                    "type": "espionage",
+                    "task": "rival_documents",
+                    "reward": "gold"
+                },
+                {
+                    "text": "There is a matter of honor that requires attention. A minor lord has insulted my house. I need someone to deliver my challenge.",
+                    "type": "delivery",
+                    "task": "deliver_challenge",
+                    "reward": "reputation"
+                }
+            ],
+            "traveler": [
+                {
+                    "text": "I discovered the entrance to ancient ruins on my last journey. I lack the courage to explore alone. Join me and we split the findings?",
+                    "type": "explore_ruins",
+                    "task": "ancient_ruins",
+                    "reward": "treasure"
+                },
+                {
+                    "text": "I know where a bounty target is hiding. Help me bring them in and we'll split the reward.",
+                    "type": "bounty",
+                    "task": "bounty_target",
+                    "reward": "gold"
+                }
+            ],
+            "child": [
+                {
+                    "text": "I lost my wooden horse! Somebody picked it up, I know it. Will you ask about for me? Please?",
+                    "type": "fetch_item",
+                    "task": "lost_toy",
+                    "reward": "gratitude"
+                }
+            ],
+            "beggar": [
+                {
+                    "text": "I've a sister in a village not far off. She thinks I'm dead. Would you... carry her a word from me?",
+                    "type": "delivery",
+                    "task": "beggar_word",
+                    "reward": "gratitude"
+                },
+                {
+                    "text": "There's three of us sleeping by the church wall, and we've not eaten in two days. Bring us bread — any bread.",
+                    "type": "gather_resource",
+                    "task": "beggar_bread",
+                    "reward": "gratitude"
+                }
+            ]
+        },
+        "locationInfo": {
+            "merchant": [
+                "The marketplace is the heart of this settlement. You'll find everything you need there.",
+                "The tavern's always good for trade gossip. And ale, of course."
+            ],
+            "guard": [
+                "The barracks are to the north. The town hall is at the center.",
+                "Stay to the main paths and you'll find what you need."
+            ],
+            "farmer": [
+                "The farms are on the outskirts. The granary's right by the main road.",
+                "If you need the church, follow the path through the square."
+            ],
+            "priest": [
+                "The church stands at the moral center of this community.",
+                "Seek the marketplace for worldly needs, the temple for spiritual ones."
+            ],
+            "blacksmith_npc": [
+                "My forge is one of the best in the area. The marketplace is just down the road.",
+                "Need armor? Come to me. Need food? The tavern's your best bet."
+            ],
+            "villager": [
+                "Oh, everything's fairly close together here. The tavern's the social hub!",
+                "The well's in the center square. Most paths lead to the marketplace."
+            ],
+            "child": [
+                "The well is over THERE! And the church is the big building!",
+                "I know where EVERYTHING is! What are you looking for?"
+            ],
+            "noble": [
+                "This settlement, while modest, has adequate facilities.",
+                "The town hall houses the local administration. The marketplace services commerce."
+            ],
+            "traveler": [
+                "I've mapped out the local area. The tavern's the best place to start.",
+                "There are old ruins to the east that might interest an adventurer."
+            ],
+            "beggar": [
+                "I know every alley and shortcut in this place. What do you need?",
+                "The best spot to find food is behind the tavern. They throw out leftovers."
+            ]
+        },
+        "threatEmpty": [
+            "*cowers* I've nothing left to give you! Nothing!",
+            "You took it all last time! There's nothing more!",
+            "*backs against the wall* I swear it, I've nothing — you have it all already!"
+        ]
+    },
+    "byJob": {
+        "farmer": {
+            "greetings": [
+                "*leans on the hoe* Good day to you.",
+                "Mind the furrows, friend — new seed in.",
+                "Mornin'. Ground's heavy this year.",
+                "You've the look of someone who's never pulled a stump. *grins*",
+                "Weather's the only master I answer to."
+            ],
+            "farewells": [
+                "Back to it, then. Rows won't sow themselves.",
+                "Mind the ditch on your way.",
+                "If you've a mind for honest work at harvest, come back."
+            ],
+            "rumours": [
+                "The reeve wants a bigger share of the barley this year, and he'll not say why.",
+                "Crows are thick on the east fields. My father said that meant a hard winter.",
+                "Somebody's been moving the boundary stones by night. I'd like to know who."
+            ],
+            "flatter": [
+                "*rubs the back of the neck* Wise? I know soil, that's all.",
+                "Go on with you. Flattery won't plough a field."
+            ],
+            "threat": [
+                "*grips the hoe* I've broken harder ground than you.",
+                "Hurt me and who brings the harvest in? Think on it."
+            ]
+        },
+        "labourer": {
+            "greetings": [
+                "*straightens with a wince* What is it?",
+                "If you're hiring, I'm listening. If not, I'm busy.",
+                "Day's wage for a day's back. That's my lot.",
+                "Haul, dig, carry — whatever pays. You after something?"
+            ],
+            "farewells": [
+                "Back to the barrow.",
+                "If you hear of work going, you know where I am.",
+                "Right. These stones won't shift themselves."
+            ],
+            "rumours": [
+                "They're taking on hands at the quarry, but they pay in chits, not coin.",
+                "Foreman docks us for rain. Rain! As if we sent it.",
+                "Word is the lord wants a new wall. That's a season's work for fifty of us."
+            ],
+            "flatter": [
+                "*snorts* Strong back, empty purse. That's all I am.",
+                "Kind of you. Doesn't make the load any lighter."
+            ],
+            "threat": [
+                "I carry stone all day. You don't frighten me.",
+                "*sets down the load slowly* Say that again."
+            ]
+        },
+        "herder": {
+            "greetings": [
+                "*whistles the dog back* Don't mind her, she's all bark.",
+                "Keep to the path — the beasts spook easy.",
+                "Fine day for grazing, if the wolves stay off.",
+                "Counted forty this morning. Let's hope it's forty tonight."
+            ],
+            "farewells": [
+                "I'd best get after the strays.",
+                "Mind the gate behind you.",
+                "Safe road. Watch the bull in the low field."
+            ],
+            "rumours": [
+                "Something took a calf from the far pasture. Big tracks, bigger than any dog.",
+                "Cattle prices are down at market — too many sold before winter.",
+                "The river meadow's flooded. We've had to drive them up the hill."
+            ],
+            "flatter": [
+                "*chuckles* The cows don't think I'm wise.",
+                "Well. I know my beasts, I'll give you that."
+            ],
+            "threat": [
+                "*the dog growls low* She doesn't like you.",
+                "I've stared down wolves, stranger."
+            ]
+        },
+        "shepherd": {
+            "greetings": [
+                "*leans on the crook* Lost, are you?",
+                "Mind the flock. They scatter at a stranger.",
+                "Quiet up on the hill. I like it that way.",
+                "Lambing's near. I've not slept in three nights."
+            ],
+            "farewells": [
+                "Back to the hill.",
+                "If you see a ewe on the road, she's mine.",
+                "Go gently. Sheep hear everything."
+            ],
+            "rumours": [
+                "Wool's fetching less than last year. The weavers say the market's glutted.",
+                "There's a wolf on the high moor that's too clever by half.",
+                "I saw riders on the ridge at dusk. No banners. Didn't like the look of them."
+            ],
+            "flatter": [
+                "*smiles slowly* You've a kind tongue. The sheep could learn from you.",
+                "Wise? I spend my days talking to sheep."
+            ],
+            "threat": [
+                "*grips the crook* I've driven off worse than you with this.",
+                "Shout all you like. The hill doesn't care, and neither do I."
+            ]
+        },
+        "fisher": {
+            "greetings": [
+                "*smells of the catch* Want a fish? No? Suit yourself.",
+                "Tide's turning. Make it quick.",
+                "Nets need mending and here you are. What is it?",
+                "Good water today. Good water."
+            ],
+            "farewells": [
+                "The fish won't wait.",
+                "Mind the slick stones by the water.",
+                "Fair winds, if you're going by boat."
+            ],
+            "rumours": [
+                "The fish have gone deep this season. Somebody upriver's been fouling the water.",
+                "Old Harl swears he saw something big under the boat. Bigger than the boat.",
+                "Salt's gone dear, so the catch rots before it sells."
+            ],
+            "flatter": [
+                "*laughs* Wise? I'm wet, mostly.",
+                "You talk like a merchant. What are you after?"
+            ],
+            "threat": [
+                "*grips the gutting knife* I've a sharp knife and a short temper.",
+                "Push me and you'll go in the river."
+            ]
+        },
+        "woodcutter": {
+            "greetings": [
+                "*rests the axe on a shoulder* Mind where you stand.",
+                "Timber! ...only joking. What do you want?",
+                "Good wood in these parts, if you know where to look.",
+                "Smell that? Fresh oak. Best smell there is."
+            ],
+            "farewells": [
+                "Back to the felling.",
+                "Watch for falling limbs on the forest path.",
+                "If you need firewood, I'm cheap."
+            ],
+            "rumours": [
+                "The forester says we're cutting too far in. Says the lord's deer need it.",
+                "There's a part of the wood where the birds don't sing. I don't go there.",
+                "Charcoal-burners have gone quiet out east. Nobody's seen them for a week."
+            ],
+            "flatter": [
+                "*grins* Can't argue with you there.",
+                "Kind words. You want a log carried, don't you?"
+            ],
+            "threat": [
+                "*taps the axe head* Say that again, slower.",
+                "I fell trees all day. You're smaller than a tree."
+            ]
+        },
+        "miner": {
+            "greetings": [
+                "*coughs grey dust* Sorry. Mine air.",
+                "Up for daylight. Back down soon.",
+                "Don't stand under the spoil heap, it slides.",
+                "Hands like leather, lungs like a chimney. What can I do for you?"
+            ],
+            "farewells": [
+                "Back down the hole.",
+                "If the bell rings twice, run.",
+                "Mind your lamp, wherever you're going."
+            ],
+            "rumours": [
+                "The new gallery's flooding. Master says pump harder. Master doesn't pump.",
+                "We broke into an old working last week. Older than anyone knows. Tools in there no smith made.",
+                "Ore's thinning. Another year and they'll be digging under the church."
+            ],
+            "flatter": [
+                "*laughs, coughs* Wise? I can tell good rock from bad, that's all.",
+                "You'd not say that if you smelt me after a shift."
+            ],
+            "threat": [
+                "I've worked under a mountain. You're not a mountain.",
+                "*spits* Try it."
+            ]
+        },
+        "miller": {
+            "greetings": [
+                "*dusted white to the eyebrows* Bringing grain?",
+                "The wheel's turning — good water today.",
+                "Mind the flour, it gets everywhere.",
+                "Everyone needs the miller. Nobody loves him. What is it?"
+            ],
+            "farewells": [
+                "The stones need dressing. Off with you.",
+                "Bring me grain and I'll make it flour. Fair toll, always.",
+                "Good day. Mind the millrace."
+            ],
+            "rumours": [
+                "Folk say I take too much toll. I take what's due, and not a grain more.",
+                "The river's low. If it drops further the wheel stops, and then the bread stops.",
+                "Someone's been grinding at home with a handquern. Against the lord's law, that."
+            ],
+            "flatter": [
+                "*brushes off flour* A kind word for the miller? That's rare.",
+                "You want something ground cheap. I can tell."
+            ],
+            "threat": [
+                "*hefts a sack* I lift these all day.",
+                "Threaten the miller and see who sells you bread."
+            ]
+        },
+        "baker": {
+            "greetings": [
+                "*smells of fresh bread* Loaves are still warm.",
+                "Up since the dark hours. What can I get you?",
+                "Ovens are hot — don't lean on that.",
+                "Bread, buns, a pie if you're lucky. Hungry?"
+            ],
+            "farewells": [
+                "Come early tomorrow — the first batch is the best.",
+                "Off you go. I've dough rising.",
+                "Eat well, friend."
+            ],
+            "rumours": [
+                "Flour's dearer every week. I'll have to shrink the loaves, and then the town will hate me.",
+                "The miller's been cutting the flour with chalk. I can taste it.",
+                "There'll be a feast soon — I've orders for pies coming out of my ears."
+            ],
+            "flatter": [
+                "*blushes under the flour* Oh, stop. Have a bun.",
+                "Wise? I know when bread's done. That's wisdom enough."
+            ],
+            "threat": [
+                "*grabs the peel* I'll beat you like dough.",
+                "Threaten me and you'll eat stale bread the rest of your days."
+            ]
+        },
+        "butcher": {
+            "greetings": [
+                "*wipes a cleaver on the apron* What'll it be?",
+                "Fresh killed this morning. Look at that colour.",
+                "Mind the blood on the step.",
+                "A good cut for a good customer. Are you a good customer?"
+            ],
+            "farewells": [
+                "Come back when you've a fire to cook on.",
+                "Mind the dogs, they follow anyone who smells of my shop.",
+                "Good day. Tell your friends."
+            ],
+            "rumours": [
+                "Pigs from the north have the cough. I'll not buy them.",
+                "The tanner and I have been at odds over hides. He knows what he did.",
+                "Salt's gone dear. No salt, no winter meat. Think on that."
+            ],
+            "flatter": [
+                "*grins* Sharpest knives in town, and the best eye.",
+                "Flattery's cheap. Meat isn't."
+            ],
+            "threat": [
+                "*taps the cleaver on the block* Go on.",
+                "I joint an ox before breakfast, friend."
+            ]
+        },
+        "brewer": {
+            "greetings": [
+                "*smells of malt* Thirsty?",
+                "Fresh batch is working. Come back in a week.",
+                "Ale's safer than water and twice as kind. What can I do for you?",
+                "Mind the vats — fall in and you'll die happy."
+            ],
+            "farewells": [
+                "Drink well.",
+                "Tell the innkeeper I sent you.",
+                "Back to the mash."
+            ],
+            "rumours": [
+                "Barley's poor this year. Thin ale ahead, and folk will blame me.",
+                "The church wants a tithe on every barrel now. Every barrel!",
+                "A ship came in with hops from abroad. Bitter stuff. Folk will learn to love it."
+            ],
+            "flatter": [
+                "*laughs* Taste my ale before you praise me.",
+                "Kind words go down easy. So does my brown."
+            ],
+            "threat": [
+                "I've lifted barrels heavier than you.",
+                "Threaten me and no tavern in town will pour for you."
+            ]
+        },
+        "weaver": {
+            "greetings": [
+                "*shuttle clacking* Can't stop — the warp's set.",
+                "Good wool or bad, I make cloth of it. What do you need?",
+                "Mind the threads.",
+                "Fine cloth for a fine coat. Interested?"
+            ],
+            "farewells": [
+                "Back to the loom.",
+                "Bring me wool and I'll make you cloth.",
+                "Good day. Mind you don't snag that sleeve."
+            ],
+            "rumours": [
+                "Wool's cheap and cloth's dear. Someone in between is getting fat.",
+                "The guild's fining anyone who weaves past dusk.",
+                "There's dye from the south that never fades. Costs more than gold."
+            ],
+            "flatter": [
+                "*smiles without looking up* You notice good work. That's rare.",
+                "Pretty words. Pretty cloth is harder."
+            ],
+            "threat": [
+                "*doesn't stop weaving* You'll get nothing from me by shouting.",
+                "I've the guild behind me, stranger."
+            ]
+        },
+        "tailor": {
+            "greetings": [
+                "*pins in the mouth* Mm? Measuring you already.",
+                "That coat's seen better days. Want it mended?",
+                "Stand still, I'm judging your cut.",
+                "A good seam is a quiet thing. What can I make you?"
+            ],
+            "farewells": [
+                "Come back and I'll fit you properly.",
+                "Mind that hem, it's going.",
+                "Good day. Wear it well."
+            ],
+            "rumours": [
+                "The lord's ordered new livery for every servant. Something's coming.",
+                "Velvet's all the fashion at court. Out here we make do with wool.",
+                "A lady came in asking for black cloth. Mourning, she said. But no one's died that I know of."
+            ],
+            "flatter": [
+                "*preens* I do have an eye.",
+                "Flattery fits you better than that coat."
+            ],
+            "threat": [
+                "*holds up the shears* These cut more than cloth.",
+                "You'll not frighten me in my own shop."
+            ]
+        },
+        "cobbler": {
+            "greetings": [
+                "*tapping a heel* Your boots tell me you've walked far.",
+                "New soles? Old soles? Lost soles? *chuckles*",
+                "Mind the lasts on the floor.",
+                "Good leather lasts. Cheap leather lies."
+            ],
+            "farewells": [
+                "Walk well.",
+                "Come back before those boots give out.",
+                "Good day. Mind the puddles."
+            ],
+            "rumours": [
+                "The tanner's hides have been poor all season. Somebody's cutting corners.",
+                "A soldier came in with boots from the war. Blood in the seams.",
+                "Shoes for the lord's men — a dozen pairs, by the week's end. Marching shoes."
+            ],
+            "flatter": [
+                "*tips a cap* Every cobbler's a philosopher. We look at folk from the bottom up.",
+                "Kind. You still need new soles."
+            ],
+            "threat": [
+                "*grips the awl* I punch holes for a living.",
+                "Shout all you like. I've heard louder from boots."
+            ]
+        },
+        "carpenter": {
+            "greetings": [
+                "*sawdust in the hair* What needs building?",
+                "Measure twice, cut once. What can I do for you?",
+                "Good seasoned oak, this. Smell it.",
+                "Mind the planks, they're drying."
+            ],
+            "farewells": [
+                "Back to the bench.",
+                "If your roof leaks, send for me.",
+                "Good day. Watch the nails on the path."
+            ],
+            "rumours": [
+                "Timber's gone up again. The woodcutters say the lord's closing the forest.",
+                "I've an order for a gallows. Didn't ask who for.",
+                "The church roof's rotten through. The priest won't pay to fix it."
+            ],
+            "flatter": [
+                "*laughs* A steady hand and a straight eye, that's all.",
+                "Praise is fine. Coin is finer."
+            ],
+            "threat": [
+                "*hefts the mallet* You want this on your head?",
+                "I build gallows too, you know."
+            ]
+        },
+        "mason": {
+            "greetings": [
+                "*stone dust on the brow* Mind the scaffolding.",
+                "Stone outlasts us all. What do you want?",
+                "Good stone from the quarry today. Pale and true.",
+                "A wall's only as good as its first course."
+            ],
+            "farewells": [
+                "Back to the wall.",
+                "Walk wide of the scaffold.",
+                "Good day. Remember — mortar, not mud."
+            ],
+            "rumours": [
+                "The lord wants the walls raised. That means war, or the fear of it.",
+                "The quarry's found a vein of good stone. Masons from three towns are coming.",
+                "The old tower's cracked through. One more hard winter and it'll fall."
+            ],
+            "flatter": [
+                "*smiles* We build what lasts. That's worth something.",
+                "Kind words. Stone doesn't care, but I do."
+            ],
+            "threat": [
+                "*sets the chisel down slow* You're making a mistake.",
+                "I shift stone heavier than you every day."
+            ]
+        },
+        "smith": {
+            "greetings": [
+                "*clang* Mind the sparks!",
+                "Forge is hot — what needs mending?",
+                "Good iron sings. Bad iron screams. Hear that?",
+                "Need a blade sharpened? A horse shod?"
+            ],
+            "farewells": [
+                "*back to the anvil* Come again.",
+                "Keep your edge, friend.",
+                "If it breaks, bring it back. If it breaks twice, it wasn't mine."
+            ],
+            "rumours": [
+                "Iron's scarce — somebody's buying it by the cartload.",
+                "The lord's steward wants a hundred spearheads by winter. A hundred!",
+                "The ore from the north mine's brittle. I won't forge a sword from it."
+            ],
+            "flatter": [
+                "*grins* Best forge in the shire, and don't let anyone tell you different.",
+                "Flattery's nice. Bring charcoal."
+            ],
+            "threat": [
+                "*hefts the hammer* I'd rethink that.",
+                "You're threatening a man who bends iron for a living?"
+            ]
+        },
+        "merchant": {
+            "greetings": [
+                "Welcome! Looking to trade?",
+                "Fine goods at fair prices!",
+                "Ah, a customer! What can I do for you?",
+                "Buy low, sell high, and never trust a man with clean boots. What do you need?"
+            ],
+            "farewells": [
+                "Safe travels! Come back when you need supplies.",
+                "Good doing business!",
+                "May your purse stay heavy!"
+            ],
+            "rumours": [
+                "The tolls on the river road have doubled. Somebody's paying for a war.",
+                "A caravan from the coast is late. Two weeks late.",
+                "The guild's fixing prices again. Don't tell them I said so."
+            ],
+            "flatter": [
+                "Ha! Flattery will get you a discount — a small one.",
+                "Aren't you sweet. Now, what are you buying?"
+            ],
+            "threat": [
+                "Is that a threat?! Guards! GUARDS!",
+                "P-please! I'm just a humble merchant!"
+            ]
+        },
+        "stallkeeper": {
+            "greetings": [
+                "Fresh today! Come, look!",
+                "Best on the market, ask anyone.",
+                "Two for one if you're quick!",
+                "Mind the baskets — what catches your eye?"
+            ],
+            "farewells": [
+                "Come back before noon, it all goes by noon!",
+                "Tell your friends about my stall!",
+                "Good day! Don't forget me tomorrow."
+            ],
+            "rumours": [
+                "The market reeve takes twice the stall fee he's owed. Everyone knows it.",
+                "Prices are all over the place this week. Nobody knows what anything's worth.",
+                "A pedlar came through with salt cheaper than mine. Smuggled, I'll bet."
+            ],
+            "flatter": [
+                "*laughs* Oh, you're a charmer. Still costs the same.",
+                "Sweet talk! Buy something, then."
+            ],
+            "threat": [
+                "Help! Thief! Thief!",
+                "*clutches the cashbox* Go away!"
+            ]
+        },
+        "innkeeper": {
+            "greetings": [
+                "Welcome, welcome! Bed, board or both?",
+                "Come in out of the road. Ale's fresh.",
+                "You look like you've walked a long way. Sit down.",
+                "Rooms are clean, beds are dry, and I water the ale only a little. *winks*"
+            ],
+            "farewells": [
+                "Come back when you're thirsty.",
+                "Safe road — and tell folk where you slept well.",
+                "Mind the step on your way out. Everyone trips on it."
+            ],
+            "rumours": [
+                "A rider came through last night in a terrible hurry. Didn't even finish his ale.",
+                "Two men nearly killed each other over a game of dice. Over nothing.",
+                "The merchants in the back room speak in whispers. They tip well, though."
+            ],
+            "flatter": [
+                "*laughs* The best inn on the road? I'll tell my wife you said so.",
+                "Flattery's free. Ale isn't."
+            ],
+            "threat": [
+                "*reaches under the counter* I keep a cudgel for folk like you.",
+                "Out! Out of my house!"
+            ]
+        },
+        "server": {
+            "greetings": [
+                "What'll you have?",
+                "Ale, wine, or the stew? The stew's good today. Mostly.",
+                "Sit anywhere — just not by the fire, that's Old Wat's seat.",
+                "*balancing three cups* Be with you in a breath!"
+            ],
+            "farewells": [
+                "Mind your purse on the road.",
+                "Come back soon!",
+                "Off you go, I've tables waiting."
+            ],
+            "rumours": [
+                "That fellow in the corner hasn't paid in a week. Says he's a lord. Ha.",
+                "You hear everything carrying cups. Most of it's lies.",
+                "The cook's sweet on the stable lad. Don't tell anyone."
+            ],
+            "flatter": [
+                "*laughs* You'd not say that after the dinner rush.",
+                "Charming! Still no free ale."
+            ],
+            "threat": [
+                "*drops a cup* I'll scream. I'll scream the roof down.",
+                "Touch me and the whole inn will be on you."
+            ]
+        },
+        "servant": {
+            "greetings": [
+                "*bobs a quick bow* Can I help you?",
+                "Begging your pardon — I'm on an errand.",
+                "The household keeps me busy. What is it?",
+                "Quiet, please — the master's resting."
+            ],
+            "farewells": [
+                "I must get back before I'm missed.",
+                "Good day to you.",
+                "I'll be scolded if I linger."
+            ],
+            "rumours": [
+                "The master's been counting the silver. Twice a day now.",
+                "There were raised voices at the manor last night. I didn't hear what about. Mostly.",
+                "Cook says we're to lay in food for guests. Many guests."
+            ],
+            "flatter": [
+                "*colours* Nobody says that to the likes of me.",
+                "You're kind. I'd better not let it go to my head."
+            ],
+            "threat": [
+                "*backs away* I'll tell the master!",
+                "Please — I've done nothing!"
+            ]
+        },
+        "washer": {
+            "greetings": [
+                "*wringing linen* Mind the suds.",
+                "Everybody's dirt comes to me in the end.",
+                "Cold water, red hands. What do you want, love?",
+                "If you've shirts to wash, I've a tub."
+            ],
+            "farewells": [
+                "Off you go, I've sheets to beat.",
+                "Bring your linen round.",
+                "Mind you don't drip on the clean pile."
+            ],
+            "rumours": [
+                "You learn things from the washing. Blood on a sleeve. Two sets of smalls where there should be one.",
+                "The manor's sent down mourning linen. Someone's died up there.",
+                "The river's been running brown. Something upstream."
+            ],
+            "flatter": [
+                "*cackles* Me? Wise? I know whose sheets need turning.",
+                "Sweet talker. My hands are still cold."
+            ],
+            "threat": [
+                "*brandishes the beetle* I'll beat you like a sheet.",
+                "Shout all you like, I've heard worse at the tubs."
+            ]
+        },
+        "carter": {
+            "greetings": [
+                "*on the cart* Whoa, girl. You need something carried?",
+                "Roads are rough this week. Mind the ruts.",
+                "I've hauled everything — grain, stone, coffins. What've you got?",
+                "Fair rate by the mile, double if it's raining."
+            ],
+            "farewells": [
+                "Hup! Off we go.",
+                "If you need hauling, ask for me at the yard.",
+                "Safe roads. Watch the ford, it's deep."
+            ],
+            "rumours": [
+                "The bridge on the east road's half washed out. I lost a wheel there.",
+                "I hauled crates for a merchant last week. Heavy as lead, and he paid in silver, no questions.",
+                "Tolls everywhere. A man can't carry a turnip without paying three lords."
+            ],
+            "flatter": [
+                "*laughs* Best driver on the road? My horse would argue.",
+                "Kind words don't fix a cart wheel."
+            ],
+            "threat": [
+                "*grips the whip* Mind yourself.",
+                "I've run down men on the road for less."
+            ]
+        },
+        "healer": {
+            "greetings": [
+                "*smells of herbs* Are you ailing?",
+                "Let me look at you. Hm. You'll live.",
+                "Willow bark for the head, comfrey for the bones. What ails you?",
+                "Mind the drying herbs."
+            ],
+            "farewells": [
+                "Go carefully. And drink clean water.",
+                "Come back if the fever comes.",
+                "Rest. Nobody ever rests enough."
+            ],
+            "rumours": [
+                "A cough's going round the lower town. I've seen it before. I don't like it.",
+                "The priest says sickness is sin. Sickness is bad water, mostly.",
+                "Someone's been buying hemlock. Not from me."
+            ],
+            "flatter": [
+                "*smiles* Wise? I've just buried enough mistakes to learn.",
+                "Kindness is good medicine. Thank you."
+            ],
+            "threat": [
+                "*calmly* I know where every vein runs. Think on that.",
+                "Threaten me, and who will tend you when you fall?"
+            ]
+        },
+        "scribe": {
+            "greetings": [
+                "*ink on the fingers* A letter? A deed? A will?",
+                "I write what others cannot. What do you need?",
+                "Careful — the ink's wet.",
+                "Words are worth money. Mine are, anyway."
+            ],
+            "farewells": [
+                "Good day. Keep your papers dry.",
+                "If you need anything written, come back.",
+                "Mind your signature. It's worth more than you think."
+            ],
+            "rumours": [
+                "I copied a will last week. The eldest son gets nothing. There'll be trouble.",
+                "The steward's accounts don't add up. I only write them, I don't ask.",
+                "Letters to the capital have doubled. Something's afoot at court."
+            ],
+            "flatter": [
+                "*dabs the pen* I do have a fair hand.",
+                "Learned? A little. Enough to know when I'm being flattered."
+            ],
+            "threat": [
+                "I write the town's letters. I could write one about you.",
+                "*steadily* The reeve will hear of this."
+            ]
+        },
+        "guard": {
+            "greetings": [
+                "Halt. State your business.",
+                "Keep your weapons sheathed in town.",
+                "Move along, citizen.",
+                "No trouble here, I hope."
+            ],
+            "farewells": [
+                "Move along now.",
+                "Stay out of trouble.",
+                "Keep to the main roads after dark."
+            ],
+            "rumours": [
+                "We've had reports of outlaws on the roads nearby.",
+                "There was a brawl at the tavern last night. Two men in the stocks.",
+                "The captain wants patrols doubled. Something has him worried."
+            ],
+            "flatter": [
+                "*stands a little taller* Well, I do try.",
+                "Hmph. At least someone appreciates the watch."
+            ],
+            "threat": [
+                "Oh, you want trouble? I'll give you trouble.",
+                "*hand on the hilt* Choose your next words carefully."
+            ]
+        },
+        "priest": {
+            "greetings": [
+                "Blessings upon you, child.",
+                "The gods watch over us all.",
+                "Peace be with you, traveller.",
+                "Come seeking wisdom, have you?"
+            ],
+            "farewells": [
+                "Go with the gods' blessing.",
+                "May light guide your path.",
+                "I shall pray for your safe journey."
+            ],
+            "rumours": [
+                "The faithful are uneasy. They see omens in every crow.",
+                "The bishop wants more from the tithe. More, always more.",
+                "A pilgrim told me of a miracle in the south. I pray it's true."
+            ],
+            "flatter": [
+                "Wisdom comes from the gods, not from me.",
+                "How gracious of you. Bless you."
+            ],
+            "threat": [
+                "Violence is the refuge of the small-minded.",
+                "I will pray for your soul. You clearly need it."
+            ]
+        },
+        "noble": {
+            "greetings": [
+                "Ah, a visitor. How delightful.",
+                "I trust you know proper etiquette.",
+                "One must maintain standards, you know.",
+                "Do you come bearing news from abroad?"
+            ],
+            "farewells": [
+                "It was... tolerable speaking with you.",
+                "Good day to you.",
+                "I have more pressing matters to attend to."
+            ],
+            "rumours": [
+                "The court is abuzz with talk of alliances.",
+                "One hears the most fascinating things at dinner. Most of them untrue.",
+                "The lord's purse is thinner than his smile."
+            ],
+            "flatter": [
+                "At last, someone with taste.",
+                "*nods* You clearly understand quality."
+            ],
+            "threat": [
+                "How DARE you! Do you know who I am?!",
+                "I'll have you flogged for your insolence!"
+            ]
+        },
+        "beggar": {
+            "greetings": [
+                "Spare a coin, kind soul?",
+                "*coughs* Anything to eat?",
+                "The cold is terrible tonight...",
+                "Bless you if you can help..."
+            ],
+            "farewells": [
+                "Bless you... bless you...",
+                "*shuffles away*",
+                "The gods remember kindness."
+            ],
+            "rumours": [
+                "I see everything from down here. The rich don't watch their tongues.",
+                "The almoner gives bread on holy days, but only to them as he likes.",
+                "Last night I saw the reeve slip into the back of the tavern with a purse."
+            ],
+            "flatter": [
+                "*eyes well up* Nobody's spoken kindly to me in... so long.",
+                "You... you mean that?"
+            ],
+            "threat": [
+                "*cowers* I have nothing! Nothing!",
+                "Hit me, then. I've nothing left to lose."
+            ]
+        },
+        "unemployed": {
+            "greetings": [
+                "*kicks at a stone* Got work going? No? Thought not.",
+                "Idle hands, they say. Nobody's hiring them.",
+                "Another day of nothing. What do you want?",
+                "Was a hand at the mill till they let me go. You?"
+            ],
+            "farewells": [
+                "If you hear of work, tell me first.",
+                "Off to ask at the yards again.",
+                "Good day. Or whatever it is."
+            ],
+            "rumours": [
+                "Three of us were turned off at the mill. Too many hands, they said. Too little bread, I say.",
+                "They say there's work in the next town. They always say that.",
+                "The guild won't take a man without a master's word. Who's a master going to vouch for?"
+            ],
+            "flatter": [
+                "*laughs bitterly* Wise and idle. Fine pair.",
+                "Kind words. Pay's better."
+            ],
+            "threat": [
+                "Go on, then. I've nothing to lose.",
+                "*squares up* I'm bored enough to fight you."
+            ]
+        }
+    },
+    "jobHooks": {
+        "herder": [
+            {
+                "text": "Something's been taking my beasts at night — big tracks, too big for a dog. Find what it is and end it, and I'll pay what I can.",
+                "type": "investigate_threat",
+                "task": "livestock_killer",
+                "reward": "gold"
+            }
+        ],
+        "shepherd": [
+            {
+                "text": "A wolf's been at the flock three nights running. I can't sit up a fourth. Will you hunt it?",
+                "type": "investigate_threat",
+                "task": "livestock_killer",
+                "reward": "gold"
+            }
+        ],
+        "woodcutter": [
+            {
+                "text": "Wolves follow me home through the wood now. Bold as dogs. Somebody needs to clear them out.",
+                "type": "investigate_threat",
+                "task": "livestock_killer",
+                "reward": "gold"
+            }
+        ],
+        "miner": [
+            {
+                "text": "The master wants star-iron and none of us will go into the old workings for it. You look like you don't frighten easy.",
+                "type": "gather_resource",
+                "task": "rare_ore",
+                "reward": "equipment"
+            }
+        ],
+        "smith": [
+            {
+                "text": "I need rare ore from the old workings. The miners won't go. I'll forge you something worth having if you bring it.",
+                "type": "gather_resource",
+                "task": "rare_ore",
+                "reward": "equipment"
+            }
+        ],
+        "carter": [
+            {
+                "text": "A cart of mine never came in on the north road. The driver, the strongbox, all of it. Find what happened.",
+                "type": "escort_trade_caravan",
+                "task": "missing_caravan",
+                "reward": "gold"
+            }
+        ],
+        "healer": [
+            {
+                "text": "There's a sick soul in a village nearby and I can't leave my patients here. Would you carry medicine to them?",
+                "type": "delivery",
+                "task": "hermit_medicine",
+                "reward": "gratitude"
+            }
+        ],
+        "scribe": [
+            {
+                "text": "I've a sealed letter of terms that must reach a merchant in another town, and no one I trust to carry it. Will you?",
+                "type": "merchant_delivery",
+                "task": "spice_supplier",
+                "reward": "gold"
+            }
+        ],
+        "innkeeper": [
+            {
+                "text": "A guest left something at my tables — the watch's patrol report, of all things. It's gone from under the bench. Someone picked it up. Ask about for me?",
+                "type": "fetch_item",
+                "task": "lost_report",
+                "reward": "favor"
+            }
+        ],
+        "servant": [
+            {
+                "text": "My mistress's locket was taken on the road by outlaws. If I don't get it back I'll be turned out. Please.",
+                "type": "retrieve_item",
+                "task": "lost_locket",
+                "reward": "gratitude"
+            }
+        ],
+        "washer": [
+            {
+                "text": "Somebody left a paper in a shirt sent for washing — official, sealed. Now it's gone from my basket. Will you ask who took it?",
+                "type": "fetch_item",
+                "task": "lost_report",
+                "reward": "favor"
+            }
+        ],
+        "merchant": [
+            {
+                "text": "My cart came back without its driver and without its strongbox. Outlaws, the boy said. Find them and bring it back.",
+                "type": "escort_trade_caravan",
+                "task": "missing_caravan",
+                "reward": "gold"
+            }
+        ],
+        "stallkeeper": [
+            {
+                "text": "I've a letter for a trader in another town — better terms, if they'll take them. I can't leave the stall. Would you carry it?",
+                "type": "merchant_delivery",
+                "task": "spice_supplier",
+                "reward": "gold"
+            }
+        ]
+    },
+    "time": {
+        "morning": [
+            "Early start, eh?",
+            "Fine morning today.",
+            "The sun is barely up — you're keen!",
+            "Best time of day, this."
+        ],
+        "afternoon": [
+            "Hot afternoon, isn't it?",
+            "The day wears on.",
+            "Afternoon's the busiest time around here."
+        ],
+        "evening": [
+            "Getting dark soon. Best head indoors.",
+            "Evening already? Time flies.",
+            "The sunset is beautiful tonight."
+        ],
+        "night": [
+            "It's late — what brings you out at this hour?",
+            "Careful wandering at night.",
+            "Most folk are asleep by now.",
+            "The night has ears, friend."
+        ]
+    },
+    "weather": {
+        "rain": [
+            "This rain won't let up...",
+            "Miserable weather, isn't it?",
+            "I'm soaked to the bone!",
+            "Good for the crops, at least."
+        ],
+        "snow": [
+            "This cold goes right through you.",
+            "Snow's piling up fast.",
+            "I can barely feel my fingers!",
+            "Beautiful snowfall, but treacherous."
+        ],
+        "storm": [
+            "This storm is fierce!",
+            "We should find shelter!",
+            "The gods are angry today!",
+            "Thunder shakes the very walls!"
+        ],
+        "clear": [
+            "Beautiful clear sky today.",
+            "Not a cloud in sight!",
+            "Perfect weather for traveling."
+        ]
+    },
+    "greeting": {
+        "maxPrefixes": 2,
+        "weights": {
+            "grievance": 100,
+            "thanks": 95,
+            "dun": 85,
+            "remembered": 75,
+            "sick": 70,
+            "pending": 65,
+            "heard": 55,
+            "title": 50,
+            "reunion": 45,
+            "state": 40,
+            "looked": 35
+        }
+    },
+    "drift": {
+        "everyDays": 6,
+        "maxStep": 12,
+        "grudgeHolds": true
+    },
+    "news": {
+        "perDay": 3,
+        "whereAsk": "Where exactly?",
+        "whoAsk": "Who told you that?",
+        "where": [
+            "*draws it in the dirt with a toe* {place}, {dist} to the {dir}. There.",
+            "It's {place} — {dist} off, {dir}ward. You can't miss it, they say.",
+            "{place}. Go {dir}, {dist}. Don't say I sent you."
+        ],
+        "whereNear": [
+            "Right here, near enough — {place}."
+        ],
+        "whereUnknown": [
+            "*shrugs* I only know what I heard. Ask about.",
+            "Couldn't tell you the road. Somewhere out there."
+        ],
+        "who": [
+            "{source}, the {role} — heard it from them {when}. Ask them yourself.",
+            "It was {source} told me. {role_cap}. They'd know more than I.",
+            "Had it off {source} {when}. The {role}. Find them if you doubt me."
+        ],
+        "whoStranger": [
+            "A {role} passing through. Didn't catch the name.",
+            "Everyone's saying it. Started with some {role} at the tavern, I think."
+        ],
+        "whenWords": [
+            "this morning",
+            "yesterday",
+            "a day or two back",
+            "at the well",
+            "at the tavern last night"
+        ],
+        "sourceJobs": [
+            "innkeeper",
+            "server",
+            "carter",
+            "merchant",
+            "stallkeeper",
+            "washer",
+            "herder",
+            "guard",
+            "priest",
+            "fisher"
+        ],
+        "exhausted": [
+            "That's all I know today. Come back tomorrow — there's always more.",
+            "I've told you everything I've heard. Ask me again another day."
+        ]
+    },
+    "gossip": {
+        "job": [
+            "{name}? Works as {article} {job}{place}.",
+            "{name} — {article} {job}. Good at it, mostly."
+        ],
+        "spouse": [
+            "Married to {spouse}, {years}.",
+            "Wed to {spouse}. You'll see them together at market."
+        ],
+        "widowed": [
+            "Lost {their} {kin} {when}. Hasn't been the same since."
+        ],
+        "kids": [
+            "{kids} at home to feed.",
+            "Has {kids} running about."
+        ],
+        "feudHot": [
+            "And between us — {name} and {foe} can't abide each other. Over {why}. Came to blows, I hear.",
+            "Keep {name} and {foe} apart at the tavern. It's {why}, and it runs hot."
+        ],
+        "feudCold": [
+            "There's bad blood with {foe}, over {why}. Old now, but it's there."
+        ],
+        "courting": [
+            "They're sweet on {other}, everyone knows it.",
+            "Courting {other}. Not that it's any of my business. *grins*"
+        ],
+        "forbidden": [
+            "Sweet on {other}, but the family won't have it."
+        ],
+        "thinksPlayerWell": [
+            "Speaks well of you, as it happens.",
+            "They like you, I think. Said so at the well."
+        ],
+        "thinksPlayerIll": [
+            "No friend of yours, mind. I'd not turn my back.",
+            "They've a grudge against your House. Don't ask me what."
+        ],
+        "mine": [
+            "That's my {bond}."
+        ]
+    },
+    "worldHooks": {
+        "lair": [
+            "Outlaws out of {lair} have been on the roads {dir} of here. Somebody has to break them, and the watch won't. Will you?",
+            "They took a neighbour's cart on the {dir} road — the band at {lair}. If someone cleared them out, the whole town would breathe again."
+        ],
+        "shortage": [
+            "The market's out of {good}, and we'll not see more till who knows when. Bring me {n} {good} and I'll pay you fair for the trouble.",
+            "{good_cap}! Not a scrap to be had in town. If you could find me {n}, I'd be in your debt."
+        ],
+        "kin": [
+            "My {kin} {person} went off into the wild country and never came home. Please — if you could look for {them}...",
+            "It's my {kin}, {person}. Gone three days. Someone said the old ruins. Will you look?"
+        ],
+        "shortageJobs": {
+            "grain": [
+                "miller",
+                "baker",
+                "brewer",
+                "farmer"
+            ],
+            "flour": [
+                "baker"
+            ],
+            "bread": [
+                "beggar",
+                "villager",
+                "servant"
+            ],
+            "wool": [
+                "weaver",
+                "tailor"
+            ],
+            "cloth": [
+                "tailor"
+            ],
+            "leather": [
+                "cobbler"
+            ],
+            "timber": [
+                "carpenter"
+            ],
+            "wood": [
+                "carpenter"
+            ],
+            "stone": [
+                "mason"
+            ],
+            "iron": [
+                "smith",
+                "blacksmith_npc"
+            ],
+            "meat": [
+                "butcher",
+                "innkeeper"
+            ],
+            "fish": [
+                "innkeeper",
+                "server"
+            ],
+            "ale": [
+                "innkeeper",
+                "server"
+            ],
+            "salt": [
+                "butcher",
+                "fisher"
+            ],
+            "herbs": [
+                "healer"
+            ]
+        },
+        "lairTypes": [
+            "guard",
+            "farmer",
+            "merchant",
+            "traveler",
+            "noble",
+            "villager"
+        ],
+        "lairJobs": [
+            "carter",
+            "herder",
+            "shepherd",
+            "farmer",
+            "merchant",
+            "stallkeeper",
+            "innkeeper"
+        ]
+    },
+    "persuade": {
+        "fail": [
+            "I... I'm sorry, but I can't share that. It's not safe.",
+            "*looks away* No. Some things I keep to myself.",
+            "You're kind, but I don't know you well enough for that.",
+            "*laughs, uneasy* Me? I don't know any secrets.",
+            "Ask me again when I'm sure of you.",
+            "Not here. Not with ears about. Maybe not ever."
+        ],
+        "failByJob": {
+            "guard": [
+                "That's the watch's business, not yours.",
+                "More than my post is worth, friend."
+            ],
+            "priest": [
+                "What is told to me is told to the gods. I will not.",
+                "I keep confessions, not gossip."
+            ],
+            "merchant": [
+                "A trade secret stays a secret. That's what makes it worth something."
+            ],
+            "scribe": [
+                "I write what I'm paid to write, and I forget it after."
+            ],
+            "servant": [
+                "I'd lose my place. I can't."
+            ],
+            "noble": [
+                "You presume a great deal."
+            ],
+            "child": [
+                "*shakes head hard* Mama says never tell."
+            ]
+        },
+        "map": [
+            "There's an old smugglers' trail out of town. Here — I'll sketch the lands it crosses for you.",
+            "My father walked these hills his whole life. Let me draw you what he drew me.",
+            "I know the drovers' ways, the ones not on any lord's map. Here."
+        ],
+        "mapNone": [
+            "You know the land better than I do already. But here — take this, for your trouble."
+        ],
+        "treasure": [
+            "My grandfather buried something out in the wilds and drew this map. Take it — I'm too old to dig.",
+            "A dying man gave me this map once. I never had the nerve. You might.",
+            "Found this in the lining of a dead traveller's coat. I've kept it years. It's yours."
+        ],
+        "cache": [
+            "There's a loose stone behind the {spot}. Whatever's behind it is yours.",
+            "I hid a little purse under the {spot}, against bad times. Bad times can wait. Here.",
+            "Someone stashed coin under the {spot} — I saw them do it, and they never came back. Take it before anyone else does."
+        ],
+        "spots": {
+            "default": [
+                "old well",
+                "third fence post",
+                "church step",
+                "broken cart by the gate"
+            ],
+            "farmer": [
+                "hayrick",
+                "old plough in the ditch"
+            ],
+            "miller": [
+                "millrace sluice"
+            ],
+            "innkeeper": [
+                "cellar stair",
+                "loose board by the hearth"
+            ],
+            "smith": [
+                "slack tub",
+                "cold forge"
+            ],
+            "priest": [
+                "poor box",
+                "lych-gate"
+            ],
+            "fisher": [
+                "upturned boat",
+                "net shed"
+            ],
+            "beggar": [
+                "bridge arch",
+                "church wall"
+            ],
+            "child": [
+                "old oak",
+                "hollow log"
+            ],
+            "baker": [
+                "oven wall"
+            ],
+            "miner": [
+                "spoil heap"
+            ],
+            "carter": [
+                "cart yard"
+            ],
+            "washer": [
+                "wash stones"
+            ]
+        },
+        "again": [
+            "I've told you all I know... but here — I found this, and it may as well be yours.",
+            "Nothing more, truly. Take this and don't ask again."
+        ],
+        "discount": [
+            "You've been straight with me. From now on you get my family price — fifteen off everything.",
+            "I'll treat you as kin from now on: fifteen off, and not a word to anyone."
+        ]
+    },
+    "state": {
+        "gaunt": [
+            "*thin in the face, cheeks hollow* ",
+            "*clothes hang loose on them* "
+        ],
+        "hungry": [
+            "Forgive me — I've not eaten today. ",
+            "*stomach growls* Pardon. Lean times. "
+        ],
+        "tired": [
+            "*stifles a yawn* The babe kept us up all night. ",
+            "*eyes red with sleep* Long night. "
+        ],
+        "sore": [
+            "*winces, a bruise on the cheek* Don't ask. ",
+            "*nursing split knuckles* Rough night. "
+        ],
+        "grieving": [
+            "*eyes red* Forgive me. We buried my {kin} {name} not long since. ",
+            "*in mourning grey* My {kin} {name} is gone. I'm not myself. "
+        ],
+        "atWork": [
+            "*doesn't stop working* ",
+            "*glances up from the work* Make it quick — I'm at it. "
+        ],
+        "feast": [
+            "Happy {feast}! ",
+            "It's {feast} — you'll stay for the bells? "
+        ]
+    },
+    "tongue": {
+        "translator": "You speak {language}; the player does not. {translator} stands with you and puts each side into the other's tongue. Speak through them, naturally — the player hears your words as {translator} renders them.",
+        "none": "You speak {language}, and the player has no words of it at all. You cannot understand what they say beyond tone and gesture. Answer as a person would who does not understand: in a few plain words of your own tongue, with gestures in *asterisks*; never act on anything they asked in words. Keep it to one or two short sentences.",
+        "broken": "You speak {language}; the player's grasp of it is broken. Use short, simple words. You often miss what they mean — say so, or answer the wrong question now and then. Never use long sentences.",
+        "conversational": "You speak {language}; the player speaks it passably, with an accent. You may remark on it, or slow down for them."
+    },
+    "promise": {
+        "lairNone": [
+            "The roads are quiet, for once. There's no band near here that I know of — and that's the truth.",
+            "Outlaws? Not round here, not now. Somebody saw them off."
+        ],
+        "siteNone": [
+            "There's nowhere round here nobody's been. But I know the land — here, let me show you.",
+            "Every stone hereabouts has been turned. But I can tell you the lie of the land."
+        ],
+        "marketNone": [
+            "Prices here are fair as they come, more's the pity. But for you — five off, from now on."
+        ],
+        "intelNone": [
+            "I know nothing of crowns and courts, and that's the truth. *spreads empty hands*"
+        ],
+        "itemNone": [
+            "*empties a purse at your feet* I've none to give — take this and go!",
+            "I've nothing like that! Here — coin, take the coin!"
+        ]
+    }
+}

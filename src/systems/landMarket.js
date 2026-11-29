@@ -46,6 +46,8 @@ import { Ledger } from './ledger.js';
 import { Names } from '../core/names.js';
 import { MoneySupply } from '../world/moneySupply.js';
 import { MarketDynamics } from './marketDynamics.js';
+// (the estates' tenant households, with their own purses: systems/estateTenants.js)
+import { EstateTenants } from './estateTenants.js';
 
 const _num = (v, d = 0) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
 const _clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -282,6 +284,13 @@ export const LandMarket = {
             // A bailiff over the player's estates (systems/stewards.js publishes player.stewards.estatesFx): their cut and pressure
             const bf = e.holder === 'player' && player && player.stewards ? _obj(player.stewards.estatesFx) : null;
             const net = (paid + back) * (1 - (bf ? _clamp(_num(bf.cut, 0.08), 0, 0.5) : _num(R.steward, 0.08))) * (bf ? _num(bf.collect, 1) : 1);
+            // The tenants are real households with their own purses (systems/estateTenants.js): the town's
+            // market buys the crop they can spare, and the rent comes out of what they were paid for it
+            const ten = EstateTenants.on() && Estates.kindOf(e.holder) !== 'crown';
+            if (ten) {
+                EstateTenants.sync(world, e, live, day);
+                EstateTenants.earn(world, e, live, cap);
+            }
             e.lastDue = Math.round(due);
             e.lastPaid = Math.round(paid + back);
             e.lastBack = Math.round(back);
@@ -292,9 +301,10 @@ export const LandMarket = {
             if (e.holder === 'player') {
                 if (player) {
                     const econ = live.economy || (live.economy = { gold: 0, food: 0, goods: 0 });
-                    const take = Math.floor(Math.min(net, Math.max(0, _num(econ.gold))));
+                    // (out of the tenants' purses; a town without them on its estates: out of its purse, as before)
+                    const take = ten ? EstateTenants.collect(world, e, Math.floor(net)).taken : Math.floor(Math.min(net, Math.max(0, _num(econ.gold))));
                     if (take > 0) {
-                        econ.gold = _num(econ.gold) - take;
+                        if (!ten) econ.gold = _num(econ.gold) - take;
                         player.gold = _num(player.gold) + take;
                         // (of it, the arrears paid back, booked apart)
                         const old = back > 0 ? Math.min(take, Math.round(take * back / (paid + back))) : 0;
@@ -315,16 +325,29 @@ export const LandMarket = {
                     }
                 }
             } else if (Estates.kindOf(e.holder) !== 'crown') {
-                // ...out of the tenants' coin (the town's purse), as the player's rent is
+                // ...out of the tenants' purses, as the player's rent is (no tenants kept: the town's purse)
                 const h = Estates.ensureHolder(world, e.holder);
                 const econ = live.economy;
-                const take = Utils.centsDown(econ && Number.isFinite(econ.gold) ? Math.min(net, Math.max(0, econ.gold)) : net);
-                if (econ && Number.isFinite(econ.gold)) econ.gold = _r2(econ.gold - take);
+                let take;
+                if (ten) take = EstateTenants.collect(world, e, Utils.centsDown(net)).taken;
+                else {
+                    take = Utils.centsDown(econ && Number.isFinite(econ.gold) ? Math.min(net, Math.max(0, econ.gold)) : net);
+                    if (econ && Number.isFinite(econ.gold)) econ.gold = _r2(econ.gold - take);
+                }
                 h.purse = _r2(_num(h.purse) + take);
                 h.inc = _r2(_num(h.inc) + take);
                 e.lastRent = Math.round(take);
             } else {
                 e.lastRent = Math.round(net);
+            }
+            if (ten) {
+                // (what they have over their savings, spent in the town; long behind, put out — to the nearest town)
+                EstateTenants.spend(world, e, live);
+                const hhSize = Math.max(1, _num(C.derive.householdSize, 5));
+                const gone = EstateTenants.evict(world, e, live, () => LandMarket._refuge(world, live, false), day, hhSize);
+                if (gone.length && e.holder === 'player' && player) {
+                    for (const g of gone) LandMarket._log(player, world, `${g.name}${g.n > 1 ? ` and their kin (${g.n} households)` : ''}, long behind on the rent, were put out of ${e.name}${g.to ? ` and went to ${g.to}` : ''}. Others of ${live.name} take up the land.`);
+                }
             }
             // Loyalty drifts to what the rent and the times make of it
             const target = _num(L.loyalty, 55) + (e.mode === 'kind' ? _num(R.kindBonus, 6) : 0) - (arrears ? _num(R.arrearsHit, 8) : 0)
@@ -345,6 +368,8 @@ export const LandMarket = {
             const dest = LandMarket._refuge(world, live, false);
             const moved = dest ? TownLabour.moveStratum(live, dest, 'peasants', n * hhSize) : 0;
             if (moved > 0) {
+                // (the households themselves, with their purses: the most indebted first)
+                if (EstateTenants.on()) EstateTenants.leave(world, e, live, dest, Math.round(moved / hhSize), day, hhSize, true);
                 e.fled = _num(e.fled) + Math.round(moved / hhSize);
                 LandMarket._log(player, world, `${Math.round(moved / hhSize)} households left ${e.name} for ${dest.name}: the rent is more than they can bear.`);
             }

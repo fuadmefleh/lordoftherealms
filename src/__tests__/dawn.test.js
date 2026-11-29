@@ -362,3 +362,47 @@ describe('First Steps at the dawn', () => {
         expect(FirstSteps.steps(later.player).map(s => s.id)).toContain('market');
     });
 });
+
+describe('a dawn village buds', () => {
+    it("the new clan's families are named households off the village's roster, and found the next village", async () => {
+        const { Townsfolk } = await import('../systems/townsfolk.js');
+        const { Founding } = await import('../systems/founding.js');
+        const world = dawnWorld();
+        const clan = clans(world)[0];
+        const tile = world.getTile(clan.q, clan.r);
+        Dawn.foundVillage(world, clan, tile);
+        const v = tile.settlement;
+        v.population = 600;
+        const mf = Townsfolk.seed(v, world, { q: tile.q, r: tile.r });
+        const res0 = Townsfolk.residents(mf).length;
+        // (room for one more clan in the world; the bud certain)
+        for (const u of clans(world)) u.destroyed = true;
+        const others = world.getAllSettlements().filter(s => s.q !== tile.q || s.r !== tile.r);
+        const keep = [];
+        for (const s of others) { const t = world.getTile(s.q, s.r); keep.push([t, t.settlement]); t.settlement = null; }
+        if (typeof world.invalidateSettlements === 'function') world.invalidateSettlements();
+        const spy = vi.spyOn(Utils, 'random').mockReturnValue(0.01);
+        try { Dawn._bud(world); } finally { spy.mockRestore(); }
+        for (const [t, s] of keep) t.settlement = s;
+        if (typeof world.invalidateSettlements === 'function') world.invalidateSettlements();
+        const bud = clans(world).find(u => u.budOf && u.budOf.q === tile.q && u.budOf.r === tile.r);
+        expect(bud).toBeTruthy();
+        expect(Founding.nameBudSettlers(world)).toBe(1);
+        const ids = bud.folk.ids;
+        expect(ids.length).toBeGreaterThan(0);
+        expect(Townsfolk.residents(mf).length).toBe(res0 - ids.length);
+        // They settle far off: the new village's roster is them
+        const site = world.tiles.flat().find(t => t.terrain.passable && !t.settlement && !t.improvement && t.regionId === tile.regionId
+            && Hex.wrappingOffsetDistance(t.q, t.r, tile.q, tile.r, world.width) >= 6 && Dawn.canSettle(world, t));
+        expect(site).toBeTruthy();
+        bud.q = site.q; bud.r = site.r;
+        Dawn.foundVillage(world, bud, site);
+        const df = Townsfolk.seed(site.settlement, world, { q: site.q, r: site.r });
+        const here = Townsfolk.residents(df);
+        expect(here.length).toBe(ids.length);
+        for (const p of here) expect(Townsfolk.get(mf, p.from.id).away.nid).toBe(p.id);
+        // (founded: nothing to give back)
+        Founding.nameBudSettlers(world);
+        expect(Townsfolk.residents(mf).length).toBe(res0 - ids.length);
+    });
+});

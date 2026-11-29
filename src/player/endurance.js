@@ -22,6 +22,7 @@
 // (ui/innerMapClimbing.js flushSkillUps), since the XP comes from all over.
 // No randomness, no globals.
 
+import { TravelModes } from '../core/travelModes.js';
 import { PracticeSkills } from '../systems/practiceSkills.js';
 
 const ID = 'endurance';
@@ -60,7 +61,8 @@ export const Endurance = {
         if (!player || !(n > 0) || player.boardedShip) return null;
         const X = _xpCfg();
         let xp = kind === 'hex' ? _num(X.perHex, 1.2) * n : _num(X.perStep, 0.04) * n;
-        if (kind === 'hex' && player.mount) xp *= _num(X.mountedMult, 0.4);
+        // (a horse under you or drawing your cart does the walking: core/travelModes.js mounted)
+        if (kind === 'hex' && TravelModes.mounted(player)) xp *= _num(X.mountedMult, 0.4);
         return Endurance.train(player, xp);
     },
 

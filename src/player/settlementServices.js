@@ -13,6 +13,26 @@ import { Gossip } from '../systems/gossip.js';
 import { Wanted } from '../systems/wanted.js';
 import { TradeSkills } from '../systems/tradeSkills.js';
 import { Economy } from '../world/economy.js';
+import { SettlementMarket } from '../world/settlementMarket.js';
+import { GoodsOwed } from '../systems/goodsOwed.js';
+
+// The stable's horses are the market's (data/markets.json): a riding horse out of its
+// 'horse' stock, else picked out of its string of 'horses'; a horse sold to it goes into
+// its 'horse' stock. A town with no market record (a bare test town) keeps the flat prices.
+const MOUNT_GOODS = ['horse', 'horses'];
+
+/** The market good the stable would sell a mount out of here, or null (none in stock). */
+function _mountGood(settlement) {
+    if (!settlement || !settlement.market) return null;
+    return MOUNT_GOODS.find(g => SettlementMarket.available(settlement, g) >= 1) || null;
+}
+
+/** "the nearest stable with a horse to sell is at X (N hexes)" — or '' when none is near. */
+function _nearestMount(world, settlement) {
+    if (!world || !settlement || !Number.isFinite(settlement.q)) return '';
+    const e = GoodsOwed.nearestWhere(world, settlement.q, settlement.r, (t) => t !== settlement && !!_mountGood(t), { except: settlement });
+    return e ? ` The nearest with one to sell is ${e.s.name}, ${e.dist} hexes off.` : '';
+}
 
 /** Price multiplier by settlement size — bigger towns charge more. */
 const SIZE_PRICE = { village: 0.85, town: 1.0, city: 1.15, capital: 1.3 };
@@ -115,15 +135,35 @@ export const SettlementServices = {
 
     // ──────────── STABLE ────────────
 
-    mountPrice(settlement) {
+    /** What a riding horse costs here: the market's ask for the horse it would sell (else the flat price). */
+    mountPrice(settlement, world = null) {
+        const good = _mountGood(settlement);
+        const def = good ? Economy._goods()[good.toUpperCase()] : null;
+        if (def) {
+            // (a horse out of the string is broken to the saddle: priced as a riding horse at least)
+            const ask = Economy.marketPrice(def, settlement, Economy.settlementTile(world, settlement), world);
+            return Math.max(ask, good === 'horse' ? 0 : Math.round(ask * 1.5));
+        }
         return Math.round(SERVICE_CONFIG.mount.price * _priceFactor(settlement));
     },
 
+    /** Has the stable a horse to sell? → null, or why not (with the nearest town that has one). */
+    mountShortage(settlement, world = null) {
+        if (!settlement || !settlement.market) return null;
+        if (_mountGood(settlement)) return null;
+        return `The stable of ${settlement.name || 'this town'} has no horse to sell.${_nearestMount(world, settlement)}`;
+    },
+
     /** Buy a riding horse. One mount at a time; it adds daily movement. */
-    buyMount(player, settlement, day) {
+    buyMount(player, settlement, day, world = null) {
         if (player.mount) return { success: false, reason: `You already ride ${player.mount.name}.` };
-        const price = this.mountPrice(settlement);
+        const short = this.mountShortage(settlement, world);
+        if (short) return { success: false, reason: short };
+        const price = this.mountPrice(settlement, world);
         if (player.gold < price) return { success: false, reason: `A riding horse costs ${Utils.formatGold(price)} gold.` };
+        // (out of the market's stock: the stable sells the town's own horses)
+        const good = _mountGood(settlement);
+        if (good) SettlementMarket.take(settlement, good, 1);
         _spend(player, price, 'horses', settlement);
         player.mount = { name: this._horseName(), price, acquiredDay: day || 0 };
         return {
@@ -157,13 +197,36 @@ export const SettlementServices = {
         const name = player.mount.name;
         player.mount = null;
         const value = _earn(player, value0, 'horses', settlement);
+        // (the horse joins the town's stock, for the next buyer)
+        if (settlement && settlement.market) SettlementMarket.add(settlement, 'horse', 1);
         return { success: true, gold: value, message: `You sell ${name} for ${Utils.formatGold(value)} gold.` };
     },
 
-    /** Sell tamed horses from your inventory to the stable. */
-    sellTamedHorses(player, settlement = null) {
+    /** What the stable pays for each tamed horse: the market's worth of one (else the flat price). */
+    tamedHorsePrice(settlement, world = null, count = 1) {
+        if (settlement && settlement.market && SettlementMarket.tracks('horse')) {
+            const n = Math.max(1, Math.floor(count));
+            return Math.max(1, Math.floor(GoodsOwed.sellValue(world, settlement, 'horse', n) / n));
+        }
+        return SERVICE_CONFIG.mount.tamedHorseSale;
+    },
+
+    /** Sell tamed horses from your inventory to the stable: into the town's stock, as many as its purse covers. */
+    sellTamedHorses(player, settlement = null, world = null) {
         const count = (player.inventory && player.inventory.horse) || 0;
         if (count < 1) return { success: false, reason: 'You have no tamed horses to sell.' };
+        if (settlement && settlement.market && SettlementMarket.tracks('horse')) {
+            const r = GoodsOwed.sellInto(world, settlement, 'horse', count);
+            if (!(r.n > 0)) return { success: false, reason: `The stable of ${settlement.name || 'this town'} cannot pay for a horse today.` };
+            player.inventory.horse = count - r.n;
+            if (player.inventory.horse <= 0) delete player.inventory.horse;
+            player.gold += r.gold;
+            if (player.financeToday) {
+                player.financeToday.income = player.financeToday.income || {};
+                player.financeToday.income.horses = (player.financeToday.income.horses || 0) + r.gold;
+            }
+            return { success: true, gold: r.gold, count: r.n, message: `You sell ${r.n} tamed horse${r.n > 1 ? 's' : ''} for ${Utils.formatGold(r.gold)} gold.${r.n < count ? ` The stable can pay for no more today.` : ''}` };
+        }
         const value0 = count * SERVICE_CONFIG.mount.tamedHorseSale;
         delete player.inventory.horse;
         const value = _earn(player, value0, 'horses', settlement);

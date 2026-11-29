@@ -18,8 +18,16 @@
 //     (game._scene), a field battle, a panel or menu that opened by itself;
 //   - death, or the day failing to end;
 //   - a hostile band newly within APPROACH hexes, a new illness or wound,
-//     a pressing letter arriving (CourtLetters.pressing: the rest keep), a death in the House, hunger / tiredness / health
-//     falling past a threshold, starvation setting in;
+//     a death in the House, hunger / tiredness / health falling past a threshold,
+//     starvation setting in;
+//   - your own trial a few days off (HEARING_WARN);
+//   - only when the player asks for it (player.skipStops, `stopsFor`; both off
+//     by default — they wait in the inbox and at court, and the digest lists
+//     them): a pressing letter arriving or near its deadline (CourtLetters.pressing),
+//     and the court's business (`_courtCheck`): a summons to answer a rival's
+//     suit or a hearing near, petitioners come to your court or a townsfolk case
+//     put before it, and again the day before they leave unheard — unless the
+//     'court' standing order will answer them where you stand (player/standingOrders.js);
 //   - no bed for the night where the player had taken one.
 //
 // Notifications during the skip are not shown one by one: they go to the
@@ -44,18 +52,27 @@ import { Ailments } from '../systems/ailments.js';
 import { Afterlife } from '../player/afterlife.js';
 import { SaveLoad } from '../systems/saveLoad.js';
 import { DayTurn } from './game/dayTurn.js';
+import { Petitions } from '../systems/petitions.js';
+import { StandingOrders } from '../player/standingOrders.js';
 
 /** Hexes within which a hostile band counts as approaching. */
 const APPROACH = 3;
 /** Needs and health thresholds (falling past one stops the skip). */
 const THRESHOLDS = { hunger: 20, energy: 12, healthPct: 0.35 };
 /** Serious notices: these stop a skip whatever their type. */
-const SERIOUS = /war declared|besieged|siege|attacked|ambush|waylaid|crisis|rebellion|arrested|assassin|scheme strikes|struck without|ultimatum|kidnap|captured|abducted|fire!|plague in|starving/i;
+const SERIOUS = /war declared|besieged|siege|attacked|ambush|waylaid|crisis|rebellion|arrested|assassin|scheme strikes|struck without|plot uncovered|ultimatum|kidnap|captured|abducted|fire!|plague in|starving|covets|stores running low/i;
+/** Days before a hearing (your trial, a lawsuit) the wait stops, to give you time to prepare or ride there. */
+const HEARING_WARN = 3;
+/** Days before petitioners (or a case) leave your court unheard that the wait stops again. */
+const COURT_DUE_WARN = 1;
 /** Routine notices folded away in the digest. */
-const ROUTINE_TITLES = /^(auto-saved|tax collection|army upkeep|mercenary wages|informants|loan payment|production|storage|faith income|cultural income|🌙 the day's last hours|🛏️ a good night|\S+ standing order)/i;
+const ROUTINE_TITLES = /^(auto-saved|tax collection|army upkeep|mercenary wages|informants|loan payment|production|storage|faith income|cultural income|🌙 the day's last hours|🕯️ evening company|🛏️ a good night|\S+ standing order)/i;
 const BRIEF_TITLE = /steward's brief/i;
 /** Comfort needs running low (ui/game/innerMap.js _checkNeedWarnings): logged, never a reason to stop a wait. */
 const MINOR_NEEDS = /^\S*\s*(bored|lonely|dirty|uncomfortable)!?$/i;
+/** Notices of letters and court business: with those stops off, they never stop a wait either. */
+const LETTER_NOTICE = /letter|promise broken/i;
+const COURT_NOTICE = /petition|unheard|lapses|lawsuit|summons|\bsuit\b/i;
 
 /** The choices offered in the Wait menu: [days or 'season', label]. */
 export const SKIP_CHOICES = [
@@ -141,6 +158,8 @@ export const TimeSkip = {
         // Camped part-way across a hex of days (a mountain): the skip carries the crossing on
         if (p.isMoving || (p.queuedPath && !_crossing(p, game.world)) || p.autoChart) return { ok: false, reason: 'You are on the road. Arrive first, or stop the journey (Escape).' };
         if ((p.ships || []).some(s => s && s.voyage)) return { ok: false, reason: 'You are at sea. The voyage goes a day at a time.' };
+        // (a passenger aboard: the passage panel lets its days go by — ui/actionMenu/passage.js)
+        if (p.passage && p.passage.status === 'aboard') return { ok: false, reason: 'You are aboard as a passenger. The days go by on the passage panel.' };
         if (game._pendingEncounter) return { ok: false, reason: 'A band stands in your way.' };
         if (game._scene) return { ok: false, reason: 'A matter waits on your choice.' };
         if (game._fieldBattle) return { ok: false, reason: 'A battle is under way.' };
@@ -225,6 +244,7 @@ export const TimeSkip = {
             letters,
             letterIds,
             lettersDue,
+            court: this._court(game),
             ailments,
             kin: (p.children || []).filter(c => c && c.deathDay == null).length,
             spouse: p.spouse || null,
@@ -241,8 +261,40 @@ export const TimeSkip = {
      * taken before the day. Returns { icon, reason, quiet? } (quiet: no digest —
      * the death screen is coming).
      */
+    /** What the wait stops for besides danger: { letters, court } (both off unless the player turned them on). */
+    stopsFor(player) {
+        const s = (player && player.skipStops) || {};
+        return { letters: s.letters === true, court: s.court === true };
+    },
+
+    /** Turn a stop on or off: kind 'letters' | 'court'. */
+    setStop(player, kind, on) {
+        if (!player || !['letters', 'court'].includes(kind)) return false;
+        player.skipStops = { ...(player.skipStops || {}), [kind]: !!on };
+        return true;
+    },
+
+    /** What waits for the player after a skip: open letters wanting an answer, petitions and cases at court. */
+    waiting(game) {
+        const { world, player: p } = game;
+        const out = { letters: 0, pressing: 0, soonest: null, petitions: 0, cases: 0 };
+        try {
+            for (const l of CourtLetters.open(p)) {
+                out.letters++;
+                if (!CourtLetters.pressing(l)) continue;
+                out.pressing++;
+                const left = _num(l.expires) - _num(world.day);
+                if (out.soonest == null || left < out.soonest) out.soonest = left;
+            }
+        } catch (e) { /* no letters */ }
+        try { out.petitions = Petitions.pending(p).length; } catch (e) { out.petitions = 0; }
+        out.cases = ((p && p.trials && p.trials.cases) || []).length;
+        return out;
+    },
+
     check(game, before) {
         const { world, player: p } = game;
+        const stops = this.stopsFor(p);
         if (!p || p._isDead) return { icon: '💀', reason: 'Death came for you.', quiet: true };
         if (Afterlife.active(p)) return { icon: '💀', reason: 'Your life has ended.', quiet: true };
         // The central queue first: systems and serious notices feed it
@@ -276,7 +328,7 @@ export const TimeSkip = {
         } catch (e) { /* no ailments */ }
         // A letter that will not wait (a war, a hostage, an ultimatum…: CourtLetters.pressing),
         // come in or near its deadline; invitations, offers and news keep in the inbox
-        try {
+        if (stops.letters) try {
             const seen = before.letterIds || new Set();
             const due = before.lettersDue || new Set();
             const warn = CourtLetters.dueWarnDays();
@@ -288,6 +340,9 @@ export const TimeSkip = {
                 if (left <= warn && !due.has(l.id)) return { icon: '✉️', reason: `A letter's answer is due ${left <= 0 ? 'today' : `in ${left} day${left === 1 ? '' : 's'}`}${subj}.` };
             }
         } catch (e) { /* no letters */ }
+        // The law's days: a summons, a hearing near, petitioners and cases at your court
+        const law = this._courtCheck(game, before, stops);
+        if (law) return law;
         // A death in the House
         const kin = (p.children || []).filter(c => c && c.deathDay == null).length;
         if (kin < before.kin) return { icon: '🕯️', reason: 'A death in your House.' };
@@ -299,6 +354,88 @@ export const TimeSkip = {
         if (_num(needs.energy, 100) < THRESHOLDS.energy && _num(before.needs.energy, 100) >= THRESHOLDS.energy) return { icon: '😴', reason: 'You are exhausted.' };
         const line = _num(p.maxHealth, 100) * THRESHOLDS.healthPct;
         if (_num(p.health, 100) < line && before.health >= line) return { icon: '❤️', reason: 'Your health is failing.' };
+        return null;
+    },
+
+    /**
+     * The court's state for `check` to compare: pending petitions and cases
+     * (and those near their last day), open lawsuits (and those near the
+     * hearing), the player's own trial near.
+     */
+    _court(game) {
+        const { world, player: p } = game;
+        const day = _num(world && world.day);
+        const out = { petitions: new Set(), petitionsDue: new Set(), cases: new Set(), casesDue: new Set(), suits: new Set(), suitsDue: new Set(), trialDue: false };
+        try {
+            for (const pet of Petitions.pending(p)) {
+                out.petitions.add(pet.id);
+                if (_num(pet.expiresDay) - day <= COURT_DUE_WARN) out.petitionsDue.add(pet.id);
+            }
+            const t = (p && p.trials) || {};
+            for (const c of t.cases || []) {
+                out.cases.add(c.id);
+                if (_num(c.expires) - day <= COURT_DUE_WARN) out.casesDue.add(c.id);
+            }
+            for (const suit of t.suits || []) {
+                if (!suit || suit.status !== 'open') continue;
+                out.suits.add(suit.id);
+                if (_num(suit.hearing) - day <= HEARING_WARN) out.suitsDue.add(suit.id);
+            }
+            out.trialDue = !!(t.trial && _num(t.trial.day) - day <= HEARING_WARN);
+        } catch (e) { /* no court */ }
+        return out;
+    },
+
+    /**
+     * Why the law stops the wait, or null: a rival's suit filed against you
+     * (the summons), a hearing or your trial within HEARING_WARN days,
+     * petitioners or a case newly at your court or on their last day — unless
+     * the 'court' standing order will answer that one where you stand.
+     */
+    _courtCheck(game, before, stops = { court: true }) {
+        const b = before && before.court;
+        if (!b) return null;
+        const { world, player: p } = game;
+        const day = _num(world && world.day);
+        const now = this._court(game);
+        const inDays = (n) => (n <= 0 ? 'today' : n === 1 ? 'tomorrow' : `in ${n} days`);
+        const t = (p && p.trials) || {};
+        if (now.trialDue && !b.trialDue && t.trial) {
+            return { icon: '⚖️', reason: `Your trial${t.trial.town ? ` at ${t.trial.town}` : ''} is ${inDays(_num(t.trial.day) - day)}.` };
+        }
+        // (your own trial always stops it, above; the rest of the court's business only when asked)
+        if (!stops.court) return null;
+        for (const suit of t.suits || []) {
+            if (!suit || suit.status !== 'open') continue;
+            const where = suit.town ? ` before the court of ${suit.town}` : '';
+            const left = _num(suit.hearing) - day;
+            if (!b.suits.has(suit.id) && suit.plaintiff !== 'player') {
+                return { icon: '📜', reason: `A summons: ${suit.rivalName || 'a rival House'} sues you${where}; the hearing is ${inDays(left)}.` };
+            }
+            if (now.suitsDue.has(suit.id) && !b.suitsDue.has(suit.id)) {
+                const what = suit.plaintiff === 'player' ? `your suit against ${suit.rivalName || 'a rival House'}` : `${suit.rivalName || 'a rival House'}'s suit against you`;
+                return { icon: '📜', reason: `The hearing of ${what}${where} is ${inDays(left)}.` };
+            }
+        }
+        // (the court order answers them at a seat of yours: no need to stop for those it can)
+        let seat = false;
+        try {
+            seat = StandingOrders.get(p) === 'court' && Petitions.canHoldCourtAt(p, world, world.getTile(p.q, p.r));
+        } catch (e) { seat = false; }
+        for (const pet of Petitions.pending(p)) {
+            if (seat && StandingOrders.petitionChoice(p, pet)) continue;
+            const where = pet.ctx && pet.ctx.settlementName ? ` at ${pet.ctx.settlementName}` : '';
+            const left = _num(pet.expiresDay) - day;
+            if (!b.petitions.has(pet.id)) return { icon: pet.icon || '⚖️', reason: `Petitioners have come to your court${where}: ${pet.title} (hear them ${left <= 0 ? 'today' : `within ${left} days`}).` };
+            if (now.petitionsDue.has(pet.id) && !b.petitionsDue.has(pet.id)) return { icon: pet.icon || '⚖️', reason: `Petitioners${where} leave unheard ${inDays(left)}: ${pet.title}.` };
+        }
+        for (const c of t.cases || []) {
+            if (seat && StandingOrders.caseVerdict(p, world, c)) continue;
+            const left = _num(c.expires) - day;
+            const who = `${(c.accused && c.accused.name) || 'one'} of ${c.town || 'your town'}`;
+            if (!b.cases.has(c.id)) return { icon: '⚖️', reason: `A case for your court: ${who}, accused of ${c.crimeLabel || 'a crime'} (judge it ${left <= 0 ? 'today' : `within ${left} days`}).` };
+            if (now.casesDue.has(c.id) && !b.casesDue.has(c.id)) return { icon: '⚖️', reason: `The case against ${who} must be judged ${inDays(left)}, or it lapses.` };
+        }
         return null;
     },
 
@@ -365,6 +502,7 @@ export const TimeSkip = {
             lodge: opts.lodge || (plan.kind === 'inn' ? { id: plan.id, tier: plan.tier, name: plan.name } : null),
             lodgingPaid: 0, nights: 0,
             orders: { ran: 0, rested: 0, gold: 0, lines: [] },
+            company: { evenings: 0, people: {}, met: [], soured: 0, milestones: [] },
             digest: [],
         };
         Interrupts.clear(world);
@@ -390,6 +528,7 @@ export const TimeSkip = {
                 skip.done++;
                 skip.endDay = world.day;
                 this._tallyOrder(skip, game.player, before.day);
+                this._tallyCompany(skip, game.player, before.day);
                 game.isProcessingTurn = true;
                 await yieldFn();
                 const why = this.check(game, before);
@@ -425,6 +564,26 @@ export const TimeSkip = {
         const row = o.lines.find(l => l.text === key && l.ran === !!last.ran);
         if (row) row.count++;
         else if (o.lines.length < 40) o.lines.push({ text: key, ran: !!last.ran, icon: last.icon, count: 1 });
+    },
+
+    /**
+     * The evening's company (player/eveningCompany.js keeps it on
+     * player.eveningCompany.last) into the skip's tally: evenings spent with
+     * whom, faces met, evenings that went sour, ties that grew a step.
+     */
+    _tallyCompany(skip, player, day) {
+        const last = player && player.eveningCompany && player.eveningCompany.last;
+        const t = skip && skip.company;
+        if (!t || !last || last.day !== day) return;
+        t.evenings++;
+        for (const s of last.steps || []) {
+            const key = `${s.kind}|${s.who}`;
+            const row = t.people[key] || (t.people[key] = { kind: s.kind, who: s.who, icon: s.icon, count: 0 });
+            row.count++;
+            if (s.met && !t.met.includes(s.who)) t.met.push(s.who);
+            if (s.bad) t.soured++;
+        }
+        for (const m of last.notices || []) if (t.milestones.length < 20) t.milestones.push(m);
     },
 
     /**
@@ -484,7 +643,10 @@ export const TimeSkip = {
             if (typeof ui._logNotification === 'function') {
                 try { ui._logNotification(title, message, type); } catch (e) { /* no log */ }
             }
-            if (world && this.isSerious(title, type)) Interrupts.raise(world, { reason: String(title || '').trim(), icon: '⚠️', source: 'notice' });
+            const stops = this.stopsFor(game.player);
+            const t = String(title || '');
+            const quiet = (!stops.letters && LETTER_NOTICE.test(t)) || (!stops.court && COURT_NOTICE.test(t));
+            if (world && !quiet && this.isSerious(title, type)) Interrupts.raise(world, { reason: String(title || '').trim(), icon: '⚠️', source: 'notice' });
         };
         return () => {
             if (own) ui.showNotification = orig;

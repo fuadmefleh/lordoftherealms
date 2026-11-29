@@ -175,18 +175,20 @@ describe('Royal archive and the player', () => {
     });
 
     it('selling an honest map files it as their chart and pays you', () => {
-        const a = kingdom('a');
+        const a = kingdom('a', { treasury: 5000 });
         const world = makeWorld([a, kingdom('b')], 9);
         const player = { gold: 0, maps: [mapOf('b')], skills: {}, reputation: {} };
         const res = Cartography.sellMapToArchive(player, 0, a, world);
         expect(res.success).toBe(true);
         expect(player.gold).toBe(res.gold);
+        // (out of the crown's chests: no coin from nothing)
+        expect(a.treasury + player.gold).toBe(5000);
         expect(player.maps.length).toBe(0);
         expect(KingdomAtlas.getChart(a, 'b')).toMatchObject({ accuracy: 0.8, source: 'player', lies: 0, day: 9 });
     });
 
     it('a doctored map slips past a poor archive and plants its lies in their war maps', () => {
-        const a = kingdom('a', { cartography: { mapsMade: 0 } });
+        const a = kingdom('a', { cartography: { mapsMade: 0 }, treasury: 5000 });
         a.cartography.mapsMade = 0;
         const world = makeWorld([a, kingdom('b')]);
         const lies = [{ q: 1, r: 1, type: 'path' }, { q: 2, r: 2, type: 'path' }, { q: 3, r: 3, type: 'path' }];

@@ -61,6 +61,7 @@ import { NpcMemory } from './npcMemory.js';
 import { MaimMarks } from './maimMarks.js';
 // (the dole for those who can't pay their board: systems/townPoor.js; run time only)
 import { TownPoor } from './townPoor.js';
+import { FarHire } from './farHire.js';
 
 const _num = (v, d = 0) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
 const _obj = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : null);
@@ -123,6 +124,7 @@ export const TownJobs = {
                 ranks: { apprentice: { weight: 0.45, wage: 0.25 }, journeyman: { weight: 0.85, wage: 0.7 }, master: { weight: 1, wage: 1 }, ...(_obj(d.ranks) || {}) },
                 promotion: { journeymanYears: 3, journeymanAge: 17, masterYears: 5, masterAge: 23, masterChance: 0.35, apprenticeChance: 0.45, maxApprentices: 1, ...(_obj(d.promotion) || {}) },
                 vacancy: { takeUpChance: 0.6, widowChance: 0.7, arrivalChance: 0.3, arrivalAfterDays: 60, quitChance: 0.04, ...(_obj(d.vacancy) || {}) },
+                far: { enabled: true, ranks: ['master', 'journeyman'], minAge: 18, maxAge: 65, candidates: 8, perTown: 2, ...(_obj(d.far) || {}), settle: { master: 25, journeyman: 12, ...(_obj(d.far && d.far.settle) || {}) } },
                 living: { perDay: 0.32, child: 0.12, poorBelow: 6, richAbove: 45, richSpend: 0.35, hungryBelow: 4, hungryWork: 0.8, tavernShare: 0.5, alms: 0.15, ...(_obj(d.living) || {}) },
                 tired: { babyDays: 90, baby: 0.92, ...(_obj(d.tired) || {}) },
                 plan: _obj(d.plan) || {},
@@ -490,7 +492,15 @@ export const TownJobs = {
                 folk.vacant = folk.vacant || {};
                 if (folk.vacant[id] == null) folk.vacant[id] = day;
                 if (day - folk.vacant[id] >= _num(V.arrivalAfterDays, 60) && rng() < _num(V.arrivalChance, 0.3)) {
-                    const n = Townsfolk._newcomer(folk, day, rng, { age: 24 + Math.floor(rng() * 16), from: 'elsewhere', role: o.role || _arr(o.roles)[0] || 'villager' });
+                    // (one of another town's tradesmen is sent for — a town keeping no roster has its
+                    // people reckoned — moved once every town has lived the day: Townsfolk.answerCalls.
+                    // No town near enough: the trade stands empty. arrival.real off: one from the road)
+                    const views = typeof world.getSettlementViews === 'function' ? world.getSettlementViews() : [];
+                    if (Townsfolk.config().arrival.real !== false) {
+                        if (Townsfolk._anySource(world, settlement, folk, views) && !(folk.calls || []).some(c => c.job === id)) Townsfolk._callFor(folk, day, { job: id, role: o.role || _arr(o.roles)[0] || 'villager' });
+                        continue;
+                    }
+                    const n =Townsfolk._newcomer(folk, day, rng, { age: 24 + Math.floor(rng() * 16), from: 'elsewhere', role: o.role || _arr(o.roles)[0] || 'villager' });
                     n.job = { id, rank: 'master', since: day - Y * (3 + Math.floor(rng() * 8)) };
                     note('arrived', n, null, id);
                     delete folk.vacant[id];
@@ -727,6 +737,9 @@ export const TownJobs = {
         if (!K || !p || !Townsfolk.isHere(p)) return null;
         const j = p.job || {};
         if (j.employer === 'player') return { kind, wage: _num(j.wage), chance: 0, refuse: 'Already in your service.' };
+        // (one person, one post: a spy, a factor, the interpreter… is not also a hand)
+        const other = player ? FarHire.serving(world, player, 'worker')(p, folk) : null;
+        if (other) return { kind, wage: K.wage, chance: 0, refuse: `Already in your service, as your ${other}.` };
         if (['noble', 'priest'].includes(j.id) || p.role === 'noble') return { kind, wage: K.wage, chance: 0, refuse: 'Not one to take service.' };
         const day = _num(world && world.day, 1);
         if (Townsfolk.age(p, day) < TownJobs.config().adultAge) return { kind, wage: K.wage, chance: 0, refuse: 'Too young.' };
@@ -884,6 +897,127 @@ export const TownJobs = {
         if (p.hungry != null && day - p.hungry < Townsfolk.config().tickDays) parts.push(L.hungry);
         if (TownJobs.brawlFactor(p, day) < 1) parts.push(p.brawled.late ? L.late : L.sore);
         return parts.filter(Boolean).join(' ');
+    },
+
+    // ──────────── A HAND OF AN EMPTY TRADE SENT FOR FROM AFAR ────────────
+    // An empty or short-handed trade (fewer masters and journeymen than the
+    // town's plan) otherwise waits for a stranger to wander in (vacancy
+    // arrivalAfterDays / arrivalChance). The player may send to another town
+    // for a master or journeyman of it: the journey (systems/farHire.js) and an
+    // inducement by rank (far.settle) go into their purse now; on the day they
+    // arrive (player/farCalls.js → onFarArrive) they move here with their
+    // household and take up the trade at their rank.
+
+    /** Where the town stands: { q, r } (its roster's, else the settlement's). */
+    _where(settlement) {
+        const f = settlement && settlement.folk;
+        const q = Number.isFinite(f && f.q) ? f.q : settlement && settlement.q;
+        const r = Number.isFinite(f && f.r) ? f.r : settlement && settlement.r;
+        return Number.isFinite(q) && Number.isFinite(r) ? { q, r } : null;
+    },
+
+    /** The hands of trade `id` on the way to this town (player.farCalls). */
+    farComing(player, settlement, id = null) {
+        const at = TownJobs._where(settlement);
+        if (!at) return [];
+        return FarHire.pending(player, c => c.purpose === 'trade' && c.to && c.to.q === at.q && c.to.r === at.r && (id == null || c.job === id));
+    },
+
+    /** How many more hands trade `id` wants here (the plan less its masters and journeymen, less those on the way). */
+    farGap(player, world, settlement, id) {
+        const folk = settlement && settlement.folk;
+        if (!_obj(folk) || !Array.isArray(folk.people)) return 0;
+        const day = _num(world && world.day, 1);
+        const plan = TownJobs.plan(folk, settlement, world, day);
+        const held = (TownJobs.holders(folk, day)[id] || []).filter(p => p.job.rank !== 'apprentice').length;
+        return Math.max(0, _num(plan[id]) - held - TownJobs.farComing(player, settlement, id).length);
+    },
+
+    /** The inducement to a hand of this rank sent for. */
+    farSettle(rank) {
+        const S = TownJobs.config().far.settle || {};
+        return Math.max(0, _num(S[rank], _num(S.journeyman, 12)));
+    },
+
+    /**
+     * Masters and journeymen of trade `id` in other towns who would come, nearest
+     * first: [{ id, name, town, q, r, dist, days, travel, settle, total, rank,
+     * years, age, onlyHand }]. Empty when the trade wants no one here.
+     */
+    farCandidates(player, world, settlement, id) {
+        const C = TownJobs.config();
+        const F = C.far;
+        const o = C.occupations[id];
+        const at = TownJobs._where(settlement);
+        if (!TownJobs.enabled() || !F.enabled || !o || !at || !world) return [];
+        if (TownJobs.farGap(player, world, settlement, id) <= 0) return [];
+        const day = _num(world.day, 1);
+        const Y = Townsfolk.config().daysPerYear;
+        const ranks = _arr(F.ranks);
+        const fit = p => p.job && p.job.id === id && ranks.includes(p.job.rank) && p.job.employer !== 'player'
+            && !(p.job.hired && _num(p.job.hired.until) > day) && !p.court && !p.office && !p.servesTemple;
+        const found = FarHire.find(world, at.q, at.r, fit, {
+            minAge: _num(F.minAge, 18), maxAge: _num(F.maxAge, 65), candidates: _num(F.candidates, 8), perTown: _num(F.perTown, 2), player, role: 'worker',
+            // (a town just reckoned has its people put to their trades first)
+            filterTown: (s) => { try { TownJobs.ensure(s.folk, s, world, day); } catch (e) { /* their trades unknown */ } return true; },
+            sort: (a, b) => ranks.indexOf(a.p.job.rank) - ranks.indexOf(b.p.job.rank) || _num(a.p.job.since) - _num(b.p.job.since) || a.id - b.id,
+        });
+        return found.map(c => {
+            const j = c.p.job;
+            const others = Townsfolk.residents(c.at.folk).filter(x => x !== c.p && Townsfolk.isHere(x) && x.job && x.job.id === id && x.job.rank !== 'apprentice').length;
+            const settle = TownJobs.farSettle(j.rank);
+            return { id: c.id, name: c.name, town: c.town, q: c.q, r: c.r, dist: c.dist, days: c.days, travel: c.travel, settle,
+                total: _r2(c.travel + settle), rank: j.rank, since: _num(j.since, day), years: Math.max(0, Math.floor((day - _num(j.since, day)) / Y)),
+                age: c.age, onlyHand: others === 0, trade: o.name };
+        });
+    },
+
+    /**
+     * Send for a hand of trade `id` from another town (`q,r` their town, `pid`
+     * their id): the road and the inducement into their purse now; they arrive
+     * in days by distance and take up the trade at their rank.
+     * → { success, reason?, coming, candidate }
+     */
+    sendForHand(player, world, settlement, id, q, r, pid) {
+        const o = TownJobs.occ(id);
+        const at = TownJobs._where(settlement);
+        if (!o || !at || !settlement.folk) return { success: false, reason: 'There is no such trade here.' };
+        if (TownJobs.farGap(player, world, settlement, id) <= 0) return { success: false, reason: `${settlement.name || 'The town'} has hands enough at the ${o.name}'s trade.` };
+        const c = TownJobs.farCandidates(player, world, settlement, id).find(x => x.q === q && x.r === r && x.id === pid);
+        if (!c) return { success: false, reason: 'They will not come.' };
+        if (_num(player.gold) < c.total) return { success: false, reason: `Their journey and inducement come to ${Utils.formatGold(c.total)}g.` };
+        const { at: from, p } = FarHire.person(world, { q, r, pid });
+        if (!p) return { success: false, reason: 'They will not come.' };
+        FarHire.pay(player, from.folk, p, c.total, world);
+        Ledger.record(player, 'publicWorks', -c.total);
+        // (Migration does not carry a job: the trade and rank ride on the record)
+        const rec = FarHire.add(player, FarHire.send(world, c, { q: at.q, r: at.r, name: settlement.name || null }, 'trade',
+            { job: id, rank: c.rank, since: c.since, total: c.total }));
+        return { success: true, coming: rec, candidate: c };
+    },
+
+    /** Call off a hand on the way (what was paid is theirs). → { success, name|reason } */
+    callOffHand(player, world, key) {
+        const c = FarHire.pending(player).find(x => x.key === key && x.purpose === 'trade');
+        if (!c) return { success: false, reason: 'No one is on the way.' };
+        FarHire.cancel(player, world, key);
+        return { success: true, name: c.name };
+    },
+
+    /** player/farCalls.js: the hand sent for has come (or not). → a notice */
+    onFarArrive(player, world, rec, arrived) {
+        const o = TownJobs.occ(rec.job);
+        const trade = o ? o.name : 'tradesman';
+        const town = (rec.to && rec.to.name) || 'the town';
+        if (!arrived || !arrived.p || arrived.home || !o) return { title: '🔨 No one came', text: `${rec.name}, the ${trade} you sent for, never came to ${town}.` };
+        const day = _num(world && world.day, 1);
+        const p = arrived.p;
+        const folk = arrived.folk;
+        p.job = { id: rec.job, rank: ['master', 'journeyman'].includes(rec.rank) ? rec.rank : 'journeyman', since: Math.min(day, _num(rec.since, day)) };
+        if (folk.vacant) delete folk.vacant[rec.job];
+        Townsfolk._log(p, day, 'job', null, `tookUp|${rec.job}`);
+        Townsfolk._annal(folk, world, day, { k: 'job', a: p.id, b: null, x: `sentFor|${rec.job}` }, []);
+        return { title: `${o.icon || '🔨'} A ${trade} comes`, text: `${rec.name}, ${p.job.rank === 'master' ? 'a master' : 'a journeyman'} ${trade}, has come from ${(rec.from && rec.from.town) || 'afar'} to work in ${(arrived.s && arrived.s.name) || town}.` };
     },
 
     /** The town's trades and who works them, for the Trades & Workers panel. */

@@ -346,7 +346,12 @@ describe('pilots and lighthouses', () => {
         const res = SeaPassage.hirePilot(Ships, p, w, s.id);
         expect(res.success).toBe(true);
         expect(p.gold).toBe(5000 - offer.fee);
-        expect(w.getTile(5, 10).settlement.economy.gold).toBe(100 + offer.fee);
+        // (the pilot is one of the port's own people: the fee into their purse, the coin still the port's)
+        const town = w.getTile(5, 10).settlement;
+        const pilot = town.folk.people.find(x => x.id === offer.pid);
+        expect(pilot && pilot.piloting).toBeTruthy();
+        expect(offer.name).toBe(`${pilot.first} ${pilot.last}`);
+        expect(Math.round((town.economy.gold + pilot.purse) * 100) / 100).toBe(100 + offer.fee);
         expect(SeaPassage.pilotCovers(s, w, 5 + offer.radius, 10)).toBe(true);
         expect(SeaPassage.pilotCovers(s, w, 5 + offer.radius + 2, 10)).toBe(false);
         expect(Ships.startVoyage(p, w, s.id, 15, 10, 'Gullhaven').success).toBe(true);

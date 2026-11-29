@@ -20,8 +20,18 @@
 // told when it's ready (processDay).
 //
 // State: player.commissions = [{ id, kind, recipeId, label, town, q, r,
-// runs, pay, fee, out: {good: n}, readyDay, collected }]. Content in
+// runs, pay, fee, out: {good: n}, readyDay, collected, startDay, inputs,
+// workFee, materials, materialsCost, cancelled, sent }]. Content in
 // data/commissions.json. No randomness; player and world passed in.
+//
+// No one-way doors: a job not yet done can be called off (cancel) - the
+// finished share of the product and the unworked share of your goods wait
+// for you, and the unworked share of the fee comes back from the town's
+// purse less what the craftsman keeps for his trouble (cancel.refundShare);
+// an ordered piece's unbought stuff goes back to the town's stock and its
+// price back to you. A finished job can be sent after you (send): a carrier
+// of that town, paid into its purse by distance and load, brings it to you
+// wherever you are after days on the road (send.hexesPerDay).
 //
 // Grades (core/grades.js): the work comes out in the town's grades — its
 // craftsmanship for the product (world/marketGrades.js, + the trade's
@@ -32,6 +42,7 @@
 // Weaving, Brewing — systems/tradeSkills.js, its townsfolk roster) raises or
 // lowers that craftsmanship by their level (quote.master).
 
+import { BuildStores } from './buildStores.js';
 import { DataLoader } from '../core/dataLoader.js';
 import { SettlementMarket } from '../world/settlementMarket.js';
 import { PlayerInventory } from '../core/inventory.js';
@@ -43,6 +54,8 @@ import { TradeSkills } from './tradeSkills.js';
 // (the real worker who takes the job, away from the town's own work till it's done)
 import { TownJobs } from './townJobs.js';
 import { Utils } from '../core/utils.js';
+import { Hex } from '../core/hex.js';
+import { Economy } from '../world/economy.js';
 
 const _num = (v, d = 0) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
 const _obj = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : null);
@@ -149,11 +162,11 @@ export const Commissions = {
         return Commissions.offers(world, settlement).find(o => o.id === offerId) || null;
     },
 
-    /** How many runs the player's pack can feed (whole units of every input) */
-    maxRuns(player, offer) {
+    /** How many runs the player's pack can feed (whole units of every input) — with a town, its store-room of theirs too */
+    maxRuns(player, offer, settlement = null) {
         const inv = (player && player.inventory) || {};
         let n = Infinity;
-        for (const [g, per] of Object.entries(offer.in)) n = Math.min(n, Math.floor(_num(inv[g]) / per));
+        for (const [g, per] of Object.entries(offer.in)) n = Math.min(n, Math.floor((_num(inv[g]) + (settlement ? BuildStores.has(player, settlement, g) : 0)) / per));
         return Number.isFinite(n) ? Math.max(0, Math.min(n, _num(Commissions.config().maxRuns, 200))) : 0;
     },
 
@@ -273,17 +286,23 @@ export const Commissions = {
         if (opts.supply) return Commissions._order(player, world, s, offer, runs);
         const q = Commissions.quote(player, world, s, offer, runs, pay);
         const inv = player.inventory || (player.inventory = {});
+        // (the stuff from the player's own store-room in the town first, then the packs: systems/buildStores.js)
+        const stored = BuildStores.cover(player, s, q.inputs);
         for (const [g, n] of Object.entries(q.inputs)) {
-            if (_num(inv[g]) < n) return { success: false, reason: `You need ${n} ${Commissions._goodName(g).toLowerCase()}.` };
+            if (_num(inv[g]) + _num(stored[g]) < n) return { success: false, reason: `You need ${n} ${Commissions._goodName(g).toLowerCase()}${_num(stored[g]) > 0 ? ` (${stored[g]} in your store-room here)` : ''}.` };
         }
         if (pay !== 'cut' && _num(player.gold) < q.fee) return { success: false, reason: `${offer.who[0].toUpperCase() + offer.who.slice(1)} ask${offer.who.endsWith('s') ? '' : 's'} ${Utils.formatGold(q.fee)} gold.` };
         if (Object.values(q.give).every(v => v <= 0)) return { success: false, reason: 'That is too little to be worth their while: bring more.' };
         // (the best of what you carry goes to the work — core/grades.js)
-        for (const [g, n] of Object.entries(q.inputs)) Grades.remove(player, g, n, { order: 'best' });
+        const fromStore = BuildStores.draw(player, s, stored);
+        for (const [g, n] of Object.entries(q.inputs)) {
+            const rest = n - _num(fromStore[g]);
+            if (rest > 0) Grades.remove(player, g, rest, { order: 'best' });
+        }
         if (pay !== 'cut') {
             player.gold -= q.fee;
             Ledger.record(player, 'hiredWork', -q.fee);
-            if (s.economy) s.economy.gold = _num(s.economy.gold) + q.fee;
+            Commissions._payTown(world, s, q.fee);
         } else if (s.market) {
             for (const [g, n] of Object.entries(q.keep)) if (n > 0 && SettlementMarket.tracks(g)) SettlementMarket.add(s, g, n);
         }
@@ -293,6 +312,7 @@ export const Commissions = {
             kind: offer.kind, recipeId: offer.recipeId, label: offer.label, who: offer.who,
             town: s.name, q: s.q, r: s.r, runs: q.runs, pay, fee: q.fee, kept: q.keep,
             out: q.give, grades: q.grades, readyDay: _day(world) + q.days, collected: false, told: false,
+            startDay: _day(world), inputs: { ...q.inputs }, workFee: pay === 'cut' ? 0 : q.fee,
         };
         player.commissions.push(job);
         const hand = TownJobs.engage(world, s, offer, job.readyDay, offer.label);
@@ -314,13 +334,14 @@ export const Commissions = {
         for (const [g, n] of Object.entries(q.materials)) SettlementMarket.take(s, g, n);
         player.gold -= q.total;
         Ledger.record(player, 'hiredWork', -q.total);
-        if (s.economy) s.economy.gold = _num(s.economy.gold) + q.total;
+        Commissions._payTown(world, s, q.total);
         if (!Array.isArray(player.commissions)) player.commissions = [];
         const job = {
             id: `cm_${_day(world)}_${_nextId++}_${player.commissions.length}`,
             kind: offer.kind, recipeId: offer.recipeId, label: offer.label, who: offer.who,
             town: s.name, q: s.q, r: s.r, runs: q.runs, pay: 'order', fee: q.total, kept: {},
             out: q.give, grades: q.grades, readyDay: _day(world) + q.days, collected: false, told: false,
+            startDay: _day(world), inputs: {}, workFee: q.fee, materials: { ...q.materials }, materialsCost: _num(q.materialsCost),
         };
         player.commissions.push(job);
         const hand = TownJobs.engage(world, s, offer, job.readyDay, offer.label);
@@ -360,35 +381,12 @@ export const Commissions = {
         const tile = world && world.getTile(player.q, player.r);
         const s = tile && tile.settlement;
         if (!s) return { success: false, reason: 'Your work waits in the town you left it in.' };
-        const here = Commissions.pending(player).filter(j => j.q === s.q && j.r === s.r);
+        const here = Commissions.pending(player).filter(j => j.q === s.q && j.r === s.r && !j.sent);
         const ready = here.filter(j => Commissions.isReady(j, world));
         if (!ready.length) return { success: false, reason: here.length ? 'Nothing is ready yet.' : 'You have no work waiting here.' };
         const got = {};
         let full = false;
-        for (const job of ready) {
-            for (const [g, n] of Object.entries(job.out)) {
-                if (n <= 0) continue;
-                const added = PlayerInventory.addItems(player, { [g]: n });
-                if (added && added.full) {
-                    // Take what fits, one at a time; the rest stays with the tradesman
-                    let taken = 0;
-                    for (let i = 0; i < n; i++) {
-                        const a = PlayerInventory.addItems(player, { [g]: 1 });
-                        if (a && a.full) break;
-                        taken++;
-                    }
-                    job.out[g] = n - taken;
-                    if (taken) got[g] = _num(got[g]) + taken;
-                    Commissions._handGrades(player, job, g, taken);
-                    full = true;
-                } else {
-                    got[g] = _num(got[g]) + n;
-                    job.out[g] = 0;
-                    Commissions._handGrades(player, job, g, n);
-                }
-            }
-            if (Object.values(job.out).every(v => v <= 0)) job.collected = true;
-        }
+        for (const job of ready) if (Commissions._handOver(player, job, got)) full = true;
         player.commissions = player.commissions.filter(j => !j.collected);
         const gotText = Object.entries(got).map(([g, n]) => `${n} ${Commissions._goodName(g).toLowerCase()}`).join(', ');
         return {
@@ -398,9 +396,264 @@ export const Commissions = {
         };
     },
 
+    /** A job's goods into the player's packs, what fits (got: tally). -> true when the pack filled */
+    _handOver(player, job, got) {
+        let full = false;
+        for (const [g, n] of Object.entries(job.out)) {
+            if (n <= 0) continue;
+            const added = PlayerInventory.addItems(player, { [g]: n });
+            if (added && added.full) {
+                // Take what fits, one at a time; the rest stays with the tradesman
+                let taken = 0;
+                for (let i = 0; i < n; i++) {
+                    const a = PlayerInventory.addItems(player, { [g]: 1 });
+                    if (a && a.full) break;
+                    taken++;
+                }
+                job.out[g] = n - taken;
+                if (taken) got[g] = _num(got[g]) + taken;
+                Commissions._handGrades(player, job, g, taken);
+                full = true;
+            } else {
+                got[g] = _num(got[g]) + n;
+                job.out[g] = 0;
+                Commissions._handGrades(player, job, g, n);
+            }
+        }
+        if (Object.values(job.out).every(v => v <= 0)) job.collected = true;
+        return full;
+    },
+
+    _find(player, jobId) {
+        return Commissions.pending(player).find(j => j.id === jobId) || null;
+    },
+
+    _origin(world, job) {
+        const t = world && typeof world.getTile === 'function' && job ? world.getTile(job.q, job.r) : null;
+        return (t && t.settlement) || null;
+    },
+
+    _cancelCfg() {
+        return { refundShare: 0.75, ...(_obj(Commissions.config().cancel) || {}) };
+    },
+
+    _sendCfg() {
+        return { base: 3, perHex: 0.6, perUnitHex: 0.02, hexesPerDay: 6, minDays: 1, ...(_obj(Commissions.config().send) || {}) };
+    },
+
+    /**
+     * What calling a job off now would come to: { progress, made, back,
+     * refund, stock } - made: the finished share of the product; back: the
+     * unworked share of your goods; refund: coin from the town's purse;
+     * stock: an order's unbought stuff back to the town's market.
+     */
+    cancelQuote(player, world, job) {
+        const day = _day(world);
+        const start = Number.isFinite(job.startDay) ? job.startDay : null;
+        const span = start != null ? Math.max(1, _num(job.readyDay) - start) : 1;
+        // (an old job with no start day: taken as half done)
+        const progress = start == null ? 0.5 : Math.max(0, Math.min(1, (day - start) / span));
+        const made = {}, back = {}, stock = {};
+        for (const [g, n] of Object.entries(job.out || {})) { const k = Math.floor(_num(n) * progress + 1e-9); if (k > 0) made[g] = k; }
+        for (const [g, n] of Object.entries(_obj(job.inputs) || {})) { const k = Math.floor(_num(n) * (1 - progress) + 1e-9); if (k > 0) back[g] = k; }
+        for (const [g, n] of Object.entries(_obj(job.materials) || {})) { const k = Math.floor(_num(n) * (1 - progress) + 1e-9); if (k > 0) stock[g] = k; }
+        const C = Commissions._cancelCfg();
+        const workFee = job.workFee != null ? _num(job.workFee) : (job.pay === 'cut' ? 0 : _num(job.fee));
+        let refund = workFee * (1 - progress) * Math.max(0, Math.min(1, _num(C.refundShare, 0.75)));
+        refund += _num(job.materialsCost) * (1 - progress);
+        refund = Math.floor(refund);
+        const s = Commissions._origin(world, job);
+        // (the coin comes back out of the town's purse, as far as it holds — the rest is owed,
+        // paid as the purse fills; a town gone has none to give, a town without a purse took none)
+        let owed = 0;
+        if (!s && world && typeof world.getTile === 'function') refund = 0;
+        else if (s) {
+            const have = s.economy && Number.isFinite(s.economy.gold) ? Math.max(0, Math.floor(s.economy.gold)) : 0;
+            const due = refund;
+            refund = Math.max(0, Math.min(due, have));
+            owed = Math.max(0, due - refund);
+        }
+        return { progress, made, back, refund, owed, stock };
+    },
+
+    /** Call off a job not yet done (from anywhere). -> { success, text, refund } */
+    cancel(player, world, jobId) {
+        const job = Commissions._find(player, jobId);
+        if (!job) return { success: false, reason: 'There is no such work.' };
+        if (job.sent) return { success: false, reason: 'It is already on the road to you.' };
+        if (job.cancelled != null) return { success: false, reason: 'You have already called it off: it waits to be collected.' };
+        if (Commissions.isReady(job, world)) return { success: false, reason: 'It is done: collect it or have it sent.' };
+        const q = Commissions.cancelQuote(player, world, job);
+        const s = Commissions._origin(world, job);
+        if (q.refund > 0) {
+            const got = s ? Economy.drawTown(s, q.refund) : q.refund;
+            player.gold = _num(player.gold) + got;
+            Ledger.record(player, 'hiredWork', got);
+        }
+        if (q.owed > 0 && s) {
+            if (!Array.isArray(player.commissionRefundsOwed)) player.commissionRefundsOwed = [];
+            player.commissionRefundsOwed.push({ q: job.q, r: job.r, town: job.town, amount: q.owed });
+        }
+        if (s && s.market) for (const [g, n] of Object.entries(q.stock)) if (SettlementMarket.tracks(g)) SettlementMarket.add(s, g, n);
+        // What waits: the finished part (its grades scaled down) and your unworked goods
+        const out = { ...q.made };
+        for (const [g, n] of Object.entries(q.back)) out[g] = _num(out[g]) + n;
+        if (_obj(job.grades)) {
+            for (const [g, e] of Object.entries(job.grades)) {
+                if (!_obj(e)) continue;
+                for (const id of Object.keys(e)) { e[id] = Math.min(Math.floor(_num(e[id]) * q.progress + 1e-9), _num(q.made[g])); if (!(e[id] > 0)) delete e[id]; }
+            }
+        }
+        job.out = out;
+        job.cancelled = _day(world);
+        job.readyDay = _day(world);
+        job.told = true;
+        if (Object.values(out).every(v => !(v > 0))) job.collected = true;
+        player.commissions = player.commissions.filter(j => !j.collected);
+        const what = Object.entries(out).filter(([, n]) => n > 0).map(([g, n]) => `${n} ${Commissions._goodName(g).toLowerCase()}`).join(', ');
+        const who = String(job.who || 'the tradesman');
+        return {
+            success: true, refund: q.refund, owed: q.owed,
+            text: `You call off the ${job.label} in ${job.town}.${q.refund > 0 ? ` ${Utils.formatGold(q.refund)} gold comes back to you; ${who} keeps the rest for the work done.` : ''}${q.owed > 0 ? ` The town's purse is short: ${Utils.formatGold(q.owed)} gold more is owed you, paid as it comes in.` : ''}${what ? ` Waiting for you there (or have it sent): ${what}.` : ''}`,
+        };
+    },
+
+    /** Carriage for a finished job to where the player is now: { cost, days, dist, units } */
+    /**
+     * Coin paid to a town's workers goes into its purse. A town that keeps no
+     * purse record pays the nearest town that does (its people trade there); with
+     * none on the map the town is given a record (empty: no coin from nowhere)
+     * and takes it. A town that barters takes none: the nearest purse does. → the town paid
+     */
+    _payTown(world, s, amount) {
+        const a = Utils.cents(amount);
+        if (!s || !(a > 0)) return null;
+        if (s.economy && !s.inKind && Economy.payTown(s, a) > 0) return s;
+        const near = Economy.payNearest(world, s.q, s.r, a);
+        if (near) return near;
+        if (s.inKind) return null;
+        if (!s.economy) { Economy.initSettlement(s); s.economy.gold = 0; }
+        Economy.payTown(s, a);
+        return s;
+    },
+
+    sendQuote(player, world, job) {
+        const C = Commissions._sendCfg();
+        const dist = world && player && job ? Hex.wrappingDistance(job.q, job.r, player.q, player.r, world.width || 0) : 0;
+        const units = Object.values(job.out || {}).reduce((a, n) => a + Math.max(0, _num(n)), 0);
+        const cost = Math.max(1, Math.round(_num(C.base) + _num(C.perHex) * dist + _num(C.perUnitHex) * units * dist));
+        const days = Math.max(_num(C.minDays, 1), Math.ceil(dist / Math.max(1, _num(C.hexesPerDay, 6))));
+        return { cost, days, dist, units };
+    },
+
+    /** Have a finished job carried to you (from anywhere): paid to a carrier of its town. -> { success, text } */
+    send(player, world, jobId) {
+        const job = Commissions._find(player, jobId);
+        if (!job) return { success: false, reason: 'There is no such work.' };
+        if (job.sent) return { success: false, reason: `It is already on the road to you (day ${job.sent.arriveDay}).` };
+        if (!Commissions.isReady(job, world)) return { success: false, reason: 'It is not done yet.' };
+        if (player.q === job.q && player.r === job.r) return { success: false, reason: 'You are here: collect it yourself.' };
+        const q = Commissions.sendQuote(player, world, job);
+        if (_num(player.gold) < q.cost) return { success: false, reason: `The carrier asks ${Utils.formatGold(q.cost)} gold.` };
+        player.gold = _num(player.gold) - q.cost;
+        Ledger.record(player, 'hiredWork', -q.cost);
+        // (a carter of that town: the hire is the town's)
+        const s = Commissions._origin(world, job);
+        // (a town gone, or one that keeps no purse: whoever carries it lives nearby)
+        if (s) Commissions._payTown(world, s, q.cost);
+        else Economy.payNearest(world, job.q, job.r, q.cost);
+        job.sent = { day: _day(world), arriveDay: _day(world) + q.days, cost: q.cost };
+        job.told = true;
+        return { success: true, text: `A carrier of ${job.town} will bring your ${job.label} to you in about ${q.days} day${q.days === 1 ? '' : 's'} (${Utils.formatGold(q.cost)} gold).` };
+    },
+
+    /** The carrier finds you: into your packs, what fits; the rest waits in the town you are in. */
+    _arrive(player, world, job, out) {
+        const got = {};
+        const full = Commissions._handOver(player, job, got);
+        const gotText = Object.entries(got).map(([g, n]) => `${n} ${Commissions._goodName(g).toLowerCase()}`).join(', ');
+        if (!job.collected) {
+            const t = world && typeof world.getTile === 'function' ? world.getTile(player.q, player.r) : null;
+            if (t && t.settlement) {
+                job.q = t.settlement.q; job.r = t.settlement.r; job.town = t.settlement.name;
+                job.sent = null;
+            } else {
+                job.sent.arriveDay = _day(world) + 1;
+            }
+        }
+        const rest = job.collected ? '' : job.sent ? ' The carrier stays by you until you have room.' : ` The rest waits for you in ${job.town}.`;
+        out.notices.push({ icon: '🛒', title: 'Goods Delivered', text: `${gotText ? `A carrier brings your ${job.label}: ${gotText}.` : `A carrier has your ${job.label}, but your pack is full.`}${full ? rest : ''}`, type: gotText ? 'success' : 'warning' });
+    },
+
+    /**
+     * Refunds a short town still owes you for work called off: paid out of its purse
+     * as it holds coin (at most half of it a day). A town gone owes nothing more.
+     */
+    /** The refunds short towns still owe you: { total, list: [{ town, amount }] }. */
+    refundsOwed(player) {
+        const list = (Array.isArray(player && player.commissionRefundsOwed) ? player.commissionRefundsOwed : []).filter(d => d && d.amount > 0);
+        return { total: Utils.cents(list.reduce((a, d) => a + _num(d.amount), 0)), list };
+    },
+
+    _payOwedRefunds(player, world, out) {
+        const list = player && player.commissionRefundsOwed;
+        if (!Array.isArray(list) || !list.length || !world || typeof world.getTile !== 'function') return;
+        const keep = [];
+        for (const d of list) {
+            const t = world.getTile(d.q, d.r);
+            const s = t && t.settlement;
+            if (!(d.amount > 0)) continue;
+            if (!s) {
+                out.notices.push({ icon: '🏚️', title: 'A Refund Lost', text: `${d.town} is no more: the ${Utils.formatGold(d.amount)} gold it owed you for the work called off will never be paid.`, type: 'warning' });
+                continue;
+            }
+            const have = Economy.townPurse(s) || 0;
+            const got = Economy.drawTown(s, Math.min(d.amount, Math.floor(have * 0.5)));
+            if (got > 0) {
+                player.gold = _num(player.gold) + got;
+                Ledger.record(player, 'hiredWork', got);
+                d.amount = Utils.cents(d.amount - got);
+                d.paid = Utils.cents(_num(d.paid) + got);
+                if (!(d.amount > 0)) out.notices.push({ icon: '💰', title: 'Refund Paid', text: `${d.town} has paid the last of what it owed you for the work called off (${Utils.formatGold(d.paid)} gold in all).`, type: 'success' });
+                else {
+                    // (a part paid: told once a week, not every day)
+                    d.paidWeek = Utils.cents(_num(d.paidWeek) + got);
+                    if (d.toldDay == null) d.toldDay = _day(world);
+                    if (_day(world) - _num(d.toldDay) >= 7) {
+                        out.notices.push({ icon: '💰', title: 'Refund in Part', text: `${d.town} paid ${Utils.formatGold(d.paidWeek)} gold this week of the refund it owes you; ${Utils.formatGold(d.amount)} gold is still owed.`, type: 'info' });
+                        d.paidWeek = 0;
+                        d.toldDay = _day(world);
+                    }
+                }
+            }
+            if (d.amount > 0) keep.push(d);
+        }
+        if (keep.length) player.commissionRefundsOwed = keep;
+        else delete player.commissionRefundsOwed;
+    },
+
     /** The day: jobs that are done are announced (once) → { notices } */
     processDay(player, world) {
         const out = { notices: [] };
+        for (const j of Commissions.pending(player)) {
+            if (j.sent && _day(world) >= _num(j.sent.arriveDay)) Commissions._arrive(player, world, j, out);
+            // The town the work waits in is gone (razed, abandoned): what was done is saved, to be sent for
+            else if (!j.sent && !j.orphan && world && typeof world.getTile === 'function' && !Commissions._origin(world, j)) {
+                j.orphan = _day(world);
+                if (!Commissions.isReady(j, world)) {
+                    const cq = Commissions.cancelQuote(player, world, j);
+                    const keep = { ...cq.made };
+                    for (const [g, n] of Object.entries(cq.back)) keep[g] = _num(keep[g]) + n;
+                    j.out = keep;
+                    j.readyDay = _day(world);
+                }
+                j.told = true;
+                if (Object.values(j.out).some(v => v > 0)) out.notices.push({ icon: '🏚️', title: 'Work Saved', text: `${j.town} is no more, but your ${j.label} was saved from it: have it sent to you from the tradesmen's panel.`, type: 'warning' });
+                else j.collected = true;
+            }
+        }
+        if (Array.isArray(player && player.commissions)) player.commissions = player.commissions.filter(j => !j.collected);
+        Commissions._payOwedRefunds(player, world, out);
         for (const j of Commissions.pending(player)) {
             if (j.told || !Commissions.isReady(j, world)) continue;
             j.told = true;

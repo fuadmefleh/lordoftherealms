@@ -240,7 +240,7 @@
       "mods": { "stability": 0.02 },
       "factions": { "commons": 10, "clergy": 3 },
       "vassalOpinion": 0, "likes": ["justice", "faith"], "hates": ["wealth"],
-      "dole": { "reserveDays": 5, "famineReserveDays": 8, "maxPerTown": 60, "grainPrice": 0.6, "moodRelief": 1, "stabilityRelief": 0.25, "growthRelief": 1 },
+      "dole": { "reserveDays": 5, "famineReserveDays": 8, "maxPerTown": 60, "grainPrice": 0.6, "moodRelief": 1, "stabilityRelief": 0.25 },
       "blurb": "Royal granaries open to the hungry. In the lean weeks and in famine the crown ships grain to every town short of stores — paid from the treasury by the cartload — easing hunger, unrest and the famine's toll on the people. In good times it costs little."
     },
     "royal_post": {

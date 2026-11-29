@@ -446,17 +446,14 @@ Object.assign(PlayerMilitary, {
     SETTLEMENT_TIER: SettlementSize.TIER,
 
     /**
-     * Max units that can be recruited from a settlement based on population
-     * (per visit / per day — resets each day)
+     * Companies this settlement can still give: roughly one per 50 people
+     * (martial peoples and a Barracks give more), per town per period
+     * (data/military.json → levies.periodDays; the count rides on
+     * settlement.levy — player/playerMilitary/levies.js). The men are the
+     * town's own: recruiting takes them out of its head count and roster.
      */
-    getRecruitmentCapacity(settlement) {
-        const pop = settlement.population || 0;
-        // Can recruit roughly 1 per 50 people, minimum 1; martial peoples
-        // (shieldfolk, refugees, ...) step forward more readily
-        const { capacityMult } = Peoples.recruitModifiers(settlement);
-        // A Barracks in one of your holdings (systems/holdings.js) drills more recruits
-        const barracks = 1 + Economy.holdingFx(settlement, 'recruitCapacity');
-        return Math.max(1, Math.floor((pop / 50) * capacityMult * barracks));
+    getRecruitmentCapacity(settlement, day = null) {
+        return PlayerMilitary.levyLeft(settlement, day);
     },
 
     /**
@@ -517,24 +514,28 @@ Object.assign(PlayerMilitary, {
             return { success: false, reason: avail.reason };
         }
 
-        // Check recruitment capacity
-        const capacity = PlayerMilitary.getRecruitmentCapacity(settlement);
-        const recruited = player._recruitedThisTurn || 0;
-        if (recruited >= capacity) {
-            return { success: false, reason: `This settlement can only supply ${capacity} recruit${capacity > 1 ? 's' : ''} right now (pop: ${settlement.population})` };
+        // Check recruitment capacity (per town, per period: player/playerMilitary/levies.js)
+        const day = world ? Math.floor(world.day || 1) : null;
+        if (day != null) PlayerMilitary._levyToday = day;
+        const capacity = PlayerMilitary.getRecruitmentCapacity(settlement, day);
+        if (capacity <= 0) {
+            return { success: false, reason: `${settlement.name || 'This settlement'} has given all the recruits it can for now (pop: ${settlement.population})` };
+        }
+        const men = PlayerMilitary.levyMen(unit);
+        if (!PlayerMilitary.levyCanSpare(settlement, men)) {
+            return { success: false, reason: `${settlement.name || 'This settlement'} has too few people left to spare ${men} men` };
         }
 
         player.gold -= cost;
         // The bounty goes to the recruits, who spend it in town
         Economy.payTown(settlement, cost);
 
-        // Track recruitment count
-        player._recruitedThisTurn = (player._recruitedThisTurn || 0) + 1;
-
         // Add to player's army (special stats travel with the unit)
         if (!player.army) player.army = [];
         const made = PlayerMilitary.makeArmyUnit(unit);
         player.army.push(made);
+        // Its men are the town's own: out of its head count, its young men off its roster
+        const levy = PlayerMilitary.raiseLevy(player, made, settlement, world);
 
         // Arm him (systems/arms.js): from your own stores first, then the town's
         // armourers' stock at its price (context.buyArms === false: he comes with
@@ -544,7 +545,7 @@ Object.assign(PlayerMilitary, {
         // Increase combat skill
         player.skills.combat = Math.min(10, player.skills.combat + 0.3);
 
-        return { success: true, unit, arms, armed: arms ? Arms.unitFactor(made) : 1 };
+        return { success: true, unit, arms, armed: arms ? Arms.unitFactor(made) : 1, men: levy.men, folk: levy.folk };
     },
 
     /**
@@ -630,6 +631,7 @@ Object.assign(PlayerMilitary, {
      */
     payUpkeep(player, world = null) {
         PlayerMilitary._ensureMercenaryState(player);
+        if (world) PlayerMilitary._levyToday = Math.floor(world.day || 1);
         const woundedHealed = PlayerMilitary.tickWounded(player);
         const cost = PlayerMilitary.getUpkeepCost(player);
         const result = {
@@ -650,6 +652,8 @@ Object.assign(PlayerMilitary, {
                 let removed = false;
                 for (let index = player.army.length - 1; index >= 0; index--) {
                     if (!player.army[index].mercenary && player.army[index].realmGuard == null) {
+                        // (unpaid, they desert — and walk home to their town)
+                        PlayerMilitary.releaseLevy(player, world, player.army[index], 'home');
                         player.army.splice(index, 1);
                         removed = true;
                         break;
@@ -657,7 +661,7 @@ Object.assign(PlayerMilitary, {
                 }
                 if (!removed) {
                     const own = player.army.map(u => u.realmGuard == null).lastIndexOf(true);
-                    if (own >= 0) player.army.splice(own, 1);
+                    if (own >= 0) { PlayerMilitary.releaseLevy(player, world, player.army[own], 'home'); player.army.splice(own, 1); }
                 }
             }
             result.paid = false;
@@ -667,6 +671,9 @@ Object.assign(PlayerMilitary, {
             PlayerCoin.pay(world, player, cost, null);
             result.cost = cost;
         }
+
+        // Companies lost by any other road: their men are among the dead (weekly)
+        result.leviesLost = PlayerMilitary.sweepLevies(player, world);
 
         const mercenaryUpdate = PlayerMilitary._processMercenaryCompanies(player, world);
         result.mercenaryWages = mercenaryUpdate.wagesPaid;

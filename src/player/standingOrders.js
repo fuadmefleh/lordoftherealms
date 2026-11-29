@@ -21,14 +21,30 @@
 //             past maxLevel — battle makes those), wear on their kits
 //   devotion  prayer at a church or holy site, meditation elsewhere
 //             (Devotion.devote: rest, karma, an omen now and then)
+//   craft     make something with the materials in the packs (Crafting.craft:
+//             the chosen recipe, else the one that adds most worth; the forge's
+//             work only in a town, the bench and the cook-fire anywhere)
+//   study     read on in a book (Books.read: a town's shelves, your own house,
+//             your seat's library), or a lesson in your letters when you
+//             can't read yet (Literacy.takeLesson: the fee to the teacher)
+//   court     hold court at a seat of yours: petitions answered by a policy
+//             (Petitions.rule) and townsfolk cases judged (Trials.rule) — no
+//             blood shed by an order; a case where a right is demanded waits
+//   farm      tend your fields here (Crops: the ripe harvested, the dry
+//             watered where water is to hand) and take your beasts' eggs,
+//             milk and wool (Livestock.collectAt)
+//   traps     check your fish traps, nets and trap lines here (FishTraps.haul,
+//             RiverNets.haul, SeasonalWork.tendTrapLine): emptied, re-baited,
+//             mended where the packs have what it takes
 //
 // Each costs its action's AP and energy (Endurance.labour) and need effects.
 // An order that can't run where the player stands (no town, no water, no
 // soldiers, too tired, the outlaw turned away, a parents' rule…) says why and
 // the character rests. Tunables: data/standingOrders.json.
 //
-// State: player.standingOrder = { id, last: { day, id, ran, icon, text, why,
-// ap, gold } } (saved, systems/saveLoad.js). Domain rules: player / world are
+// State: player.standingOrder = { id, recipe?, policy?, last: { day, id, ran, icon, text, why,
+// ap, gold } } (saved, systems/saveLoad.js; recipe: the craft order's chosen recipe id;
+// policy: the court order's chosen policy, else data court.policy). Domain rules: player / world are
 // parameters; randomness through Utils (and the seeded streams of the systems
 // it calls).
 
@@ -54,11 +70,26 @@ import { SeasonalWork } from './seasonalWork.js';
 import { Parentage } from './parentage.js';
 import { PlayerEconomy } from './playerEconomy.js';
 import { AutoUpkeep } from './autoUpkeep.js';
+import { EveningCompany } from './eveningCompany.js';
+import { Crafting } from './crafting.js';
+import { Trials } from './trials.js';
+import { Books } from '../systems/books.js';
+import { Literacy } from '../systems/literacy.js';
+import { Petitions } from '../systems/petitions.js';
+import { Crops } from '../systems/crops.js';
+import { FishTraps } from '../systems/fishTraps.js';
+import { RiverNets } from '../systems/riverNets.js';
+import { Library } from '../systems/library.js';
+import { HandBuilding } from '../world/handBuilding.js';
 
 const _num = (v, d = 0) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
 const _obj = v => (v && typeof v === 'object' && !Array.isArray(v) ? v : {});
 
-const ORDER_IDS = ['rest', 'work', 'estates', 'train', 'gather', 'fell', 'hunt', 'drill', 'devotion'];
+const ORDER_IDS = ['rest', 'work', 'estates', 'farm', 'traps', 'train', 'gather', 'fell', 'hunt', 'craft', 'drill', 'study', 'court', 'devotion'];
+/** Orders that sit, not labour: they run however worn the body is. */
+const RESTFUL = ['devotion', 'estates', 'study', 'court'];
+/** The builder of each order's day. */
+const BUILDERS = { work: '_work', estates: '_estates', farm: '_farm', traps: '_traps', train: '_train', gather: '_gather', fell: '_fell', hunt: '_hunt', craft: '_craft', drill: '_drill', study: '_study', court: '_court', devotion: '_devotion' };
 /** Wooded ground a tree can be felled on (the Clear Trees action's). */
 const FOREST = ['woodland', 'boreal_forest', 'seasonal_forest', 'temperate_rainforest', 'tropical_rainforest', 'forest', 'dense_forest'];
 /** Ground with game to hunt (the Hunt action's). */
@@ -80,6 +111,11 @@ const DEFAULTS = {
         hunt: { name: 'Hunt', icon: '🏹' },
         drill: { name: 'Drill your soldiers', icon: '🎖️' },
         devotion: { name: 'Pray and study', icon: '🧘' },
+        craft: { name: 'Craft', icon: '🔨', desc: 'Make something from the materials in your packs: the recipe you choose, or whatever adds most worth. The forge and workshops in a town; the bench and the cook-fire anywhere.' },
+        study: { name: 'Read and study', icon: '📖', desc: 'Read on in a book (a town\'s shelves, your own house, your library), or a lesson in your letters while you cannot read.' },
+        court: { name: 'Hold court', icon: '⚖️', desc: 'At a seat of yours: petitions answered and townsfolk cases judged by your court\'s policy. An order sheds no blood; a right demanded waits for you.' },
+        farm: { name: 'Tend fields and beasts', icon: '🌾', desc: 'Your fields here: the ripe brought in, the dry watered where water is to hand; your beasts\' eggs, milk and wool taken.' },
+        traps: { name: 'Check traps and nets', icon: '🕸️', desc: 'Your fish traps, nets and trap lines here emptied, baited and mended (what it takes from your packs).' },
     },
     work: { ap: 4, energy: 8, needs: { social: 5 }, score: 40, professionWeight: 3 },
     gather: {
@@ -93,6 +129,21 @@ const DEFAULTS = {
     fell: { ap: 4, needs: { hygiene: -5 }, maxSwings: 40 },
     hunt: { ap: 4, energy: 12, needs: { hygiene: -8, fun: 10 } },
     devotion: { ap: 3, needs: { comfort: 15, energy: 8, fun: 3 }, quality: 0.5 },
+    craft: { ap: 4, energy: 8, needs: { fun: 4 }, pieces: 2, forgeScore: 50, wildStations: ['cook', 'craft'], minGain: 1 },
+    study: { ap: 3, needs: { fun: 6, social: -2 }, sittings: 2 },
+    court: {
+        ap: 2, needs: { social: 6 }, policy: 'justice', petitions: 3, cases: 3, keepGold: 50, verdicts: ['acquit', 'fine', 'stocks', 'jail', 'exile'], acquitBelowProof: 1,
+        policies: {
+            justice: { name: 'Justice', icon: '⚖️', desc: 'Sentences as harsh as the crime; petitions answered for a just name.' },
+            mercy: { name: 'Mercy', icon: '🕊️', desc: 'A step lighter than the crime; petitions answered for a merciful name.' },
+            severity: { name: 'Severity', icon: '⛓️', desc: 'The harshest sentence allowed, thin proof or not; petitions answered for a stern name.' },
+            piety: { name: 'Piety', icon: '🙏', desc: 'Petitions answered as the faith would have them; sentences as the crime.' },
+            generosity: { name: 'Generosity', icon: '🎁', desc: 'Petitions answered open-handed; sentences as the crime.' },
+            thrift: { name: 'Thrift', icon: '💰', desc: 'Petitions answered for the coin they make or save; sentences as the crime.' },
+        },
+    },
+    farm: { ap: 3, energy: 8, needs: { hygiene: -6 }, herds: true },
+    traps: { ap: 2, energy: 4, needs: { hygiene: -3 }, hour: 18, bait: true, mend: true },
 };
 
 function _tileOf(player, world) {
@@ -127,6 +178,7 @@ export const StandingOrders = {
             minHealthShare: _num(d.minHealthShare, DEFAULTS.minHealthShare),
             orders,
             work: merge('work'), gather, train: merge('train'), fell: merge('fell'), hunt: merge('hunt'), drill: merge('drill'), estates: merge('estates'), devotion: merge('devotion'),
+            craft: merge('craft'), study: merge('study'), court: merge('court'), farm: merge('farm'), traps: merge('traps'),
         };
     },
 
@@ -548,15 +600,28 @@ export const StandingOrders = {
         if (!player.inventory) player.inventory = {};
         const parts = [];
         let full = false;
+        // (goods come out of the stores by hand: only when the player stands there)
+        if (!PlayerEconomy.atProperty(player, tile)) return { parts, full, away: PlayerEconomy.notHereReason(player, tile) };
+        const take = (good, have) => {
+            // As much as the packs take (by slot and by weight); the rest waits in store
+            const r = PlayerInventory.addItem(player, good, have, { partial: true });
+            const got = r.success ? r.added : 0;
+            if (got < have) full = true;
+            if (got > 0) {
+                const goodDef = PlayerEconomy.GOODS[good.toUpperCase()];
+                parts.push(`${got} ${goodDef ? goodDef.name : good}`);
+            }
+            return got;
+        };
         for (const prop of PlayerEconomy.getPropertiesAt(tile)) {
             // Taverns pay out directly; their storage only tallies earnings
-            if (!prop.produces || prop.produces === 'gold' || !(prop.storage > 0)) continue;
-            const good = prop.produces;
-            // No room for a new kind of good — it waits in the property's storage
-            if (!PlayerInventory.addItem(player, good, prop.storage).success) { full = true; continue; }
-            const goodDef = PlayerEconomy.GOODS[good.toUpperCase()];
-            parts.push(`${prop.storage} ${goodDef ? goodDef.name : good}`);
-            prop.storage = 0;
+            if (prop.produces && prop.produces !== 'gold' && prop.storage > 0) prop.storage -= take(prop.produces, prop.storage);
+            // ...and what it keeps by good: a former product, old inputs, a caravan's load come home
+            for (const [good, n] of Object.entries(prop.held || {})) {
+                if (n > 0) prop.held[good] = n - take(good, n);
+                if (!(prop.held[good] > 0)) delete prop.held[good];
+            }
+            if (prop.held && !Object.keys(prop.held).length) delete prop.held;
         }
         // ...and the eggs, milk, wool and feathers of your beasts kept here (systems/livestock.js)
         const herd = Livestock.collectAt(world, player, tile.q, tile.r);
@@ -609,6 +674,399 @@ export const StandingOrders = {
         };
     },
 
+    // ── Craft ──────────────────────────────────────
+
+    /** A good's worth by the book (playerEconomy GOODS basePrice), 0 when unknown. */
+    _worth(id) {
+        const g = PlayerEconomy.GOODS && PlayerEconomy.GOODS[String(id || '').toUpperCase()];
+        return _num(g && g.basePrice);
+    },
+
+    /** What a recipe adds: the worth of what it makes less the worth of what it uses. */
+    craftGain(recipe) {
+        if (!recipe) return 0;
+        let gain = 0;
+        for (const [id, n] of Object.entries(_obj(recipe.result))) gain += _num(n) * StandingOrders._worth(id);
+        for (const [id, n] of Object.entries(_obj(recipe.ingredients))) gain -= _num(n) * StandingOrders._worth(id);
+        return gain;
+    },
+
+    /** Can this recipe be worked here: the forge and the workshops in a town, the bench and the cook-fire anywhere. */
+    _stationHere(recipe, tile, cfg = StandingOrders.config()) {
+        if (!recipe) return false;
+        if (tile && tile.settlement) return true;
+        return !recipe.smith && (cfg.craft.wildStations || []).includes(recipe.station);
+    },
+
+    /** The recipes the packs hold the makings of, workable here, best gain first → [{ recipe, gain }]. */
+    craftChoices(player, world, cfg = StandingOrders.config()) {
+        const tile = _tileOf(player, world);
+        return Crafting.recipes()
+            .filter(r => StandingOrders._stationHere(r, tile, cfg) && Crafting.canCraft(player, r))
+            .map(recipe => ({ recipe, gain: StandingOrders.craftGain(recipe) }))
+            .sort((a, b) => b.gain - a.gain);
+    },
+
+    /** The craft order's chosen recipe (null: whatever adds most worth). → { ok, recipe } */
+    setRecipe(player, recipeId) {
+        if (!player) return { ok: false, recipe: null };
+        if (recipeId != null && !Crafting.recipe(recipeId)) return { ok: false, recipe: StandingOrders.recipe(player) };
+        const s = _obj(player.standingOrder);
+        player.standingOrder = { ...s, recipe: recipeId || null };
+        return { ok: true, recipe: recipeId || null };
+    },
+
+    /** The chosen recipe id, or null. */
+    recipe(player) {
+        const s = player && player.standingOrder;
+        return s && typeof s.recipe === 'string' && Crafting.recipe(s.recipe) ? s.recipe : null;
+    },
+
+    _craft(player, world, tile, cfg) {
+        const K = cfg.craft;
+        const p = StandingOrders._parents(player, world, 'craft');
+        if (p) return { why: p };
+        const chosen = StandingOrders.recipe(player);
+        let recipe = null;
+        if (chosen) {
+            recipe = Crafting.recipe(chosen);
+            if (!StandingOrders._stationHere(recipe, tile, cfg)) return { why: `${recipe.label} wants ${recipe.smith ? 'a forge' : 'a workshop'}: in a town.` };
+            if (!Crafting.canCraft(player, recipe)) return { why: `You lack the makings of ${recipe.label}.` };
+        } else {
+            const best = StandingOrders.craftChoices(player, world, cfg).find(c => c.gain >= _num(K.minGain, 1));
+            if (!best) return { why: 'Nothing in your packs makes anything worth the making here.' };
+            recipe = best.recipe;
+        }
+        return {
+            ap: _num(K.ap, 4), label: `${recipe.icon || '🔨'} Make ${recipe.label}`,
+            run: () => {
+                _labour(player, _num(K.energy, 8));
+                _needs(player, K.needs);
+                const made = {}, ups = [];
+                let spoiled = 0, full = false, best = null;
+                for (let i = 0; i < Math.max(1, _num(K.pieces, 2)); i++) {
+                    if (!Crafting.canCraft(player, recipe)) break;
+                    const res = Crafting.craft(player, recipe, { world, forgeScore: recipe.smith ? _num(K.forgeScore, 50) : undefined });
+                    if (res.full) { full = true; break; }
+                    if (res.failed) spoiled++;
+                    else if (res.success) {
+                        for (const [id, n] of Object.entries(res.results || {})) made[id] = _num(made[id]) + _num(n);
+                        if (res.quality && (best == null || res.tier > best.tier)) best = { tier: res.tier, name: res.tierName };
+                    } else break;
+                    for (const u of [res.levelUp, res.skillUp, res.rankUp]) if (u && u.name) ups.push(u.name);
+                }
+                const what = Object.entries(made).map(([id, n]) => `${n} ${_goodName(id)}`).join(', ');
+                if (!what && !spoiled) return { icon: '🎒', text: full ? `sat down to make ${recipe.label.toLowerCase()}, but your packs had no room for it` : `could not make ${recipe.label.toLowerCase()}`, fail: true };
+                let text = what ? `made ${what}${best ? ` (${best.name})` : ''}` : `tried your hand at ${recipe.label.toLowerCase()}`;
+                if (spoiled) text += `; ${spoiled === 1 ? 'a piece' : `${spoiled} pieces`} spoiled`;
+                if (ups.length) text += ` (${[...new Set(ups)].join(', ')})`;
+                return { icon: recipe.icon || '🔨', text };
+            },
+        };
+    },
+
+    // ── Study ──────────────────────────────────────
+
+    _study(player, world, tile, cfg) {
+        const S = cfg.study;
+        if (!tile) return { why: 'There is nowhere to sit with a book here.' };
+        const town = tile.settlement || null;
+        const day = _num(world && world.day);
+        // Unlettered: a lesson at the town's school (the fee to the teacher)
+        const gate = Literacy.readingGate(player);
+        if (gate) {
+            if (!town) return { why: gate };
+            const terms = Literacy.lessonTerms(player, world, town);
+            if (!terms.ok) return { why: terms.reason };
+            return {
+                ap: _num(S.ap, 3), label: `✍️ A lesson with ${terms.teacher} (${Utils.formatGold(terms.fee)}g)`,
+                run: () => {
+                    _needs(player, S.needs);
+                    const r = Literacy.takeLesson(player, world, town);
+                    if (!r.success) return { icon: '✍️', text: `went for a lesson, but ${String(r.reason || 'there was none to be had').replace(/\.$/, '')}`, fail: true };
+                    return { icon: '✍️', text: `took a lesson in your letters. ${r.text}`.replace(/\.$/, '') };
+                },
+            };
+        }
+        const ownHouse = (player.houses || []).some(h => h.q === tile.q && h.r === tile.r);
+        const lib = Library.state(player);
+        const atLib = !!(lib && lib.seat && lib.seat.q === tile.q && lib.seat.r === tile.r && Array.isArray(lib.buildings) && lib.buildings.length);
+        if (!town && !ownHouse && !atLib) return { why: 'There are no books here: a town\'s shelves, your own house or your library.' };
+        const ctx = {
+            shelfKey: `${tile.q},${tile.r}:order`, settlementType: town ? town.type : null, temple: !!tile.religiousBuilding,
+            townKey: `${tile.q},${tile.r}`, building: atLib ? lib.buildings[0] : null,
+        };
+        const book = Books.nextBook(player, ctx);
+        if (!book) return { why: 'You have read every book the shelves here hold.' };
+        const rd = player.reading;
+        const used = rd && rd.today && rd.today.day === day ? _num(rd.today.n) : 0;
+        if (used >= _num(Books.config().sittingsPerDay, 2)) return { why: 'You have read all you can take in today.' };
+        return {
+            ap: _num(S.ap, 3), label: `📖 Read ${book.title}`,
+            run: () => {
+                _needs(player, S.needs);
+                let n = 0, last = null;
+                for (let i = 0; i < Math.max(1, _num(S.sittings, 2)); i++) {
+                    const r = Books.read(player, world, ctx);
+                    if (!r.counted) { if (!last) last = r; break; }
+                    n++;
+                    last = r;
+                    if (r.finished) break;
+                }
+                if (!n) return { icon: '📖', text: `sat down with a book: ${String((last && last.text) || 'the words would not come').replace(/\.$/, '')}`, fail: true };
+                const b = last.book;
+                let text = last.finished
+                    ? `finished ${b.title}${last.rewards && last.rewards.length ? ` (${last.rewards.join(', ')})` : ''}`
+                    : `read on in ${b.title} by ${b.author} (${Math.floor(_num(last.progress))}/${last.sittings})`;
+                if (n > 1) text += `, ${n} sittings`;
+                return { icon: '📖', text };
+            },
+        };
+    },
+
+    // ── Court ──────────────────────────────────────
+
+    /** The court policies an order may keep: [{ id, name, icon, desc }] (data court.policies). */
+    courtPolicies(cfg = StandingOrders.config()) {
+        const P = _obj(cfg.court && cfg.court.policies);
+        const keys = Object.keys(P).filter(k => k[0] !== '_' && P[k] && typeof P[k] === 'object');
+        const ids = keys.length ? keys : Object.keys(DEFAULTS.court.policies);
+        return ids.map(id => ({ id, name: id, icon: '⚖️', desc: '', ..._obj(DEFAULTS.court.policies[id]), ..._obj(P[id]) }));
+    },
+
+    /** The court order's policy: the one the player chose (player.standingOrder.policy), else the data's. */
+    courtPolicy(player, cfg = StandingOrders.config()) {
+        const ids = StandingOrders.courtPolicies(cfg).map(p => p.id);
+        const s = player && player.standingOrder;
+        if (s && typeof s.policy === 'string' && ids.includes(s.policy)) return s.policy;
+        const d = cfg.court && cfg.court.policy;
+        return ids.includes(d) ? d : (ids.includes('justice') ? 'justice' : ids[0]);
+    },
+
+    /** Choose the court order's policy (null: back to the data's). → { ok, policy } */
+    setCourtPolicy(player, policy) {
+        if (!player) return { ok: false, policy: null };
+        if (policy != null && !StandingOrders.courtPolicies().some(p => p.id === policy)) return { ok: false, policy: StandingOrders.courtPolicy(player) };
+        const s = _obj(player.standingOrder);
+        const next = { ...s };
+        if (policy) next.policy = policy;
+        else delete next.policy;
+        player.standingOrder = next;
+        return { ok: true, policy: StandingOrders.courtPolicy(player) };
+    },
+
+    /** The cases before the player's court (player/trials.js), read without making the record. */
+    _cases(player) {
+        const t = player && player.trials;
+        return t && Array.isArray(t.cases) ? t.cases : [];
+    },
+
+    /**
+     * The answer the court order gives a petition by its policy (court.policy:
+     * mercy | severity | justice | piety | generosity | thrift): what it can
+     * afford (never below keepGold), the policy's good name first, any good
+     * name after, the coin it makes or costs, a gamble shunned. → choice or null
+     */
+    petitionChoice(player, petition, cfg = StandingOrders.config()) {
+        const C = cfg.court;
+        const policy = StandingOrders.courtPolicy(player, cfg);
+        const def = Petitions.defOf(petition);
+        let best = null, bestScore = -Infinity;
+        for (const ch of (def && def.choices) || []) {
+            if (!Petitions.canChoose(player, petition, ch).ok) continue;
+            const fx = _obj(ch.effects);
+            const gold = _num(fx.gold);
+            if (gold < 0 && _num(player.gold) + gold < _num(C.keepGold, 50)) continue;
+            const court = _obj(fx.court);
+            let score = policy === 'thrift' ? gold / 5 : _num(court[policy]) * 10 + gold / 20;
+            for (const v of Object.values(court)) if (_num(v) > 0) score += _num(v);
+            if (ch.gamble) score -= 3;
+            if (score > bestScore) { bestScore = score; best = ch; }
+        }
+        return best;
+    },
+
+    /**
+     * The verdict the court order gives a case: only those the order may give
+     * (court.verdicts: no blood), the acquittal where the proof is thin, else
+     * by the policy (justice: as harsh as the crime; mercy: a step lighter;
+     * severity: the harshest allowed). A case where the accused demands a right
+     * (an ordeal, combat, oath-helpers) waits for the player. → verdict or null
+     */
+    caseVerdict(player, world, c, cfg = StandingOrders.config()) {
+        const C = cfg.court;
+        const policy = StandingOrders.courtPolicy(player, cfg);
+        if (!c || c.demand) return null;
+        let allowed = [];
+        try { allowed = Trials.verdicts(world, c, player).filter(v => (C.verdicts || []).includes(v.id)); } catch { allowed = []; }
+        if (!allowed.length) return null;
+        const acquit = allowed.find(v => v.id === 'acquit');
+        if (acquit && policy !== 'severity' && _num(c.proof, 2) <= _num(C.acquitBelowProof, 1)) return acquit;
+        const sev = _num(c.severity, 2);
+        const target = policy === 'severity' ? 99 : policy === 'mercy' ? sev - 1 : sev;
+        let best = null;
+        for (const v of allowed) {
+            if (v.id === 'acquit' && target > 0) continue;
+            const d = Math.abs(_num(v.harsh) - target);
+            if (!best || d < best.d || (d === best.d && _num(v.harsh) < _num(best.v.harsh))) best = { v, d };
+        }
+        return best ? best.v : acquit || null;
+    },
+
+    _court(player, world, tile, cfg) {
+        const C = cfg.court;
+        let seat = false;
+        try { seat = Petitions.canHoldCourtAt(player, world, tile); } catch { seat = false; }
+        if (!seat) return { why: 'This is no seat of yours to hold court in.' };
+        const waiting = Petitions.pending(player).length + StandingOrders._cases(player).length;
+        if (!waiting) return { why: 'No petitioners or cases wait on your court.' };
+        const pets = Petitions.pending(player).filter(p => StandingOrders.petitionChoice(player, p, cfg)).slice(0, Math.max(0, _num(C.petitions, 3)));
+        const cases = StandingOrders._cases(player).filter(c => StandingOrders.caseVerdict(player, world, c, cfg)).slice(0, Math.max(0, _num(C.cases, 3)));
+        if (!pets.length && !cases.length) return { why: 'What waits on your court wants your own word (a right demanded, or no ruling the purse can spare).' };
+        return {
+            ap: _num(C.ap, 2), label: `⚖️ Hold court (${pets.length + cases.length} to hear, by ${String((StandingOrders.courtPolicies(cfg).find(p => p.id === StandingOrders.courtPolicy(player, cfg)) || {}).name || StandingOrders.courtPolicy(player, cfg)).toLowerCase()})`,
+            run: () => {
+                _needs(player, C.needs);
+                const done = [];
+                for (const pet of pets) {
+                    const ch = StandingOrders.petitionChoice(player, pet, cfg);
+                    if (!ch) continue;
+                    const r = Petitions.rule(player, world, pet.id, ch.id);
+                    if (r.success) done.push(`"${pet.title}": ${Petitions.fill(ch.label, pet.ctx).toLowerCase()}`);
+                }
+                for (const c of cases) {
+                    const v = StandingOrders.caseVerdict(player, world, c, cfg);
+                    if (!v) continue;
+                    const r = Trials.rule(player, world, c.id, v.id);
+                    if (r.success) done.push(`${c.accused.name} of ${c.town}: ${String(v.label || v.id).toLowerCase()}`);
+                }
+                if (!done.length) return { icon: '⚖️', text: 'held court, but no ruling could be given', fail: true };
+                return { icon: '⚖️', text: `held court and ruled (${done.join('; ')})` };
+            },
+        };
+    },
+
+    // ── Fields and beasts ──────────────────────────
+
+    /** Water a crop can be watered from on this hex: a river, a town's wells, water beside it. */
+    _waterAtHand(world, tile) {
+        return !!(tile && (tile.hasRiver || tile.river || tile.settlement || StandingOrders._fishSpot(world, tile)));
+    },
+
+    _farm(player, world, tile, cfg) {
+        const F = cfg.farm;
+        if (!tile) return { why: 'You have no fields or beasts here.' };
+        const plot = Crops.plot(player, tile.q, tile.r);
+        const cells = plot ? Object.entries(plot.cells || {}) : [];
+        const ripe = cells.filter(([, c]) => Crops.isRipe(c));
+        const rain = Crops.rainedOn(world, tile.q, tile.r);
+        const water = StandingOrders._waterAtHand(world, tile);
+        const thirsty = cells.filter(([, c]) => c && c.crop && !c.dead && !c.watered && !Crops.isRipe(c));
+        const dry = water && !rain ? thirsty : [];
+        let herds = false;
+        if (F.herds !== false) {
+            try { herds = Object.values(Livestock.storeAt(player, tile.q, tile.r)).some(n => _num(n) > 0); } catch { herds = false; }
+        }
+        if (!cells.length && !herds) return { why: 'You have no fields or beasts with anything to take here.' };
+        if (!ripe.length && !dry.length && !herds) {
+            return { why: thirsty.length && !water && !rain ? 'Your crops here are dry, and there is no water at hand to carry to them.' : 'Your fields here need nothing today.' };
+        }
+        const p = StandingOrders._parents(player, world, 'farm');
+        if (p) return { why: p };
+        return {
+            ap: _num(F.ap, 3), label: `🌾 Tend ${[ripe.length ? `${ripe.length} ripe` : '', dry.length ? `${dry.length} dry` : '', herds ? 'the beasts' : ''].filter(Boolean).join(', ')}`,
+            run: () => {
+                _labour(player, _num(F.energy, 8));
+                _needs(player, F.needs);
+                const got = {}, ups = [];
+                let watered = 0, full = false;
+                for (const [k] of ripe) {
+                    const [iq, ir] = k.split(',').map(Number);
+                    const r = Crops.harvest(player, tile.q, tile.r, iq, ir, { yieldMult: 1 + _num(HandBuilding.guardBonus(world, tile.q, tile.r, iq, ir)) });
+                    if (!r.ok) { if (r.full) full = true; continue; }
+                    got[r.good] = _num(got[r.good]) + r.qty;
+                    const up = FoodSkills.farmWork(player, 'harvest', r.qty);
+                    if (up && up.name) ups.push(up.name);
+                }
+                for (const [k] of dry) {
+                    const [iq, ir] = k.split(',').map(Number);
+                    if (!Crops.water(player, tile.q, tile.r, iq, ir).ok) continue;
+                    watered++;
+                    const up = FoodSkills.farmWork(player, 'water');
+                    if (up && up.name) ups.push(up.name);
+                }
+                const beasts = herds ? Livestock.collectAt(world, player, tile.q, tile.r) : { taken: {}, full: false };
+                if (beasts.full) full = true;
+                const parts = [];
+                const crop = Object.entries(got).map(([id, n]) => `${n} ${_goodName(id)}`).join(', ');
+                if (crop) parts.push(`brought in ${crop}`);
+                if (watered) parts.push(`watered ${watered} ${watered === 1 ? 'row' : 'rows'}`);
+                const herd = Object.entries(beasts.taken || {}).map(([id, n]) => `${n} ${_goodName(id)}`).join(', ');
+                if (herd) parts.push(`took ${herd} from your beasts`);
+                if (!parts.length) return { icon: '🎒', text: full ? 'went to your fields, but your packs had no room' : 'went to your fields, and found nothing to do', fail: true };
+                let text = parts.join('; ');
+                if (full) text += ' (some is left: your packs are full)';
+                if (ups.length) text += ` (${[...new Set(ups)].join(', ')})`;
+                return { icon: '🌾', text };
+            },
+        };
+    },
+
+    // ── Traps and nets ─────────────────────────────
+
+    _traps(player, world, tile, cfg) {
+        const T = cfg.traps;
+        if (!tile) return { why: 'You have no fish traps, nets or snares here.' };
+        const traps = FishTraps.at(world, tile.q, tile.r);
+        const nets = RiverNets.list(world).filter(n => n && n.q === tile.q && n.r === tile.r);
+        const line = SeasonalWork.trapLineAt(player, tile.q, tile.r);
+        if (!traps.length && !nets.length && !line) return { why: 'You have no fish traps, nets or snares here.' };
+        const what = [traps.length ? `${traps.length} ${traps.length === 1 ? 'trap' : 'traps'}` : '', nets.length ? `${nets.length} ${nets.length === 1 ? 'net' : 'nets'}` : '', line ? 'the trap line' : ''].filter(Boolean).join(', ');
+        return {
+            ap: _num(T.ap, 2), label: `🕸️ Check ${what}`,
+            run: () => {
+                _labour(player, _num(T.energy, 4));
+                _needs(player, T.needs);
+                const now = _num(world && world.day) * 24 + _num(T.hour, 18);
+                const got = {}, notes = [];
+                let coins = 0;
+                for (const trap of traps) {
+                    const r = FishTraps.haul(world, player, trap.id, now);
+                    if (!r.ok) { notes.push(r.reason); continue; }
+                    for (const [id, n] of Object.entries(r.got || {})) got[id] = _num(got[id]) + n;
+                    if (r.left) notes.push('a trap holds more than your packs take');
+                    if (T.mend !== false && _num(trap.wear) >= 0.5 && FishTraps.mend(world, player, trap.id).ok) notes.push('mended a trap');
+                    if (T.bait !== false && !FishTraps.baited(trap, now)) {
+                        const b = FishTraps.baitsInPacks(player)[0];
+                        if (b && FishTraps.bait(world, player, trap.id, b.id, now).ok) notes.push(`baited with ${_goodName(b.id)}`);
+                    }
+                }
+                for (const net of nets) {
+                    const r = RiverNets.haul(world, player, net.id);
+                    if (!r.ok) { notes.push(r.reason); continue; }
+                    for (const e of r.got || []) got[e.itemId] = _num(got[e.itemId]) + _num(e.qty, 1);
+                    coins += _num(r.coins);
+                    if (r.left) notes.push('a net holds more than your packs take');
+                    if (T.mend !== false && net.torn && RiverNets.mend(world, player, net.id).ok) notes.push('mended a net');
+                }
+                if (line) {
+                    // (mended and re-baited when wrecked or near lapsing: it runs on another while)
+                    const reset = !!line.damaged || _num(line.expiresDay) - _num(world && world.day) <= 2;
+                    const r = SeasonalWork.tendTrapLine(player, tile, world, reset ? 'reset' : 'collect');
+                    if (r.success) {
+                        for (const [id, n] of Object.entries(r.items || {})) got[id] = _num(got[id]) + _num(n);
+                        if (reset) notes.push('reset the snares');
+                    }
+                }
+                const caught = Object.entries(got).map(([id, n]) => `${n} ${_goodName(id)}`).join(', ');
+                let text = caught ? `checked ${what} and took ${caught}` : `checked ${what}: nothing in them yet`;
+                if (coins > 0) text += ` and ${Utils.formatGold(coins)} gold`;
+                if (notes.length) text += ` (${[...new Set(notes.map(n => String(n).replace(/\.$/, '').toLowerCase()))].join('; ')})`;
+                return { icon: '🕸️', text };
+            },
+        };
+    },
+
     /**
      * What the order would do here now → { id, ok, ap, label, why, run? }.
      * `ap` is the points it takes; `ok` false with `why` when it can't run.
@@ -619,12 +1077,12 @@ export const StandingOrders = {
         if (id === 'rest') return { id, ok: false, rest: true, why: null };
         const blocked = StandingOrders.blocked(player, world);
         if (blocked) return { id, ok: false, why: blocked };
-        if (id !== 'devotion' && id !== 'estates') {
+        if (!RESTFUL.includes(id)) {
             const worn = StandingOrders._worn(player, cfg);
             if (worn) return { id, ok: false, why: worn };
         }
         const tile = _tileOf(player, world);
-        const fn = { work: '_work', estates: '_estates', train: '_train', gather: '_gather', fell: '_fell', hunt: '_hunt', drill: '_drill', devotion: '_devotion' }[id];
+        const fn = BUILDERS[id];
         const r = fn ? StandingOrders[fn](player, world, tile, cfg) : { why: 'Unknown order.' };
         if (r.why) return { id, ok: false, why: r.why };
         const ap = Math.max(0, Math.floor(_num(opts.ap != null ? opts.ap : player.actionPoints)));
@@ -669,17 +1127,32 @@ export const StandingOrders = {
      * order with what is left. With an order set and leisure on ('full'), the
      * needs that matter come first (food, a wash, clean clothes, a bed: the
      * 'upkeep' pass), then the order, then leisure with any points still left.
-     * → { upkeep: AutoUpkeep result (steps merged) | null, order: run() | null }
+     * opts: { upkeepMode, company (false: no evening company) }.
+     * → { upkeep: AutoUpkeep result (steps merged) | null, order: run() | null, company: EveningCompany.run() | null }
      */
     endOfDay(player, world, opts = {}) {
         const mode = AutoUpkeep.mode(opts.upkeepMode);
         const id = StandingOrders.get(player);
+        // (the evening's company — family, friends, court: player/eveningCompany.js —
+        // comes after the work and before any idle leisure)
+        const company = (p, w) => { if (opts.company === false) return null; try { return EveningCompany.run(p, w); } catch (e) { return null; } };
         if (id === 'rest' || mode !== 'full') {
-            const upkeep = mode === 'off' ? null : AutoUpkeep.run(player, world, { mode });
-            return { upkeep, order: StandingOrders.run(player, world) };
+            const upkeep = mode === 'off' ? null : AutoUpkeep.run(player, world, { mode: mode === 'full' ? 'upkeep' : mode });
+            const order = StandingOrders.run(player, world);
+            const evening = company(player, world);
+            const after = mode === 'full' ? AutoUpkeep.run(player, world, { mode: 'full' }) : null;
+            const steps = [...((upkeep && upkeep.steps) || []), ...((after && after.steps) || [])];
+            const merged = steps.length ? {
+                steps,
+                apSpent: _num(upkeep && upkeep.apSpent) + _num(after && after.apSpent),
+                coinSpent: _num(upkeep && upkeep.coinSpent) + _num(after && after.coinSpent),
+                text: AutoUpkeep.describe(steps),
+            } : null;
+            return { upkeep: merged, order, company: evening };
         }
         const first = AutoUpkeep.run(player, world, { mode: 'upkeep' });
         const order = StandingOrders.run(player, world);
+        const evening = company(player, world);
         const after = AutoUpkeep.run(player, world, { mode: 'full' });
         const steps = [...((first && first.steps) || []), ...((after && after.steps) || [])];
         const upkeep = steps.length ? {
@@ -688,6 +1161,6 @@ export const StandingOrders = {
             coinSpent: _num(first && first.coinSpent) + _num(after && after.coinSpent),
             text: AutoUpkeep.describe(steps),
         } : null;
-        return { upkeep, order };
+        return { upkeep, order, company: evening };
     },
 };

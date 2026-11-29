@@ -2,6 +2,22 @@
 import { ActionMenu } from './_ref.js';
 import { audioManager } from '../../systems/audio.js';
 const _snd = (kind, o) => { try { audioManager.playSFX(kind, o); } catch { /* sound is best-effort */ } };
+
+/** " · sells at the market of X (last: 4 wool for 15g, day 12)" for a property's Auto-Sell row. */
+function _autoSellWhere(game, tile, prop) {
+    if (prop.autoSellBlocked) return ` · <span style="color:#f0b35a;">${esc(prop.autoSellBlocked)}</span>`;
+    let town = null;
+    try { town = PlayerEconomy.autoSellTown(game.world, tile, prop); } catch { town = null; }
+    if (!town) return ' · <span style="color:#f0b35a;">no market near enough to sell in</span>';
+    const here = game.player && town.q === game.player.q && town.r === game.player.r;
+    let s = ` · sells at the market of <b>${esc(town.name)}</b>${here ? ' (here)' : ''}`;
+    const L = prop.lastSale;
+    if (L && L.n > 0) {
+        const g = PlayerEconomy.GOODS[String(L.good).toUpperCase()];
+        s += ` (last: ${L.n} ${esc(g ? g.name.toLowerCase() : L.good)} for ${Utils.formatGold(L.income)}g, day ${L.day})`;
+    }
+    return s;
+}
 import { PlayerCoin } from '../../player/playerCoin.js';
 import { peopleLine } from './labour.js';
 import { Guilds } from '../../systems/guilds.js';
@@ -22,7 +38,8 @@ import { Livestock } from '../../systems/livestock.js';
 import { StandingOrders } from '../../player/standingOrders.js';
 import { PenalLabour } from '../../systems/penalLabour.js';
 import { convictRoll } from './convicts.js';
-import { lede, chips, purse, bullets, actRow, rowList, price, sectionHead, card, kv, BTN_GOLD, BTN_PLAIN, BTN_RED, BTN_OFF } from './uiKit.js';
+import { lede, chips, purse, bullets, actRow, rowList, price, sectionHead, card, kv, esc, BTN_GOLD, BTN_PLAIN, BTN_RED, BTN_OFF } from './uiKit.js';
+import { TownLand } from '../../world/townLand.js';
 import { BackRooms } from '../../systems/backRooms.js';
 import { ParentsGuard } from '../parentsGuard.js';
 import { Barter } from '../../world/barter.js';
@@ -33,6 +50,7 @@ import { Construction } from '../../systems/construction.js';
 import { Mints } from '../../systems/mints.js';
 import { distributionSection } from './distribution.js';
 import { GroundGoods } from '../../systems/groundGoods.js';
+import { PropertySale } from '../../player/propertySale.js';
 
 /**
  * The market's tab bar: Buy and Sell here, and the town's other trade views
@@ -171,7 +189,8 @@ Object.assign(ActionMenu, {
     collectGoods(game, tile) {
         // Properties' storage and the herds' produce into the packs (player/standingOrders.js
         // collectHere: the same collection the "Tend your holdings" standing order makes)
-        const { parts, full } = StandingOrders.collectHere(game.player, game.world, tile);
+        const { parts, full, away } = StandingOrders.collectHere(game.player, game.world, tile);
+        if (away) { game.ui.showNotification('📦 Not Here', away, 'error'); return; }
         if (full) game.ui.showNotification('🎒 Packs Full', `Some goods stay in storage. ${PlayerInventory.fullMessage(game.player)}`, 'warning');
         if (parts.length === 0) return;
 
@@ -220,6 +239,12 @@ Object.assign(ActionMenu, {
 
         // Calculate upkeep
         const upkeep = PlayerEconomy.getPropertyUpkeep(game.player, prop);
+        // Goods move in and out of its stores by hand, only when you stand there (the panel
+        // may be opened from afar: the distribution panel's Manage ›); orders that carry
+        // nothing — what it makes, auto-sell, distribution, caravans — work from anywhere
+        const here = PlayerEconomy.atProperty(game.player, tile);
+        const awayWhy = PlayerEconomy.notHereReason(game.player, tile, prop);
+        const heldN = PlayerEconomy.heldCount(prop);
 
         // Determine what is being produced and rate
         let productionText = 'Nothing selected';
@@ -241,6 +266,9 @@ Object.assign(ActionMenu, {
         } else if (prop.type === 'tavern') {
             productionText = 'Gold (patrons)';
             prodRateText = `~${prop.todayIncome || '15-35'}`;
+        } else if (prop.type === 'stable') {
+            productionText = `Horses sold to the town · <a href="#" data-am-act="showStable" data-am-args='${JSON.stringify([tile.q, tile.r])}' style="color:var(--gold);">Run the stable</a>`;
+            prodRateText = `~${prop.todayIncome || 0}`;
         } else if (Hospitality.isKind(prop.type)) {
             // Guest houses, inns, hotels, roadhouses are run from their own panel (ui/actionMenu/lodging.js)
             productionText = `Guests (${prop.hosp ? prop.hosp.guests : 0} last night) · <a href="#" data-am-act="lodgingAct" data-am-args='${JSON.stringify(['tab', `p:${tile.q},${tile.r}:${prop.type}`, 'run'])}' style="color:var(--gold);">Run the house</a>`;
@@ -290,7 +318,8 @@ Object.assign(ActionMenu, {
             html += `</div>`;
             game.ui.showCustomPanel('Manage Property', html);
 
-            // (There is no PlayerEconomy.sellProperty — this button used to throw.)
+            // (Unfinished works: given up for a quarter of the cost. A finished property is sold
+            // to a real buyer: PlayerEconomy.sellProperty, player/propertySale.js.)
             window.sellPropertyAction = () => {
                 const player = game.player;
                 if (tile.playerProperty !== prop) {
@@ -332,8 +361,9 @@ Object.assign(ActionMenu, {
 
         // ── Operational property management below ──
         const adminMult = PlayerEconomy.getAdministrationMultiplier(game.player);
+        const unpaid = prop.unpaid && prop.unpaid.day >= (game.world.day || 0) - 1 ? prop.unpaid : null;
         const opRows = [
-            { icon: '⚙️', name: 'Production', desc: productionText, side: `Rate: ${prodRateText}/day`, tone: 'good' },
+            { icon: '⚙️', name: 'Production', desc: unpaid ? `<span style="color:#e0846a;">Idle: upkeep unpaid (${Utils.formatGold(unpaid.owed)}g owed on day ${unpaid.day}; your purse was short)</span> · ${productionText}` : productionText, side: `Rate: ${prodRateText}/day`, tone: unpaid ? 'bad' : 'good' },
             { icon: '💰', name: 'Upkeep', desc: adminMult > 1 ? `incl. +${Math.round((adminMult - 1) * 100)}% admin overhead (${(game.player.properties || []).length} properties)` : 'Paid daily from your purse', side: `-${Utils.formatGold(upkeep)}g/day`, tone: 'bad' },
         ];
         if (prop.type === 'tavern') {
@@ -341,12 +371,14 @@ Object.assign(ActionMenu, {
         } else {
             const stored = `${prop.storage} / ${PlayerEconomy.getStorageCapacity(game.player, prop)}`;
             const wasted = prop.wastedToday > 0 ? `<span style="color:#e0846a;">Full — ${prop.wastedToday} lost today</span> · ` : '';
+            const heldText = heldN > 0 ? ` · also kept here: ${PlayerInventory.describe(prop.held)}` : '';
+            const nothing = prop.storage <= 0 && heldN <= 0;
             opRows.push({
                 icon: '📦',
                 name: 'Storage (Output) · Collect',
-                desc: `${wasted}Take what is stored into your packs`,
-                off: prop.storage <= 0,
-                why: `${wasted}Nothing stored to collect`,
+                desc: `${wasted}Take what is stored into your packs${heldText}`,
+                off: nothing || !here,
+                why: nothing ? `${wasted}Nothing stored to collect` : `${wasted}${esc(awayWhy)}${heldText}`,
                 attrs: 'onclick="window.collectPropertyGoods()"',
                 side: stored,
             });
@@ -354,14 +386,14 @@ Object.assign(ActionMenu, {
         opRows.push({
             icon: '🏷️',
             name: 'Auto-Sell (50% Value)',
-            desc: `${prop.autoSell ? 'Disable' : 'Enable'} — sell the output at half its value as it is made`,
+            desc: `${prop.autoSell ? 'Disable' : 'Enable'} — sell the output at half its value as it is made${_autoSellWhere(game, tile, prop)}`,
             attrs: 'onclick="window.toggleAutoSell()"',
             side: `<span style="font-weight:700; color:${prop.autoSell ? '#8fd18a' : '#9d937c'};">${prop.autoSell ? 'ENABLED' : 'DISABLED'}</span>`,
         });
         html += rowList(opRows, 'Operations');
 
         // Where the output goes: shares to your works, stores, holdings and markets (player/distribution.js)
-        if (prop.type !== 'tavern' && !Hospitality.isKind(prop.type)) html += distributionSection(game, tile, prop);
+        if (prop.type !== 'tavern' && prop.type !== 'stable' && !Hospitality.isKind(prop.type)) html += distributionSection(game, tile, prop);
 
         // Workshop Specific Section: Recipe Selector & Input
         if (isWorkshop) {
@@ -410,12 +442,13 @@ Object.assign(ActionMenu, {
                 const recipe = PlayerEconomy.RECIPES[prop.activeRecipe];
                 const inputGood = PlayerEconomy.GOODS[recipe.input.toUpperCase()];
                 const playerHas = (game.player.inventory && game.player.inventory[recipe.input]) || 0;
-                const dep = (n, label, gold = false) => `<button onclick="window.depositToWorkshop('${recipe.input}', ${n === 'all' ? playerHas : n})" ${playerHas < (n === 'all' ? 1 : n) ? 'disabled' : ''} style="${playerHas < (n === 'all' ? 1 : n) ? BTN_OFF : gold ? BTN_GOLD : BTN_PLAIN}">${label}</button>`;
+                const depOff = (n) => !here || playerHas < (n === 'all' ? 1 : n);
+                const dep = (n, label, gold = false) => `<button onclick="window.depositToWorkshop('${recipe.input}', ${n === 'all' ? playerHas : n})" ${depOff(n) ? 'disabled' : ''}${!here ? ` title="${esc(awayWhy)}"` : ''} style="${depOff(n) ? BTN_OFF : gold ? BTN_GOLD : BTN_PLAIN}">${label}</button>`;
 
                 html += actRow({
                     icon: inputGood.icon || '📥',
                     name: `Input Storage (${inputGood.name}): ${prop.inputStorage || 0} <span style="font-weight:400; color:#9d937c;">stored</span>`,
-                    desc: `In Inventory: <b style="color:#ece2c8;">${playerHas}</b>`,
+                    desc: `In Inventory: <b style="color:#ece2c8;">${playerHas}</b>${!here ? ` · <span style="color:#f0b35a;">${esc(awayWhy)}</span>` : ''}`,
                     side: `${dep(1, '+1')}${dep(10, '+10')}${dep(100, '+100')}${dep('all', '+All', true)}`,
                 });
             } else {
@@ -443,15 +476,15 @@ Object.assign(ActionMenu, {
             const stock = (good, n) => {
                 const has = good === 'beer' ? playerBeer : playerLiquor;
                 const amount = n === 'all' ? has : n;
-                const off = has < (n === 'all' ? 1 : n);
-                return `<button onclick="window.stockTavern('${good}', ${amount})" ${off ? 'disabled' : ''} style="${off ? BTN_OFF : n === 'all' ? BTN_GOLD : BTN_PLAIN}">${n === 'all' ? 'All' : `+${n}`}</button>`;
+                const off = !here || has < (n === 'all' ? 1 : n);
+                return `<button onclick="window.stockTavern('${good}', ${amount})" ${off ? 'disabled' : ''}${!here ? ` title="${esc(awayWhy)}"` : ''} style=""${off ? BTN_OFF : n === 'all' ? BTN_GOLD : BTN_PLAIN}">${n === 'all' ? 'All' : `+${n}`}</button>`;
             };
             html += sectionHead('🍻 Tavern Operations');
             html += chips([
                 { icon: '💰', label: "Today's Income", value: `<span style="color:#8fd18a;">${Utils.formatGold(todayIncome)}g</span>` },
                 { icon: '🎲', label: 'Gambling Tables', value: `${tables} / ${maxTables}`, cls: 'gold' },
             ]);
-            html += lede('Stock your tavern with beer and liquor to boost daily income. Each table adds +15% income.');
+            html += lede(`Stock your tavern with beer and liquor to boost daily income. Each table adds +15% income.${!here ? ` <span style="color:#f0b35a;">${esc(awayWhy)}</span>` : ''}`);
             html += rowList([
                 {
                     icon: '🍺',
@@ -502,6 +535,34 @@ Object.assign(ActionMenu, {
             attrs: 'onclick="window.upgradePropertyAction()"',
             side: isMaxLevel ? 'MAX' : price(upgradeCost, canAffordUpgrade),
         }], 'Expansion & Upgrades');
+
+        // Selling it to a real buyer, or pulling it down (player/propertySale.js)
+        {
+            const sq = PropertySale.quote(game.player, game.world, tile, prop);
+            const dq = PropertySale.demolishQuote(prop);
+            const goodsWith = here ? 'what is in its stores goes into your packs' : 'what is in its stores goes with it';
+            const salvage = PlayerInventory.describe(dq.salvage) || 'little worth carting';
+            html += rowList([
+                {
+                    icon: '🤝',
+                    name: 'Sell the property',
+                    desc: sq.ok ? `${sq.fell ? `${esc(sq.note)} ` : ''}${esc(sq.buyer.name)} will buy it: worth ${Utils.formatGold(sq.fair)}g new, ${Math.round(sq.condition * 100)}% condition, demand in ${esc(sq.town ? sq.town.name : 'town')} ×${sq.demand.toFixed(2)}; ${goodsWith}, its hands are let go and its lot goes with it` : esc(sq.reason),
+                    off: !sq.ok, why: esc(sq.reason || ''),
+                    attrs: 'onclick="window.sellFinishedProperty()"',
+                    side: sq.price ? `+${Utils.formatGold(sq.price)}g` : '',
+                    tone: 'bad',
+                },
+                {
+                    icon: '🔨',
+                    name: 'Pull it down',
+                    desc: `The crew want ${Utils.formatGold(dq.labour)}g; salvage: ${esc(salvage)} (${here ? 'into your packs' : 'sold in the market there'}); its lot is left bare`,
+                    off: game.player.gold < dq.labour, why: `The crew want ${Utils.formatGold(dq.labour)}g`,
+                    attrs: 'onclick="window.demolishFinishedProperty()"',
+                    side: `-${Utils.formatGold(dq.labour)}g`,
+                    tone: 'bad',
+                },
+            ], 'Sell or pull down');
+        }
 
         // Caravan Logistics Section
         html += sectionHead('Logistics Network <span style="float:right; letter-spacing:0.5px; text-transform:none; color:#ffcf6a;">Hire by load and distance</span>');
@@ -633,6 +694,28 @@ Object.assign(ActionMenu, {
             ActionMenu.showManagePropertyMenu(game, tile); // Refresh
         };
 
+        window.sellFinishedProperty = () => {
+            if (tile.playerProperty !== prop) { game.ui.showNotification('Cannot Sell', 'That property is no longer yours.', 'error'); return; }
+            const q = PropertySale.quote(game.player, game.world, tile, prop);
+            if (!q.ok) { game.ui.showNotification('Cannot Sell', q.reason, 'error'); return; }
+            if (!confirm(`Sell the ${prop.name} to ${q.buyer.name} for ${Utils.formatGold(q.price)} gold?`)) return;
+            const res = PlayerEconomy.sellProperty(game.player, game.world, tile, prop);
+            if (!res.success) { game.ui.showNotification('Cannot Sell', res.reason, 'error'); return; }
+            game.ui.showNotification('🤝 Property Sold', res.text, 'success');
+            game.ui.updateStats(game.player, game.world);
+            game.ui.hideCustomPanel();
+        };
+
+        window.demolishFinishedProperty = () => {
+            if (tile.playerProperty !== prop) { game.ui.showNotification('Cannot Demolish', 'That property is no longer yours.', 'error'); return; }
+            if (!confirm(`Pull down the ${prop.name}? This cannot be undone.`)) return;
+            const res = PlayerEconomy.demolishProperty(game.player, game.world, tile, prop);
+            if (!res.success) { game.ui.showNotification('Cannot Demolish', res.reason, 'error'); return; }
+            game.ui.showNotification('🔨 Pulled Down', res.text, 'success');
+            game.ui.updateStats(game.player, game.world);
+            game.ui.hideCustomPanel();
+        };
+
         window.toggleAutoSell = () => {
             if (tile.playerProperty) {
                 tile.playerProperty.autoSell = !tile.playerProperty.autoSell;
@@ -708,10 +791,14 @@ Object.assign(ActionMenu, {
                 const newRecipe = PlayerEconomy.RECIPES[recipeId];
 
                 // Show confirmation dialog
+                const atIt = PlayerEconomy.atProperty(game.player, tile);
                 const inputReturn = (prop.inputStorage > 0 && oldRecipe)
-                    ? `\n• ${prop.inputStorage} ${oldRecipe.input} returned to inventory`
+                    ? `\n• ${prop.inputStorage} ${oldRecipe.input} ${atIt ? 'returned to your packs' : 'kept in the store here, to collect'}`
                     : '';
-                const msg = `Retool workshop to produce ${newRecipe ? newRecipe.name : recipeId}?\n\n• Cost: ${Utils.formatGold(retoolingCost)} gold\n• Downtime: ${retoolingDays} days (no production)${inputReturn}`;
+                const outKept = prop.storage > 0 && newRecipe && prop.produces && newRecipe.output !== prop.produces
+                    ? `\n• ${prop.storage} ${prop.produces} already made stays in the store, to collect or sell`
+                    : '';
+                const msg = `Retool workshop to produce ${newRecipe ? newRecipe.name : recipeId}?\n\n• Cost: ${Utils.formatGold(retoolingCost)} gold\n• Downtime: ${retoolingDays} days (no production)${inputReturn}${outKept}`;
                 if (!confirm(msg)) {
                     // Reset dropdown to current value
                     const sel = document.getElementById('workshopRecipeSelector');
@@ -749,7 +836,7 @@ Object.assign(ActionMenu, {
         // Lab & crafting handlers
         window.buildLabAction = () => {
             if (typeof Technology === 'undefined') return;
-            const result = Technology.buildLab(game.player, tile.playerProperty);
+            const result = Technology.buildLab(game.player, tile.playerProperty, game.world);
             if (result.success) {
                 // Increase upkeep
                 const config = Technology.getLabConfig(tile.playerProperty.type);
@@ -764,7 +851,7 @@ Object.assign(ActionMenu, {
 
         window.startCraftingParts = () => {
             if (typeof Technology === 'undefined') return;
-            const result = Technology.startCrafting(game.player, tile.playerProperty);
+            const result = Technology.startCrafting(game.player, tile.playerProperty, game.world);
             if (result.success) {
                 game.ui.showNotification('Crafting Started', `${result.recipe.name} — ${result.estimatedDays} days`, 'info');
                 game.ui.updateStats(game.player, game.world);
@@ -777,6 +864,9 @@ Object.assign(ActionMenu, {
         // Tavern handlers
         window.stockTavern = (goodType, amount) => {
             if (!tile.playerProperty || tile.playerProperty.type !== 'tavern') return;
+            // (the casks are carried in by hand: you must be there)
+            const away = PlayerEconomy.notHereReason(game.player, tile, tile.playerProperty);
+            if (away) { game.ui.showNotification('🍺 Not Here', away, 'error'); return; }
             const inv = game.player.inventory || {};
             const has = inv[goodType] || 0;
             const actual = Math.min(amount, has);
@@ -940,6 +1030,11 @@ Object.assign(ActionMenu, {
      * Show trade menu
      */
     showTradeMenu(game, tile, section = null, stall = null, focus = null) {
+        // A quarter on the next hex trades at its town's market: one market, its stock, prices and
+        // purse (world/townLand.js marketTile) — its stalls too
+        const own = tile;
+        tile = TownLand.marketTile(game.world, tile);
+        const quarterOf = tile !== own && own && own.settlement ? own.settlement.name : null;
         // A town that doesn't use coin yet barters (world/barter.js): one table, goods for goods
         if (tile && tile.settlement && Barter.active(game.world, tile.settlement)) return ActionMenu.showBarterTable(game, tile);
         // Buy or Sell: the one asked for, else the one last shown (a purchase re-renders the window)
@@ -1164,6 +1259,7 @@ Object.assign(ActionMenu, {
             <span class="trade-settlement-badge" style="text-transform:capitalize;">${ST ? `${ST.icon || '🏪'} ${ST.name} · ${settlementType} market` : `${settlementType} market`}${craftBadge}</span>
             <span class="trade-purse">💰 ${Utils.formatGold(playerGold)} gold</span>
         </div>
+        ${quarterOf ? `<div class="trade-outlook" title="A quarter on the next hex trades at its town's market">🏘️ ${esc(quarterOf)} is a quarter of ${esc(settlementName)}: one market — its stalls sell and buy from the town's stock, at the town's prices.</div>` : ''}
         ${outlookHtml}
 
         <!-- BUY SECTION -->
@@ -1772,10 +1868,10 @@ Object.assign(ActionMenu, {
             }
 
             // Check recruitment capacity
-            const cap = PlayerMilitary.getRecruitmentCapacity(tile.settlement);
-            const rec = game.player._recruitedThisTurn || 0;
-            if (rec >= cap) {
-                game.ui.showNotification('Cannot Recruit', `This settlement can only supply ${cap} recruit${cap > 1 ? 's' : ''} right now`, 'error');
+            // (the town's levy for the period: its own men, player/playerMilitary/levies.js)
+            const cap = PlayerMilitary.getRecruitmentCapacity(tile.settlement, game.world.day);
+            if (cap < 1) {
+                game.ui.showNotification('Cannot Recruit', `${tile.settlement.name} has given all the men it can spare for now`, 'error');
                 return;
             }
 
@@ -1787,10 +1883,11 @@ Object.assign(ActionMenu, {
 
             game.player.gold -= techCost;
             Economy.payTown(tile.settlement, techCost); // the bounty is spent in town
-            game.player._recruitedThisTurn = (game.player._recruitedThisTurn || 0) + 1;
             if (!game.player.army) game.player.army = [];
             const made = PlayerMilitary.makeArmyUnit(unit);
             game.player.army.push(made);
+            // Its men are the town's own: out of its head count, its young men off its roster
+            PlayerMilitary.raiseLevy(game.player, made, tile.settlement, game.world);
             // His arms: from your stores, then the town's armourers (systems/arms.js)
             PlayerMilitary.armRecruit(game.player, made, tile.settlement, { world: game.world });
 

@@ -270,16 +270,24 @@ export const BlockadeRunning = {
         return { done: true, notification: { title: '↩️ Turned Back', body: `${lead} You stand off ${state.portName} with the helm in your hands: sail where you will.`, type: 'info' } };
     },
 
-    _seize(player, world, ship, share, cause) {
+    _seize(player, world, ship, share, cause, state = null) {
         const seized = {};
         for (const [good, qty] of Object.entries(ship.cargo || {})) {
             const n = Math.floor(qty * share);
             if (n <= 0) continue;
+            // (its bookings go with it — Ships._dropLots)
+            Ships._dropLots(ship, good, n, qty);
             ship.cargo[good] -= n;
             if (ship.cargo[good] <= 0) delete ship.cargo[good];
             seized[good] = n;
         }
-        if (Object.keys(seized).length) Ships._reportSeaLoss(player, world, ship, 0, seized, cause);
+        if (Object.keys(seized).length) {
+            Ships._reportSeaLoss(player, world, ship, 0, seized, cause);
+            // (what the boarding officers take is landed in the blockading realm's nearest port, its worth to the crown's chests)
+            const q = Number.isFinite(state && state.portQ) ? state.portQ : ship.q;
+            const r = Number.isFinite(state && state.portR) ? state.portR : ship.r;
+            Ships._seizedGoodsAshore(world, state ? state.kingdomId : null, q, r, seized);
+        }
         return seized;
     },
 
@@ -290,7 +298,7 @@ export const BlockadeRunning = {
     /** Heave to and be searched (not at war). */
     _submit(player, world, state, ship) {
         const C = BlockadeRunning.config();
-        const seized = BlockadeRunning._seize(player, world, ship, state.closed ? 0 : C.searchDues, `dues to ${state.kingdomName}'s blockade`);
+        const seized = BlockadeRunning._seize(player, world, ship, state.closed ? 0 : C.searchDues, `dues to ${state.kingdomName}'s blockade`, state);
         const took = BlockadeRunning._goodsText(seized);
         if (state.closed) return BlockadeRunning._turnBack(player, world, state, ship, `Their boarding officer looks in your hold and turns you away: the harbour is shut.`);
         const res = BlockadeRunning._through(player, world, state, ship, `Searched and let through${took ? `, less ${took} as dues` : ''}.`);
@@ -301,7 +309,7 @@ export const BlockadeRunning = {
     _caught(player, world, state, ship, lead) {
         const C = BlockadeRunning.config();
         const war = BlockadeRunning.atWar(player, world, state);
-        const seized = BlockadeRunning._seize(player, world, ship, war ? C.seizedWar : C.seizedNeutral, `seized by ${state.kingdomName}'s blockade`);
+        const seized = BlockadeRunning._seize(player, world, ship, war ? C.seizedWar : C.seizedNeutral, `seized by ${state.kingdomName}'s blockade`, state);
         let fine = 0;
         if (war) {
             fine = Math.min(_num(player.gold), Math.round(state.strength * C.finePerStrength));
@@ -335,7 +343,7 @@ export const BlockadeRunning = {
      */
     settleFight(player, world, state, f) {
         const C = BlockadeRunning.config();
-        const fleet = SeaFights.applyToFleet(player, world, f);
+        const fleet = SeaFights.applyToFleet(player, world, f, { kingdomId: state.kingdomId });
         const ship = BlockadeRunning._ship(player, state);
         const o = f.outcome || { kind: 'escaped' };
         const log = [...(state.log || []), ...f.log.slice(-4), ...fleet.lines];
@@ -344,7 +352,12 @@ export const BlockadeRunning = {
         if (o.kind === 'victory') {
             const k = BlockadeRunning._kingdom(world, state);
             const loss = Math.ceil(_num(state.strength) * C.fleetLoss);
-            if (k && k.navy) k.navy.strength = Math.max(0, _num(k.navy.strength) - loss);
+            if (k && k.navy) {
+                const was = _num(k.navy.strength);
+                k.navy.strength = Math.max(0, was - loss);
+                // (the ships sunk take their men with them — systems/navyHands.js)
+                k.navy.sunk = _num(k.navy.sunk) + (was - k.navy.strength);
+            }
             NavySquadrons.reset(world);
             player.renown = _num(player.renown) + C.renown;
             const war = player.realmWars && player.realmWars.wars && player.realmWars.wars[state.kingdomId];

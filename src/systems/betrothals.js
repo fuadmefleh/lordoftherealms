@@ -82,6 +82,7 @@ import { Ledger } from './ledger.js';
 import { CourtLetters } from './courtLetters.js';
 import { MaimMarks } from './maimMarks.js';
 import { Traits } from './traits.js';
+import { Townsfolk } from './townsfolk.js';
 
 const DEFAULTS = {
     minAge: 0, maxAgeGap: 8, marryAge: { royal: 16, vassal: 16, noble: 16 },
@@ -252,6 +253,70 @@ export const Betrothals = {
         return list[(Utils.hashStr(`${_seed(world)}:${key}`) >>> 0) % list.length];
     },
 
+    /** The townsperson behind a folk uid ("q,r#id"): { folk, p, s } or null. */
+    _folk(world, uid) {
+        const m = /^(-?\d+),(-?\d+)#(\d+)$/.exec(String(uid || ''));
+        return m ? Characters.folkOf(world, { folk: { q: Number(m[1]), r: Number(m[2]), pid: Number(m[3]) } }) : null;
+    },
+
+    /** May this townsperson be promised to the child (alive, at home, unwed, unpromised, of an age)? */
+    _folkFree(world, folk, p, want, child) {
+        if (!p || p.died != null || p.away || p.wedHouse || p.promised || p.camp || p.gender !== want) return false;
+        const sp = p.spouse != null ? folk.people.find(o => o && o.id === p.spouse) : null;
+        if (sp && sp.died == null) return false;
+        return Betrothals._gap(child, Characters._folkAge(p, _day(world)));
+    },
+
+    /**
+     * A real noble of a realm's towns to promise a child to: one of rank
+     * ('noble') on a roster of the realm (its capital's roster reckoned now if
+     * none of its towns keeps one), nearest the child's age. → { folk, p, s, age } or null
+     */
+    _realNoble(world, k, want, child) {
+        let rosters = Characters._rosters(world, k.id);
+        if (!rosters.length && k.capital) {
+            const t = world.getTile(k.capital.q, k.capital.r);
+            if (t && t.settlement) { try { Townsfolk.seed(t.settlement, world, { q: k.capital.q, r: k.capital.r }); } catch (e) { /* no roster */ } }
+            rosters = Characters._rosters(world, k.id);
+        }
+        const day = _day(world);
+        const out = [];
+        for (const { s, folk } of rosters) {
+            for (const p of folk.people) {
+                if ((p.retired || p.role) !== 'noble' || !Betrothals._folkFree(world, folk, p, want, child)) continue;
+                out.push({ folk, p, s, age: Characters._folkAge(p, day) });
+            }
+        }
+        out.sort((a, b) => Math.abs(a.age - _num(child.age)) - Math.abs(b.age - _num(child.age)) || a.folk.q - b.folk.q || a.folk.r - b.folk.r || a.p.id - b.p.id);
+        return out[0] || null;
+    },
+
+    /**
+     * A lord's own child to promise yours to: their son or daughter on their
+     * town's roster (Kingship vassals drawn from townsfolk keep v.folk), else
+     * one of their name at their seat. → { folk, p, s, age } or null
+     */
+    _vassalChild(world, v, want, child) {
+        const day = _day(world);
+        const lord = v.folk ? Characters.folkOf(world, { folk: v.folk }) : null;
+        const pool = [];
+        if (lord) {
+            for (const id of lord.p.kids || []) {
+                const c = lord.folk.people.find(o => o && o.id === id);
+                if (Betrothals._folkFree(world, lord.folk, c, want, child)) pool.push({ folk: lord.folk, p: c, s: lord.s, age: Characters._folkAge(c, day) });
+            }
+        }
+        if (!pool.length && v.seat && v.dynasty) {
+            const t = world.getTile(v.seat.q, v.seat.r);
+            const folk = t && t.settlement && t.settlement.folk;
+            for (const c of (folk && folk.people) || []) {
+                if (c.last === v.dynasty && Betrothals._folkFree(world, folk, c, want, child)) pool.push({ folk, p: c, s: t.settlement, age: Characters._folkAge(c, day) });
+            }
+        }
+        pool.sort((a, b) => Math.abs(a.age - _num(child.age)) - Math.abs(b.age - _num(child.age)) || a.p.id - b.p.id);
+        return pool[0] || null;
+    },
+
     /**
      * Everyone a child could be promised to: [{ id, kind, name, age, gender,
      * houseName, kingdomId, kingdomName, heir, ruler, ok, why, regard }].
@@ -306,12 +371,15 @@ export const Betrothals = {
             const court = Kingship.court(player);
             for (const v of ((court && court.vassals) || [])) {
                 if (!v || v.kin || v.betrothedTo) continue;
-                const first = Betrothals._invented(world, want, v.culture || ruled.culture, `vassal:${v.id}:${want}`);
+                // (the lord's own son or daughter, a real person: none of an age, no match)
+                const real = Betrothals._vassalChild(world, v, want, child);
+                if (!real) continue;
+                const first = real.p.first;
                 const why = v.rebel ? `${Kingship.fullName(v)} is in revolt.` : null;
                 out.push({
-                    id: `vassal:${v.id}`, kind: 'vassal', name: `${first} ${v.dynasty || ''}`.trim(), first, age: _num(child.age), gender: want,
+                    id: `vassal:${v.id}`, kind: 'vassal', name: `${first} ${real.p.last || v.dynasty || ''}`.trim(), first, age: real.age, gender: want,
                     houseName: `the house of ${Kingship.fullName(v)}`, kingdomId: ruled.id, kingdomName: ruled.name, vassalId: v.id,
-                    heir: false, ruler: false, ok: !why, why, regard: _num(v.opinion),
+                    heir: false, ruler: false, ok: !why, why, regard: _num(v.opinion), folkUid: `${real.folk.q},${real.folk.r}#${real.p.id}`, town: real.s.name || null,
                 });
             }
         }
@@ -320,11 +388,14 @@ export const Betrothals = {
             const rep = _num(player.reputation && player.reputation[k.id]);
             const why = CourtLetters.atWar(player, world, k.id) ? `You are at war with ${Names.realm(k.name)}.`
                 : rep < C.minRealmReputation ? `${k.name}'s nobles distrust your House (standing ${Math.round(rep)}).` : null;
-            const first = Betrothals._invented(world, want, k.culture, `noble:${k.id}:${want}`);
+            // (a real noble of the realm's towns: none of an age, no match)
+            const real = Betrothals._realNoble(world, k, want, child);
+            if (!real) continue;
+            const first = real.p.first;
             out.push({
-                id: `noble:${k.id}`, kind: 'noble', name: `${first} of ${Names.realm(k.name)}`, first, age: _num(child.age), gender: want,
+                id: `noble:${k.id}`, kind: 'noble', name: `${first} ${real.p.last} of ${real.s.name || Names.realm(k.name)}`, first, age: real.age, gender: want,
                 houseName: `the nobility of ${Names.realm(k.name)}`, kingdomId: k.id, kingdomName: k.name,
-                heir: false, ruler: false, ok: !why, why, regard: rep,
+                heir: false, ruler: false, ok: !why, why, regard: rep, folkUid: `${real.folk.q},${real.folk.r}#${real.p.id}`, town: real.s.name || null,
             });
         }
         return out;
@@ -508,6 +579,15 @@ export const Betrothals = {
         if (s.kind === 'rival') b.rivalChild = s.first;
         if (s.kind === 'royal') b.royalId = s.royalId;
         if (s.kind === 'vassal') b.vassalId = s.vassalId;
+        // A townsperson promised (a lord's child, a noble of the realm): marked on their roster
+        if (s.folkUid) {
+            b.folkUid = s.folkUid;
+            const f = Betrothals._folk(world, s.folkUid);
+            if (f) {
+                f.p.promised = { childId: child.id, house: (player.house && player.house.name) || null, day };
+                Townsfolk.note(f.p, day, 'promised', null, `${child.firstName} of ${(player.house && player.house.name) || 'a great House'}`);
+            }
+        }
         // Half the coin now, the rest (and the land) at the wedding
         if (q.now > 0) b.dowry = Betrothals._payThem(player, world, b, q.now);
         else if (q.now < 0) b.received = Betrothals._theyPay(player, world, b, -q.now);
@@ -658,6 +738,28 @@ export const Betrothals = {
             const v = Betrothals._vassal(player, b.vassalId);
             if (v) delete v.betrothedTo;
         }
+        const f = b.folkUid ? Betrothals._folk(world, b.folkUid) : null;
+        if (f && f.p.promised) delete f.p.promised;
+    },
+
+    /**
+     * The promised townsperson weds the House's child: off the market, their
+     * roster told; they come to live with the House when the line is ours. The
+     * match records them (spouse.folkUid) so the very person is the spouse
+     * should the child inherit (Relationships._seatHeirSpouse).
+     */
+    _wedFolk(player, world, child, b, sp) {
+        const f = b && b.folkUid ? Betrothals._folk(world, b.folkUid) : null;
+        if (!f || f.p.died != null || !sp) return;
+        const day = _day(world);
+        const houseName = (player.house && player.house.name) || 'a great House';
+        delete f.p.promised;
+        f.p.wedHouse = true;
+        Townsfolk.note(f.p, day, 'wedHouse', null, `${child.firstName} of ${houseName}`);
+        // (an away one's purse is in no count — systems/coinCensus.js: their heir's or their town's now)
+        if ((sp.line || (b.terms && b.terms.line)) === 'ours' && !f.p.away) Townsfolk.leavePurse(f.folk, f.p, world, day);
+        if ((sp.line || (b.terms && b.terms.line)) === 'ours' && !f.p.away) f.p.away = { d: day || 1, to: `wed into ${houseName}`, withPlayer: 'house' };
+        sp.folkUid = b.folkUid;
     },
 
     /** Their child, raised at your court for the match, goes home. */
@@ -829,6 +931,7 @@ export const Betrothals = {
             up.spouse = { kind: 'alliance', ...base };
             HeirAgency._rep(player, b.kingdomId, W.reputation);
         }
+        if (b.folkUid) Betrothals._wedFolk(player, world, child, { ...b, terms: { ...(b.terms || {}), line } }, up.spouse);
         // Whose House the children of the match belong to (read by _issueYear, Betrothals.heirIssue, DynastyTree)
         up.spouse.line = line;
         up.spouse.match = b.kind;
@@ -846,8 +949,80 @@ export const Betrothals = {
         Betrothals._history(player, world, { kind: 'kept', child: child.firstName, to: b.name, house: b.houseName });
         const where = line === 'ours' ? `${b.name} takes the name of ${(player.house && player.house.name) || 'your House'}` : `${child.firstName} goes to ${b.houseName}`;
         if (player.house) House._chronicle(player.house, world, `Come of age, ${child.firstName} weds ${b.name} of ${b.houseName}, as was promised; ${where}.`, ['marriage', 'heirs']);
-        HeirAgency.letter(player, world, child, `${child.firstName} is wed`, `The promise is kept: I am wed to ${b.name}. ${b.houseName} counts our House as kin now.`, b.kind === 'vassal' ? null : b.kingdomId);
+        // (wed as they take the seat — onHeirSeated — they write no letter home: they are home)
+        if (!(out && out.seated)) HeirAgency.letter(player, world, child, `${child.firstName} is wed`, `The promise is kept: I am wed to ${b.name}. ${b.houseName} counts our House as kin now.`, b.kind === 'vassal' ? null : b.kingdomId);
         out.notices.push({ icon: '💍', title: 'A Promise Kept', text: `${child.firstName} weds ${b.name} of ${b.houseName}, as was promised; ${where}.${landText}${extra}`, type: 'success' });
+    },
+
+    /**
+     * The betrothed child takes the seat (Relationships.succeedAsHeir, while
+     * they are still among player.children). The House keeps promises for its
+     * children, not its head: a match whose two are both of an age is kept
+     * now — the wedding, as `_wed` writes it, and the spouse comes to the
+     * seat with the new ruler (Relationships._seatHeirSpouse); a match the
+     * other side can no longer keep is ended; any other (an heir too young,
+     * a child on the throne under a regent) is let go by consent — nobody's
+     * broken word, the coin paid so far stays where it is, the ward raised
+     * at your court for it sent home, the other side's marker cleared.
+     * → { kind: 'wed' | 'ended' | 'released', name, text, notices } or null.
+     */
+    onHeirSeated(player, world, child, opts = {}) {
+        const b = Betrothals.of(child);
+        if (!b || !player || !child) return null;
+        const out = { notices: [], seated: true };
+        const up = Upbringing.ensure(child);
+        if (b.kind && b.kind !== 'noble' && !up.spouse) {
+            const gone = Betrothals._gone(player, world, b);
+            if (gone) {
+                Betrothals.breakOff(player, world, child.id, gone, { ended: true });
+                return { kind: 'ended', name: b.name, text: `${child.firstName}'s betrothal to ${b.name} is ended: ${gone}.`, notices: out.notices };
+            }
+            const age = Betrothals._theirAge(player, world, b);
+            if (!opts.regency && up.comeOfAge && age != null && age >= Betrothals._marryAge(b)) {
+                Betrothals._wed(player, world, child, b, out);
+                return { kind: 'wed', name: b.name, text: `${child.firstName} comes to the seat and weds ${b.name}, as was promised.`, notices: out.notices };
+            }
+        }
+        const why = 'came to the seat before the wedding';
+        Betrothals.breakOff(player, world, child.id, why, { ended: true });
+        if (player.house) House._chronicle(player.house, world, `${child.firstName}'s promise to ${b.name} of ${b.houseName || b.kingdomName || 'their House'} is let go by consent: ${child.gender === 'female' ? 'she' : 'he'} ${why}.`, ['marriage', 'heirs']);
+        return { kind: 'released', name: b.name, text: `${child.firstName}'s betrothal to ${b.name} is let go by consent.`, notices: out.notices };
+    },
+
+    /**
+     * Markers of promises to the House's children left on the other side
+     * after the child is gone from the House's rolls (a child who took the
+     * seat in an older save, died away, or was dropped by any path that did
+     * not break the promise): a royal's `betrothedTo` (it has no kingdomId,
+     * so the crowns' own pairing never sweeps it), a rival child's
+     * `betrothed`, a vassal's `betrothedTo`. Cleared, so the other side is
+     * free to be promised again. → number cleared.
+     */
+    _sweepOrphans(player, world) {
+        const live = new Set();
+        for (const c of (player && player.children) || []) {
+            if (c && c.isAlive !== false && Betrothals.of(c)) live.add(c.id);
+        }
+        let n = 0;
+        for (const k of (world && world.kingdoms) || []) {
+            const d = k && k.characterData;
+            if (!d) continue;
+            for (const r of [d.ruler, ...(d.children || [])]) {
+                const t = r && r.betrothedTo;
+                if (!t || t.kingdomId != null || t.childId == null) continue;
+                if (!live.has(t.childId)) { delete r.betrothedTo; n++; }
+            }
+        }
+        for (const rv of Object.values((player && player.house && player.house.rivals) || {})) {
+            for (const c of (rv && rv.head && rv.head.children) || []) {
+                if (c && c.betrothed && c.betrothed.player && !live.has(c.betrothed.childId)) { delete c.betrothed; n++; }
+            }
+        }
+        const court = player && player.throne && player.throne.ruling ? Kingship.court(player) : null;
+        for (const v of (court && court.vassals) || []) {
+            if (v && v.betrothedTo != null && !live.has(v.betrothedTo)) { delete v.betrothedTo; n++; }
+        }
+        return n;
     },
 
     // ──────────── THE DAY ────────────
@@ -870,7 +1045,14 @@ export const Betrothals = {
                 continue;
             }
             if (!b.kind || b.kind === 'noble') {
-                // (the old kind's war, wedding and breaking stay heirAgency's: only the bond runs here)
+                // (the old kind's war, wedding and breaking stay heirAgency's: the bond runs
+                // here, and a promised noble who dies or weds another ends it)
+                const gone = Betrothals._folkGone(world, b);
+                if (gone) {
+                    Betrothals.breakOff(player, world, child.id, gone, { ended: true });
+                    out.notices.push({ icon: '🕯️', title: 'A Promise Ended', text: `${child.firstName}'s betrothal to ${b.name} is ended: ${gone}.`, type: 'info' });
+                    continue;
+                }
                 if (C.bond.everyDays > 0 && day % C.bond.everyDays === 0) Betrothals._bondWeek(player, world, b);
                 continue;
             }
@@ -904,8 +1086,26 @@ export const Betrothals = {
                 if (b && b.kind === 'vassal' && child.isAlive !== false) Betrothals._vassalWardMonth(player, world, child, b);
             }
         }
+        // A noble match wed by heirAgency (_fulfilBetrothal): the promised townsperson is the spouse
+        for (const child of (player.children || [])) {
+            const sp = child && child.upbringing && child.upbringing.spouse;
+            if (!sp || sp.folkUid || sp.kind !== 'alliance' || sp.match) continue;
+            const f = Betrothals._promisedTo(world, child.id, sp.kingdomId);
+            if (f) Betrothals._wedFolk(player, world, child, { folkUid: `${f.folk.q},${f.folk.r}#${f.p.id}`, terms: { line: 'theirs' } }, sp);
+        }
         Betrothals._offersDay(player, world, out);
+        // Promises left hanging on the other side by a child no longer on the rolls
+        if (day % 7 === 3) Betrothals._sweepOrphans(player, world);
         return out;
+    },
+
+    /** The townsperson of a realm promised to the House's child `childId`: { folk, p, s } or null. */
+    _promisedTo(world, childId, kingdomId) {
+        for (const { s, folk } of Characters._rosters(world, kingdomId)) {
+            const p = folk.people.find(o => o && o.promised && o.promised.childId === childId && o.died == null);
+            if (p) return { folk, p, s };
+        }
+        return null;
     },
 
     /** Why the other side can no longer wed, or null. */
@@ -930,8 +1130,17 @@ export const Betrothals = {
         if (b.kind === 'vassal') {
             const v = Betrothals._vassal(player, b.vassalId);
             if (!v) return 'that lord no longer holds of your crown';
-            return null;
         }
+        return Betrothals._folkGone(world, b);
+    },
+
+    /** Why a promised townsperson can no longer wed, or null. */
+    _folkGone(world, b) {
+        if (!b || !b.folkUid) return null;
+        const f = Betrothals._folk(world, b.folkUid);
+        if (!f || f.p.died != null) return `${b.name} is dead`;
+        const sp = f.p.spouse != null ? f.folk.people.find(o => o && o.id === f.p.spouse) : null;
+        if (sp && sp.died == null && !f.p.wedHouse) return `${b.name} has wed another`;
         return null;
     },
 

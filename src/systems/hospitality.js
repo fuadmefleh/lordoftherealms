@@ -52,6 +52,9 @@ import { Economy } from '../world/economy.js';
 import { MoneySupply } from '../world/moneySupply.js';
 import { Brands } from '../world/brands.js';
 import { Townsfolk } from './townsfolk.js';
+// (the staff are townsfolk in the player's service; one of another town sent for when none is free)
+import { TownJobs } from './townJobs.js';
+import { FarHire } from './farHire.js';
 import { Utils } from '../core/utils.js';
 
 const _num = (v, d = 0) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
@@ -846,17 +849,38 @@ export const Hospitality = {
         const town = tile && tile.settlement;
         const bills = Math.round(guests * perGuest * spendMult * incomeMult);
         const takings = town ? Utils.cents(Economy.drawTown(town, bills)) : bills;
+        // (the named staff's wages into their own purses; those kept only as a count — an older
+        // save's — are paid into the town's purse, with the supplies)
+        const live = this._crewLive(world, property, tile.q, tile.r, h.notices);
         let wages = 0;
         for (const [k, def] of Object.entries(P.staff || {})) wages += _num(def.wage) * _num(h.staff[k]);
         const supplies = Math.round(guests * _num(K.costPerGuest, 2));
-        const costs = wages + supplies;
-        if (town && costs > 0) Economy.payTown(town, costs);
-        else if (costs > 0) MoneySupply.leak(world, -costs, 'hospitalityCosts');
+        const dueCosts = wages + supplies;
+        // Only what the purse (with tonight's takings) can bear is paid: the rest is
+        // owed to the house (h.arrears), and staff unpaid too long walk out
+        const owed = dueCosts + _num(upkeep);
+        const can = Math.max(0, _num(player.gold) + takings);
+        const share = owed > 0 ? Math.min(1, can / owed) : 1;
+        const costs = Utils.cents(dueCosts * share);
+        const upkeepPaid = Utils.cents(_num(upkeep) * share);
+        let toPurses = 0;
+        for (const c of live) {
+            const w = Utils.cents(_num(((P.staff || {})[c.role] || {}).wage) * share);
+            if (!(w > 0)) continue;
+            Townsfolk.purse(c.folk, c.p, world);
+            c.p.purse = Utils.cents(_num(c.p.purse) + w);
+            toPurses += w;
+        }
+        const townCosts = Utils.cents(Math.max(0, costs - toPurses));
+        if (town && townCosts > 0) Economy.payTown(town, townCosts);
+        else if (townCosts > 0) MoneySupply.leak(world, -townCosts, 'hospitalityCosts');
         // (the upkeep — repairs, rates, firewood — is the town's too)
-        if (upkeep > 0 && !(town && Economy.payTown(town, upkeep))) MoneySupply.leak(world, -upkeep, 'propertyUpkeep');
-        player.gold += takings - costs - upkeep;
+        if (upkeepPaid > 0 && !(town && Economy.payTown(town, upkeepPaid))) MoneySupply.leak(world, -upkeepPaid, 'propertyUpkeep');
+        player.gold = Utils.cents(_num(player.gold) + takings - costs - upkeepPaid);
         if (takings) Ledger.record(player, 'hospitality', takings);
         if (costs) Ledger.record(player, 'hospitalityCosts', -costs);
+        const short = Utils.cents(owed - costs - upkeepPaid);
+        this._arrearsDay(world, player, tile, property, h, short);
         // Guests dirty the rooms; the chambermaids put them right
         const maid = P.staff.maid || {};
         h.clean = _clamp(_num(h.clean, 80) - guests * P.dirtPerGuest + _num(maid.clean, 12) * _num(h.staff.maid) + 2, 0, 100);
@@ -867,7 +891,7 @@ export const Hospitality = {
         h.week.nights++;
         h.week.guests += guests;
         h.week.takings += takings;
-        h.week.costs += costs + upkeep;
+        h.week.costs += costs + upkeepPaid;
         if (h.week.nights >= this.config().weekDays) {
             h.history.push(Math.round(100 * h.week.guests / Math.max(1, h.week.nights * view.rooms)));
             if (h.history.length > this.config().npc.maxHistory) h.history.shift();
@@ -877,7 +901,62 @@ export const Hospitality = {
         }
         property.todayIncome = takings - costs;
         property.storage = _num(property.storage) + Math.max(0, takings - costs);
-        return { guests, takings, costs, net: takings - costs - upkeep };
+        return { guests, takings, costs, upkeepPaid, unpaid: short, net: takings - costs - upkeepPaid };
+    },
+
+    /**
+     * A house's arrears (h.arrears, saved with the property): the day's shortfall
+     * added, or what is owed paid off when the purse can; the first unpaid day told,
+     * and after `unpaidLeaveDays` (data/hospitality.json player) unpaid the staff walk
+     * out — their posts empty, their arrears unpaid (remembered by them: wages_unpaid).
+     */
+    _arrearsDay(world, player, tile, property, h, short) {
+        const P = this.config().player;
+        const name = property.name || 'Your house';
+        if (short > 0) {
+            h.arrears = Utils.cents(_num(h.arrears) + short);
+            h.unpaidDays = _num(h.unpaidDays) + 1;
+            const leaveAfter = Math.max(1, _num(P.unpaidLeaveDays, 3));
+            const staffed = Object.values(h.staff || {}).some(n => _num(n) > 0);
+            if (h.unpaidDays === 1) {
+                h.notices.push({ icon: '💸', title: name, text: `Your purse could not cover the costs of ${name}: ${Utils.formatGold(short)}g went unpaid tonight (${Utils.formatGold(h.arrears)}g owed).${staffed ? ` Unpaid ${leaveAfter} days, the staff will walk out.` : ''}`, type: 'warning' });
+            }
+            if (staffed && h.unpaidDays >= leaveAfter) {
+                const gone = [];
+                for (const role of Object.keys(h.crew || {})) {
+                    for (const e of Array.isArray(h.crew[role]) ? h.crew[role] : []) {
+                        const t = world && typeof world.getTile === 'function' ? world.getTile(e.q, e.r) : null;
+                        const folk = t && t.settlement && t.settlement.folk;
+                        const p = folk ? Townsfolk.get(folk, e.pid) : null;
+                        if (p && p.job && p.job.employer === 'player') TownJobs.dismiss(world, folk, p, 'unpaid', player);
+                        if (e.name) gone.push(e.name);
+                    }
+                }
+                h.crew = {};
+                let n = 0;
+                for (const k of Object.keys(h.staff)) { n += _num(h.staff[k]); h.staff[k] = 0; }
+                h.notices.push({ icon: '🚪', title: name, text: `Unpaid ${h.unpaidDays} days, the staff of ${name} walk out${gone.length ? ` (${gone.slice(0, 4).join(', ')}${gone.length > 4 ? ` and ${gone.length - 4} more` : ''})` : ` (${n})`}. ${Utils.formatGold(h.arrears)}g of their wages and the house's bills go with them unpaid.`, type: 'error' });
+                h.arrears = 0;
+                h.unpaidDays = 0;
+            }
+            return;
+        }
+        // Paid in full today: what is owed is paid off as the purse allows
+        if (_num(h.arrears) > 0) {
+            const pay = Utils.cents(Math.min(_num(h.arrears), Math.max(0, _num(player.gold))));
+            if (pay > 0) {
+                const town = tile && tile.settlement;
+                if (!(town && Economy.payTown(town, pay))) MoneySupply.leak(world, -pay, 'hospitalityCosts');
+                player.gold = Utils.cents(_num(player.gold) - pay);
+                Ledger.record(player, 'hospitalityCosts', -pay);
+                h.arrears = Utils.cents(_num(h.arrears) - pay);
+            }
+            if (!(h.arrears > 0)) {
+                h.arrears = 0;
+                h.unpaidDays = 0;
+                h.notices.push({ icon: '💰', title: name, text: `What was owed at ${name} is paid off.`, type: 'info' });
+            }
+        } else h.unpaidDays = 0;
     },
 
     /** The week's happening at a player's house: theft, a brawl, a lord's retinue, a chronicler, bedbugs, a regular. */
@@ -952,16 +1031,272 @@ export const Hospitality = {
         return { ok: true, text: `Rooms at ${Math.round(mult * 100)}% of the going rate.` };
     },
 
-    /** Hire (+1) or let go (-1) one of the staff of a player's house. */
-    setStaff(property, role, delta) {
+    // ──────────── THE STAFF: TOWNSFOLK IN THE PLAYER'S SERVICE ────────────
+    //
+    // A post is filled by a named townsperson of the house's town (a roadhouse:
+    // the nearest town), kept on property.hosp.crew[role] = [{ q, r, pid, name,
+    // since }] — the town of their roster and their id. h.staff[role] is still
+    // the count every reader uses: the named, plus any from an older save that
+    // kept only a count (their wages go to the town's purse, as before).
+    // Taken on, their job is the player's (job.employer 'player', pk 'inn',
+    // job.inn = { q, r, type, role }): the town no longer counts them among its
+    // idle or its trades (systems/townJobs.js), they do not up and leave
+    // (systems/migration.js), and their wage goes each day into their own purse
+    // from the house's takings (job.paid is kept null, so the weekly pay of the
+    // player's servants passes them by). Let go, they go back to their old work
+    // (TownJobs.dismiss); dead or gone, the post falls empty (checked daily).
+    // A town with no one free to take the post: one of a nearby town may be sent
+    // for (systems/farHire.js — the journey paid into their purse), kept on
+    // h.coming until they arrive and are taken on.
+
+    /** The town whose people staff a house at (q, r): the town on the tile, else the nearest (a roadhouse). → { s, q, r, folk } or null */
+    _staffTown(world, q, r) {
+        if (!world || typeof world.getTile !== 'function') return null;
+        let tq = q, tr = r;
+        let t = world.getTile(q, r);
+        if (!(t && t.settlement) && typeof world.getSettlementViews === 'function') {
+            let best = null, bd = Infinity;
+            for (const v of world.getSettlementViews() || []) {
+                if (!v || !Number.isFinite(v.q)) continue;
+                const d = Hex.wrappingDistance(q, r, v.q, v.r, world.width || 0);
+                if (d < bd || (d === bd && best && (v.q < best.q || (v.q === best.q && v.r < best.r)))) { bd = d; best = v; }
+            }
+            if (best) { tq = best.q; tr = best.r; t = world.getTile(tq, tr); }
+        }
+        const s = t && t.settlement;
+        if (!s) return null;
+        if (!(s.folk && Array.isArray(s.folk.people)) && Townsfolk.config().enabled) {
+            try { Townsfolk.seed(s, world, { q: tq, r: tr }); } catch (e) { /* no roster */ }
+        }
+        const folk = s.folk && Array.isArray(s.folk.people) ? s.folk : null;
+        return { s, q: tq, r: tr, folk };
+    },
+
+    /** Is this townsperson free to take a post at a house? (grown, here, not in anyone's service or at a commission) */
+    _freeForPost(p, day) {
+        if (!p || !Townsfolk.isHere(p) || p.farCall || p.templeCall) return false;
+        if (['child', 'noble', 'priest'].includes(p.role) || p.retired) return false;
+        const S = this.config().player.staffFrom || {};
+        const age = Townsfolk.age(p, day);
+        if (age < _num(S.minAge, 16) || age > _num(S.maxAge, 60)) return false;
+        const j = p.job;
+        if (!j) return true;
+        if (j.employer || (j.hired && _num(j.hired.until) > day)) return false;
+        return (S.free || ['unemployed', 'beggar', 'labourer', 'washer', 'servant', 'server']).includes(j.id);
+    },
+
+    /** The townsfolk free for a post, best first: those of a fitting trade (staff[role].from), then the jobless. */
+    staffCandidates(world, role, q, r, n = 5, player = null) {
+        const def = (this.config().player.staff || {})[role];
+        const at = this._staffTown(world, q, r);
+        if (!def || !at || !at.folk) return { at, list: [] };
+        const day = _day(world);
+        const S = this.config().player.staffFrom || {};
+        const free = S.free || ['unemployed', 'beggar', 'labourer', 'washer', 'servant', 'server'];
+        const from = Array.isArray(def.from) ? def.from : [];
+        const rank = (p) => {
+            const id = p.job ? p.job.id : 'unemployed';
+            const i = from.indexOf(id);
+            return i >= 0 ? i : from.length + Math.max(0, free.indexOf(id));
+        };
+        // (with the player: none already in another of their posts — a spy, a servant, a factor…)
+        const busy = player ? FarHire.serving(world, player, 'staff') : null;
+        const list = Townsfolk.residents(at.folk).filter(p => this._freeForPost(p, day) && !(busy && busy(p, at)));
+        list.sort((a, b) => rank(a) - rank(b) || a.id - b.id);
+        return { at, list: list.slice(0, Math.max(1, n)) };
+    },
+
+    /** The named staff of a house who are still at their post: [{ role, e, p, folk }] (the rest dropped from h.crew). */
+    _crewLive(world, property, q, r, out = null) {
+        const h = this.hosp(property);
+        if (!h.crew || typeof h.crew !== 'object') return [];
+        const live = [];
+        for (const role of Object.keys(h.crew)) {
+            const keep = [];
+            for (const e of Array.isArray(h.crew[role]) ? h.crew[role] : []) {
+                const t = world && typeof world.getTile === 'function' ? world.getTile(e.q, e.r) : null;
+                const folk = t && t.settlement && t.settlement.folk;
+                const p = folk && Array.isArray(folk.people) ? Townsfolk.get(folk, e.pid) : null;
+                const j = p && p.job;
+                const ok = p && Townsfolk.isHere(p) && j && j.employer === 'player' && j.inn
+                    && j.inn.q === q && j.inn.r === r && j.inn.type === property.type && j.inn.role === role;
+                if (ok) { keep.push(e); live.push({ role, e, p, folk }); continue; }
+                h.staff[role] = Math.max(0, _num(h.staff[role]) - 1);
+                if (out) {
+                    const def = (this.config().player.staff || {})[role] || {};
+                    const why = !p || p.died != null ? 'has died' : p.away ? 'has moved away' : 'has left your service';
+                    out.push({ icon: def.icon || '🛎️', title: property.name || 'Your House', text: `${e.name || 'One of your staff'}, your ${String(def.name || role).toLowerCase()}, ${why}. The post is empty.`, type: 'warning' });
+                }
+            }
+            if (keep.length) h.crew[role] = keep;
+            else delete h.crew[role];
+        }
+        return live;
+    },
+
+    /** Take a townsperson on at a post (their job the player's). */
+    _takeOn(world, property, q, r, role, at, p) {
+        const def = (this.config().player.staff || {})[role] || {};
+        const h = this.hosp(property);
+        const day = _day(world);
+        const prev = p.job ? p.job.id : 'unemployed';
+        p.job = {
+            id: def.job || 'servant', rank: 'journeyman', since: day, employer: 'player', pk: 'inn',
+            wage: Math.round(_num(def.wage) * 7 * 100) / 100, paid: null, prev,
+            inn: { q, r, type: property.type, role },
+        };
+        if (!h.crew || typeof h.crew !== 'object') h.crew = {};
+        if (!Array.isArray(h.crew[role])) h.crew[role] = [];
+        h.crew[role].push({ q: at.q, r: at.r, pid: p.id, name: Townsfolk.name(p), since: day });
+        h.staff[role] = _num(h.staff[role]) + 1;
+        h.at = { q, r };
+        return p;
+    },
+
+    /**
+     * Hire (+1) or let go (-1) one of the staff of a player's house.
+     * ctx = { world, q, r, player } makes the post a townsperson's: the best
+     * free one of the town (or ctx.pid); none free, the answer names who might
+     * be sent for from a nearby town (`far`), and ctx.far (a candidate's key
+     * 'q,r#pid') sends for them. Without a world (or a town with no roster)
+     * the post is a count, its wage the town's.
+     */
+    setStaff(property, role, delta, ctx = {}) {
         const def = (this.config().player.staff || {})[role];
         if (!def) return { ok: false, text: 'No such post.' };
         const h = this.hosp(property);
-        const n = _num(h.staff[role]) + (delta > 0 ? 1 : -1);
-        if (n < 0) return { ok: false, text: `You have no ${def.name.toLowerCase()} to let go.` };
-        if (n > _num(def.max, 9)) return { ok: false, text: `${property.name} has no work for another ${def.name.toLowerCase()}.` };
+        const world = ctx && ctx.world;
+        const q = ctx && Number.isFinite(ctx.q) ? ctx.q : (h.at ? h.at.q : null);
+        const r = ctx && Number.isFinite(ctx.r) ? ctx.r : (h.at ? h.at.r : null);
+        const real = !!(world && typeof world.getTile === 'function' && Number.isFinite(q) && Number.isFinite(r));
+        if (real) this._crewLive(world, property, q, r);
+        const noun = def.name.toLowerCase();
+        if (delta > 0) {
+            const coming = (Array.isArray(h.coming) ? h.coming : []).filter(c => c.role === role).length;
+            if (_num(h.staff[role]) + coming + 1 > _num(def.max, 9)) return { ok: false, text: `${property.name} has no work for another ${noun}.` };
+            if (!real) {
+                h.staff[role] = _num(h.staff[role]) + 1;
+                return { ok: true, text: `You hire a ${noun} (${def.wage} gold a day).` };
+            }
+            const pick = this.staffCandidates(world, role, q, r, 99, ctx.player || null);
+            if (!pick.at || !pick.at.folk) {
+                h.staff[role] = _num(h.staff[role]) + 1;
+                h.at = { q, r };
+                return { ok: true, text: `You hire a ${noun} (${def.wage} gold a day).` };
+            }
+            if (ctx.far) return this._sendForStaff(world, ctx.player, property, q, r, role, pick.at, String(ctx.far));
+            let p = ctx.pid != null ? pick.list.find(x => x.id === ctx.pid) : pick.list[0];
+            if (!p) {
+                if (ctx.pid != null) return { ok: false, text: 'They are not free to take the post.' };
+                const far = this.farStaff(world, role, pick.at, 3, ctx.player || null);
+                const town = pick.at.s.name || 'the town';
+                const tail = far.length ? ` ${far[0].name} of ${far[0].town} could be sent for (${far[0].days} day${far[0].days === 1 ? '' : 's'} on the road, ${Utils.formatGold(far[0].travel)}g for the journey).` : ' Nor is anyone in the towns near.';
+                return { ok: false, text: `No one in ${town} is free to take the post of ${noun}: every grown hand there has work.${tail}`, far };
+            }
+            p = this._takeOn(world, property, q, r, role, pick.at, p);
+            return { ok: true, text: `You take on ${Townsfolk.name(p)} of ${pick.at.s.name} as ${/^[aeiou]/i.test(noun) ? 'an' : 'a'} ${noun} (${def.wage} gold a day, into their own purse).`, pid: p.id };
+        }
+        const n = _num(h.staff[role]) - 1;
+        if (n < 0) return { ok: false, text: `You have no ${noun} to let go.` };
+        const named = h.crew && Array.isArray(h.crew[role]) ? h.crew[role] : [];
+        // (one kept only as a count, from an older save, goes first; then the last taken on)
+        if (named.length >= _num(h.staff[role]) && named.length && real) {
+            const idx = ctx.pid != null ? Math.max(0, named.findIndex(e => e.pid === ctx.pid)) : named.length - 1;
+            const e = named[idx];
+            const t = world.getTile(e.q, e.r);
+            const folk = t && t.settlement && t.settlement.folk;
+            const p = folk ? Townsfolk.get(folk, e.pid) : null;
+            if (p && p.job && p.job.employer === 'player') TownJobs.dismiss(world, folk, p, 'dismissed', ctx.player || null);
+            named.splice(idx, 1);
+            if (!named.length) delete h.crew[role];
+            h.staff[role] = n;
+            return { ok: true, text: `You let ${e.name || `a ${noun}`} go: back to look for work in town.` };
+        }
+        // (a named one is let go with the world at hand, so their job is given back)
+        if (named.length >= _num(h.staff[role]) && named.length) return { ok: false, text: `Tell ${named[named.length - 1].name || `your ${noun}`} yourself, at the house.` };
         h.staff[role] = n;
-        return { ok: true, text: delta > 0 ? `You hire a ${def.name.toLowerCase()} (${def.wage} gold a day).` : `You let a ${def.name.toLowerCase()} go.` };
+        return { ok: true, text: `You let a ${noun} go.` };
+    },
+
+    /** Those of nearby towns who might be sent for to fill a post nobody at home is free for (FarHire.find). */
+    farStaff(world, role, at, n = 3, player = null) {
+        if (!world || !at) return [];
+        const day = _day(world);
+        try {
+            return FarHire.find(world, at.q, at.r, (p) => this._freeForPost(p, day), { candidates: n, perTown: 1, player, role: 'staff' })
+                .map(c => ({ key: `${c.q},${c.r}#${c.id}`, id: c.id, name: c.name, town: c.town, q: c.q, r: c.r, days: c.days, travel: c.travel, dist: c.dist }));
+        } catch (e) {
+            return [];
+        }
+    },
+
+    /** Send for one of another town (key 'q,r#pid') to fill a post: the journey paid into their purse; taken on when they arrive. */
+    _sendForStaff(world, player, property, q, r, role, at, key) {
+        const def = (this.config().player.staff || {})[role] || {};
+        const m = /^(-?\d+),(-?\d+)#(-?\d+)$/.exec(key);
+        if (!m || !player) return { ok: false, text: 'No one to send for.' };
+        const day = _day(world);
+        const cands = FarHire.find(world, at.q, at.r, (p) => this._freeForPost(p, day), { candidates: 12, player, role: 'staff' });
+        const cand = cands.find(c => c.q === Number(m[1]) && c.r === Number(m[2]) && c.id === Number(m[3]));
+        if (!cand) return { ok: false, text: 'They are no longer free to come.' };
+        if (_num(player.gold) < cand.travel) return { ok: false, text: `The journey costs ${Utils.formatGold(cand.travel)}g; you have ${Utils.formatGold(_num(player.gold))}g.` };
+        const { at: from, p } = FarHire.person(world, { q: cand.q, r: cand.r, pid: cand.id });
+        FarHire.pay(player, from && from.folk, p, cand.travel, world);
+        Ledger.record(player, 'hospitalityCosts', -cand.travel);
+        const coming = FarHire.send(world, cand, { q: at.q, r: at.r, name: at.s.name }, 'innStaff', { role, inn: { q, r, type: property.type } });
+        const h = this.hosp(property);
+        if (!Array.isArray(h.coming)) h.coming = [];
+        h.coming.push(coming);
+        h.at = { q, r };
+        return { ok: true, text: `You send for ${cand.name} of ${cand.town} to be your ${String(def.name || role).toLowerCase()} (${Utils.formatGold(cand.travel)}g for the journey). They should arrive in ${cand.days} day${cand.days === 1 ? '' : 's'}.` };
+    },
+
+    /** A coming record's key (h.coming is kept on the house, not the player's farCalls book: FarHire.add never keys it). */
+    _comingKey(c) {
+        return (c && (c.key || (c.from && `${c.purpose || 'innStaff'}|${c.from.q},${c.from.r}#${c.from.pid}|${c.sent}`))) || null;
+    },
+
+    /** Call off a hand sent for (`key` their coming record's): they stay at home, the journey paid is theirs. → { ok, text } */
+    callOffStaff(world, property, key) {
+        const h = this.hosp(property);
+        const list = Array.isArray(h.coming) ? h.coming : [];
+        const c = list.find(x => this._comingKey(x) === key);
+        if (!c) return { ok: false, text: 'No one of that name is on the road to you.' };
+        FarHire.callOff(world, c);
+        h.coming = list.filter(x => x !== c);
+        if (!h.coming.length) delete h.coming;
+        return { ok: true, text: `You send word to ${c.name} not to come (what you paid for the journey is theirs).` };
+    },
+
+    /** A day of a player's house's staff: the dead and the gone dropped from their posts, those sent for taken on. → notices */
+    _staffDay(world, player, property, q, r) {
+        const notices = [];
+        const h = this.hosp(property);
+        h.at = { q, r };
+        this._crewLive(world, property, q, r, notices);
+        if (!Array.isArray(h.coming) || !h.coming.length) return notices;
+        const keep = [];
+        for (const c of h.coming) {
+            if (!FarHire.due(world, c)) { keep.push(c); continue; }
+            let got = null;
+            try { got = FarHire.arrive(world, c, { player, why: 'sent for' }); } catch (e) { got = null; }
+            const def = (this.config().player.staff || {})[c.role] || {};
+            const noun = String(def.name || c.role).toLowerCase();
+            if (!got || !got.p) {
+                notices.push({ icon: '🧳', title: property.name || 'Your House', text: `${c.name}, sent for to be your ${noun}, never came.`, type: 'warning' });
+                continue;
+            }
+            const at = { q: c.to.q, r: c.to.r, s: got.s, folk: got.folk };
+            if (_num(h.staff[c.role]) >= _num(def.max, 9) || !this._freeForPost(got.p, _day(world))) {
+                notices.push({ icon: '🧳', title: property.name || 'Your House', text: `${c.name} has come to ${got.s.name}, but the post of ${noun} is filled; they settle in town.`, type: 'info' });
+                continue;
+            }
+            this._takeOn(world, property, q, r, c.role, at, got.p);
+            notices.push({ icon: def.icon || '🧳', title: property.name || 'Your House', text: `${c.name} has come from ${c.from.town} and takes up the post of ${noun}.`, type: 'success' });
+        }
+        if (keep.length) h.coming = keep;
+        else delete h.coming;
+        return notices;
     },
 
     /** Scrub the house top to bottom yourself: cleanliness up, energy down. */
@@ -983,6 +1318,9 @@ export const Hospitality = {
         const occ = property.underConstruction ? {} : this.occupancy(world, player, tile.q, tile.r);
         return {
             view, staff: { ...h.staff }, clean: Math.round(h.clean), priceMult: h.priceMult,
+            // (who holds each post, and who is on the road to one)
+            crew: Object.fromEntries(Object.entries(h.crew || {}).map(([k, list]) => [k, (list || []).map(e => ({ name: e.name, pid: e.pid, since: e.since }))])),
+            coming: (h.coming || []).map(c => ({ role: c.role, name: c.name, from: c.from && c.from.town, arrives: c.arrives, key: this._comingKey(c) })),
             demand: Math.round(this.demand(world, tile.q, tile.r) * 10) / 10,
             forecast: _num(occ[view.id]), lastWeek: h.lastWeek || null, today: { guests: h.guests, takings: h.takings, costs: h.costs },
             rivals: others.map(v => ({ name: v.name, kind: v.kindName, stars: v.stars, priceMult: v.priceMult, guests: _num(occ[v.id]), rooms: v.rooms })),
@@ -1078,6 +1416,8 @@ export const Hospitality = {
             for (const ref of player.properties || []) {
                 if (!this.isKind(ref.type)) continue;
                 const p = this._playerPropsAt(world, ref.q, ref.r).find(x => x.type === ref.type);
+                // (the staff: the dead and the gone dropped from their posts, those sent for taken on)
+                if (p) notices.push(...this._staffDay(world, player, p, ref.q, ref.r));
                 if (p && p.hosp && p.hosp.notices && p.hosp.notices.length) notices.push(...p.hosp.notices.splice(0));
             }
         }

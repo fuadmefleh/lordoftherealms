@@ -56,7 +56,8 @@ Object.assign(InnerMap, {
      */
     _millByWater(tiles, worldTile, worldQ, worldR, opts = {}) {
         const settlement = worldTile && worldTile.settlement;
-        if (!settlement || !CustomBuildings.isLoaded()) return null;
+        // (the designs, their images or not: a survey of the town's room lays the mill as its map does)
+        if (!settlement || !CustomBuildings.defsReady()) return null;
         const H = tiles.length, W = H ? tiles[0].length : 0;
         if (!W) return null;
         let anyWater = false;

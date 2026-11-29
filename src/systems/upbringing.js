@@ -33,6 +33,7 @@ import { Relationships } from './relationships.js';
 import { Economy } from '../world/economy.js';
 import { MoneySupply } from '../world/moneySupply.js';
 import { GreatWorks } from './greatWorks.js';
+import { Ledger } from './ledger.js';
 
 const STATS = ['strength', 'charisma', 'intelligence', 'faith', 'luck'];
 const SKILLS = ['commerce', 'combat', 'leadership', 'diplomacy', 'stealth', 'cartography'];
@@ -181,6 +182,7 @@ export const Upbringing = {
         const cost = _num(def.hireCost);
         if ((player.gold || 0) < cost) return { success: false, reason: `The ${def.name} wants ${cost} gold up front.` };
         player.gold -= cost;
+        Ledger.record(player, 'schools', -cost);
         Upbringing._feeToRealm(player, world, cost);
         up.tutor = {
             kind: 'court', id: def.id, name: def.name, icon: def.icon || '👨‍🏫', focus: def.focus || null,
@@ -363,6 +365,7 @@ export const Upbringing = {
             } else if (t.kind === 'court' && t.wage > 0) {
                 if ((player.gold || 0) >= t.wage) {
                     player.gold -= t.wage;
+                    Ledger.record(player, 'schools', -t.wage);
                     Upbringing._feeToRealm(player, world, t.wage);
                 } else leave = `Unpaid, the ${t.name} leaves ${child.firstName}'s service.`;
             }

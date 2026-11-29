@@ -104,7 +104,8 @@ describe('the head as a person', () => {
         expect(RivalHouses.mood(rival, world).id).toBe('calm');
         // With no mood on them, a weighty memory opens the talk
         RivalHouses.remember(rival, world, 'attacked');
-        expect(RivalAudience.greeting(player, world, rival)).toContain(RivalAudience.voice().recall.attacked);
+        const greet = RivalAudience.greeting(player, world, rival);
+        expect(RivalAudience.voice().recall.attacked.some(l => greet.includes(l))).toBe(true);
     }, 120000);
 });
 
@@ -136,8 +137,8 @@ describe('talk', () => {
         RivalHouses.remember(rival, world, 'insult');
         RivalHouses.remember(rival, world, 'gift', '80g');
         const lines = RivalAudience.topic(player, world, rival, 'you').lines.join(' ');
-        expect(lines).toMatch(/Shall I tell you why\? Your insult before the crowd\./);
-        expect(lines).toMatch(/Though I grant you your gift of gold \(80g\)\./);
+        expect(lines).toMatch(/Your insult before the crowd\./);
+        expect(lines).toMatch(/your gift of gold \(80g\)/);
     }, 120000);
 
     it('speaks of other Houses as they regard them', () => {
@@ -146,9 +147,10 @@ describe('talk', () => {
         const { player, world } = game;
         const [a, b] = rivalsOf(game);
         RivalHouses.bond(a, b, -200);
-        expect(RivalAudience.houseLine(player, world, a, b)).toMatch(/snakes/);
+        const said = (key) => RivalAudience.voice().topics.otherHouse[key].map(l => RivalAudience.fill(l, RivalAudience.vars(player, world, a, { other: b.name })));
+        expect(said('enemy')).toContain(RivalAudience.houseLine(player, world, a, b));
         RivalHouses.bond(a, b, 300);
-        expect(RivalAudience.houseLine(player, world, a, b)).toMatch(/Family/);
+        expect(said('ally')).toContain(RivalAudience.houseLine(player, world, a, b));
     }, 120000);
 });
 

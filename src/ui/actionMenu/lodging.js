@@ -13,6 +13,8 @@ import { BTN_GOLD, BTN_PLAIN, BTN_OFF, BTN_RED, CARD, esc, panelTabs } from './u
 import { Utils } from '../../core/utils.js';
 
 let _tab = 'stay';
+// (no one free in town for a post: those of nearby towns who might be sent for — Hospitality.setStaff's far)
+let _far = null;
 
 function act(label, args, style = BTN_PLAIN, title = '') {
     return `<button data-am-act="lodgingAct" data-am-args='${esc(JSON.stringify(args))}' style="${style}"${title ? ` title="${esc(title)}"` : ''}>${label}</button>`;
@@ -158,6 +160,18 @@ Object.assign(ActionMenu, {
             html += n < (def.max || 9) ? act('Hire', ['staff', v.id, role, 1]) : off('Hire', 'No work for more');
             html += n > 0 ? act('Let go', ['staff', v.id, role, -1], BTN_RED) : off('Let go', 'None to let go');
             html += '</span></div>';
+            // (who holds the post — townsfolk of the town — and who is on the road to it)
+            const who = (rep.crew && rep.crew[role]) || [];
+            const road = (rep.coming || []).filter(c => c.role === role);
+            if (who.length || road.length) html += `<div style="font-size:10px; color:#aaa; padding:0 0 3px 18px;">${who.map(e => esc(e.name)).join(', ')}${road.length ? `${who.length ? ' · ' : ''}on the road: ${road.map(c => `${esc(c.name)} from ${esc(c.from || 'afar')}`).join(', ')}` : ''}</div>`;
+            // (one on the road can still be told not to come)
+            const callable = road.filter(c => c.key);
+            if (callable.length) html += `<div style="padding:0 0 4px 18px;">${callable.map(c => act(`✋ Call off ${esc(c.name)}`, ['staffCallOff', v.id, c.key], BTN_PLAIN, 'They stay at home; what you paid for the journey is theirs')).join('')}</div>`;
+            if (_far && _far.id === v.id && _far.role === role && _far.list.length) {
+                html += '<div style="padding:0 0 4px 18px;">';
+                for (const c of _far.list) html += act(`Send for ${esc(c.name)} of ${esc(c.town)} (${Utils.formatGold(c.travel)}g, ${c.days}d)`, ['staffFar', v.id, role, c.key], BTN_PLAIN, `${c.dist} hexes off`);
+                html += '</div>';
+            }
         }
         if (rep.rivals.length) {
             html += '<div style="font-weight:bold; margin-top:8px;">The competition</div>';
@@ -203,7 +217,12 @@ Object.assign(ActionMenu, {
         if (!v || v.owner !== 'player') { show(null, { ok: false, text: 'That is not your house.' }); return; }
         let res = { ok: false, text: '' };
         if (op === 'price') res = Hospitality.setPrice(v._prop, b);
-        else if (op === 'staff') res = Hospitality.setStaff(v._prop, b, c);
+        else if (op === 'staff' || op === 'staffFar') {
+            const ctx = { world, player, q: v.q, r: v.r, ...(op === 'staffFar' ? { far: c } : {}) };
+            res = Hospitality.setStaff(v._prop, b, op === 'staffFar' ? 1 : c, ctx);
+            _far = res.far && res.far.length ? { id: a, role: b, list: res.far } : null;
+        }
+        else if (op === 'staffCallOff') { res = Hospitality.callOffStaff(world, v._prop, b); _far = null; }
         else if (op === 'scrub') res = Hospitality.scrub(player, v._prop);
         _tab = 'run';
         game.ui.updateStats(player, world);

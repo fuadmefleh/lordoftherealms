@@ -175,5 +175,62 @@
             "prestige": 100,
             "npc": { "days": 1800, "cost": 7000, "stability": 6 }
         }
+    },
+    "folk": {
+        "_doc": "Salon clients are townsfolk of the salon's town, then of the nearest towns (Patronage._folkSalon; at most 'far' of them, their journey added to the fee). A person's fit for a profession = jobs[person.job.id] + roles[role] + traits[temper] + lettered (if they read) + master (a master of a listed trade); below minFit they are not asked; needLettered: only those who read. Skill = 1 + fit x skillPerFit + a little of their own. Their temper sets the temperament and ambition (temperaments / ambitions), else a hash of the person. Fee and stipends go into their purse.",
+        "minAge": 20,
+        "maxAge": 70,
+        "minFit": 3,
+        "master": 2,
+        "skillPerFit": 0.55,
+        "jitter": 3,
+        "far": 2,
+        "professions": {
+            "artist": {
+                "jobs": { "weaver": 3, "tailor": 2, "carpenter": 3, "mason": 3, "smith": 2, "cobbler": 2, "brewer": 1 },
+                "roles": { "noble": 1 },
+                "traits": { "curious": 1, "witty": 1, "jovial": 1, "bold": 1 },
+                "lettered": 0
+            },
+            "scholar": {
+                "jobs": { "scribe": 4, "healer": 1 },
+                "roles": { "priest": 3, "noble": 2, "merchant": 1 },
+                "traits": { "curious": 2, "quiet": 1, "cautious": 1 },
+                "lettered": 2,
+                "needLettered": true
+            },
+            "architect": {
+                "jobs": { "mason": 5, "carpenter": 4, "miller": 1 },
+                "roles": { },
+                "traits": { "cautious": 1, "stern": 1, "stubborn": 1 },
+                "lettered": 1
+            },
+            "physician": {
+                "jobs": { "healer": 6 },
+                "roles": { "priest": 2 },
+                "traits": { "kind": 1, "cautious": 1 },
+                "lettered": 1
+            },
+            "chronicler": {
+                "jobs": { "scribe": 4 },
+                "roles": { "priest": 3, "noble": 2, "merchant": 1 },
+                "traits": { "curious": 1, "witty": 1, "quiet": 1 },
+                "lettered": 2,
+                "needLettered": true
+            }
+        },
+        "temperaments": {
+            "quiet": "diligent",
+            "cautious": "diligent",
+            "curious": "mercurial",
+            "witty": "mercurial",
+            "stern": "proud",
+            "stubborn": "proud",
+            "kind": "devoted",
+            "generous": "devoted",
+            "jovial": "restless",
+            "bold": "restless"
+        },
+        "ambitions": { "bold": "glory", "witty": "fame", "jovial": "fame", "curious": "mastery", "stubborn": "mastery", "stern": "glory" }
     }
 }

@@ -181,12 +181,24 @@ Object.assign(ActionMenu, {
         if (st.hire) {
             const def = Household.roleDef(st.hire) || {};
             const list = Household.candidates(player, world, home.key, st.hire);
-            html += rowList(list.map(c => ({
-                icon: def.icon, name: esc(c.name), desc: `${esc(c.was ? `now ${c.was}; ` : '')}skill ${'★'.repeat(c.skill)}${'☆'.repeat(Math.max(0, 5 - c.skill))}`,
+            const stars = c => `skill ${'★'.repeat(c.skill)}${'☆'.repeat(Math.max(0, 5 - c.skill))}`;
+            const here = list.filter(c => !c.far);
+            const far = list.filter(c => c.far);
+            html += here.length ? rowList(here.map(c => ({
+                icon: def.icon, name: esc(c.name), desc: `${esc(c.was ? `now ${c.was}; ` : '')}${stars(c)}`,
                 side: `${price(c.wage, player.gold >= c.wage)}<small>/day</small>`,
                 off: !v.atHome, why: `You hire in ${esc(home.town || 'the town')} itself.`,
                 act: 'householdAct', args: ['hire', st.hire, c.id],
-            })), `${def.icon || ''} Who would serve as ${esc((def.name || st.hire).toLowerCase())}`);
+            })), `${def.icon || ''} Who would serve as ${esc((def.name || st.hire).toLowerCase())}`)
+                : sectionHead(`${def.icon || ''} In ${esc(home.town || 'town')}`) + `<div style="${NOTE}">No one in ${esc(home.town || 'the town')} would take the place.</div>`;
+            if (far.length) {
+                html += rowList(far.map(c => ({
+                    icon: '🧳', name: `Send for ${esc(c.name)} of ${esc(c.town)}`,
+                    desc: `${esc(c.was ? `now ${c.was}; ` : '')}${stars(c)} · ${Utils.formatGold(c.wage)}g/day once here · ${c.days} day${c.days === 1 ? '' : 's'} on the road`,
+                    side: price(c.travel, player.gold >= c.travel), off: player.gold < c.travel, why: `Their journey comes to ${Utils.formatGold(c.travel)}g.`,
+                    act: 'householdAct', args: ['hire', st.hire, c.id],
+                })), '🧳 From other towns (their journey paid now, into their purse)');
+            }
             html += rowList([{ icon: '↩', name: 'Back', act: 'householdAct', args: ['hireBack'] }]);
             return html;
         }
@@ -203,6 +215,18 @@ Object.assign(ActionMenu, {
             ].map(([op, label]) => `<button class="pk-chip" style="cursor:pointer;" data-am-act="householdAct" data-am-args='${esc(JSON.stringify([op, s.id]))}'>${label}</button>`).join(' ')}</div>`);
         }
         html += rows.length ? rowList(rows, '🧹 In your service') : sectionHead('🧹 In your service') + `<div style="${NOTE}">No one yet.</div>`;
+        const coming = Household.coming(player, home.key);
+        if (coming.length) {
+            html += rowList(coming.map(c => {
+                const def = Household.roleDef(c.role) || {};
+                const left = Math.max(0, _num(c.arrives) - _num(world && world.day));
+                return {
+                    icon: '🧳', name: `${esc(c.name)}, ${esc((def.name || c.role).toLowerCase())}`,
+                    desc: `On the road from ${esc(c.from.town || 'afar')}: ${left ? `${left} day${left === 1 ? '' : 's'} more` : 'any hour now'} · click to call it off`,
+                    side: `${price(c.wage)}<small>/day</small>`, act: 'householdAct', args: ['callOff', c.key],
+                };
+            }), '🧳 On the way');
+        }
         html += rowList(Household.ROLES.map(role => {
             const def = Household.roleDef(role) || {};
             return { icon: def.icon, name: `Hire a ${esc((def.name || role).toLowerCase())}`, desc: esc(def.desc || ''), side: `~${Utils.formatGold(def.wage)}g/day`, act: 'householdAct', args: ['hireRole', role] };
@@ -290,6 +314,7 @@ Object.assign(ActionMenu, {
             case 'unmark': res = Household.unmark(player, key, a); break;
             case 'hireRole': st.hire = a; break;
             case 'hireBack': st.hire = null; break;
+            case 'callOff': res = Household.callOff(player, world, a); break;
             case 'hire': res = Household.hire(player, world, key, a, b); if (res.success) st.hire = null; break;
             case 'praise': res = Household.praise(player, world, key, a); break;
             case 'raise': res = Household.raiseWage(player, world, key, a); break;

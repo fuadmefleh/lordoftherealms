@@ -5,6 +5,7 @@
 // Wilderness/anywhere actions → wildernessActions.js
 // ============================================
 
+import { BuildCarts } from '../buildCarts.js';
 import { BountyHunting } from '../../systems/bountyHunting.js';
 import { Hex } from '../../core/hex.js';
 import { Colonization } from '../../world/colonization.js';
@@ -27,6 +28,9 @@ import { PlayerEconomy } from '../playerEconomy.js';
 import { Distribution } from '../distribution.js';
 import { PlayerMilitary } from '../playerMilitary.js';
 import { PlayerReligion } from '../playerReligion.js';
+import { TempleKeeping } from '../templeKeeping.js';
+import { FarCalls } from '../farCalls.js';
+import { FaithClergy } from '../faithClergy.js';
 import { Quests } from '../../systems/quests.js';
 import { Achievements } from '../../systems/achievements.js';
 import { Petitions } from '../../systems/petitions.js';
@@ -454,6 +458,9 @@ export const PlayerActions = {
         // ...and where each plan sends it: shares to other properties, stores,
         // holdings and markets, by hired carters (player/distribution.js)
         results.distribution = Distribution.processDay(world, player);
+        // ...and building goods carted from a store-room to a site or another store-room (player/buildCarts.js)
+        const carts = BuildCarts.processDay(world, player);
+        if (carts.notices.length) results.distribution = { ...(results.distribution || {}), notices: [...((results.distribution && results.distribution.notices) || []), ...carts.notices] };
 
         // Collect faith income
         results.faithIncome = PlayerReligion.collectFaithIncome(player, world);
@@ -479,6 +486,14 @@ export const PlayerActions = {
 
         // Religious building yields (pilgrim gold, relic renown, oracle scholarship)
         results.religiousYields = PlayerReligion.applyBuildingYields(player, world);
+        // ...and the temples raised to a world faith (consecrated once finished: the realm's temples, standing)
+        results.worldFaithTemples = PlayerReligion.worldFaithDaily(player, world);
+        // ...their keepers paid, the faithful's offerings into the coffers (player/templeKeeping.js)
+        results.templeKeeping = TempleKeeping.processDay(player, world);
+        // ...and everyone else sent for from afar, arriving (player/farCalls.js)
+        results.farCalls = FarCalls.processDay(player, world);
+        // ...the clergy of the player's own faith: stipends, sermons, missions (player/faithClergy.js)
+        results.faithClergy = FaithClergy.processDay(player, world);
 
         // Update blessings
         results.blessingsExpired = PlayerReligion.updateBlessings(player);
@@ -546,7 +561,8 @@ export const PlayerActions = {
         }
 
         // Process title duties daily
-        if (typeof Titles !== 'undefined' && player.currentTitle) {
+        // (and arrears of office pay still paid, and told, once the office is laid down)
+        if (typeof Titles !== 'undefined' && (player.currentTitle || player.titlePayOwed || player.titlePayNews)) {
             Titles.initialize(player);
             results.titleUpdate = Titles.processDaily(player, world);
         }

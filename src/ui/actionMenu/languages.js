@@ -71,7 +71,7 @@ Object.assign(ActionMenu, {
         const t = player.translator;
         if (t) {
             html += rowList([{
-                icon: '🤝', name: `Dismiss ${esc(t.name)}`, desc: `In your service since day ${t.since}: ${t.tongues.map(x => esc(Cultures.languageName(x))).join(', ')}`,
+                icon: '🤝', name: `Dismiss ${esc(t.name)}`, desc: `${t.arrives != null ? `On the road from ${esc(t.town || 'afar')}, due day ${t.arrives}` : `In your service since day ${t.since}`}: ${t.tongues.map(x => esc(Cultures.languageName(x))).join(', ')}`,
                 side: `${Utils.formatGold(t.wage)}g/day`, act: 'languagesAct', args: ['dismiss'],
             }], 'Interpreter');
         } else if (s) {
@@ -79,7 +79,7 @@ Object.assign(ActionMenu, {
             if (offer) {
                 const ok = (player.gold || 0) >= offer.hire;
                 html += rowList([{
-                    icon: '🤝', name: `Hire ${esc(offer.name)}`, desc: `Speaks ${offer.tongues.map(x => esc(Cultures.languageName(x))).join(', ')}; then ${Utils.formatGold(offer.wage)}g a day`,
+                    icon: '🤝', name: `Hire ${esc(offer.name)}`, desc: `${offer.role ? `${esc(offer.role)} of ${esc(offer.town)}${offer.far ? ` — none here speaks your tongue; sent for, ${offer.days} day(s) on the road (the journey in the fee)` : ''} · ` : ''}Speaks ${offer.tongues.map(x => esc(Cultures.languageName(x))).join(', ')}; then ${Utils.formatGold(offer.wage)}g a day`,
                     side: price(offer.hire, ok), off: !ok, why: `Needs ${Utils.formatGold(offer.hire)}g.`, act: 'languagesAct', args: ['hire'],
                 }], 'Interpreter');
             }

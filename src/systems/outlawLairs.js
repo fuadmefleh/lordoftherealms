@@ -61,6 +61,8 @@ import { Underworld } from './underworld.js';
 import { Names } from '../core/names.js';
 import { Economy } from '../world/economy.js';
 import { MoneySupply } from '../world/moneySupply.js';
+import { Ledger } from './ledger.js';
+import { Manpower } from './manpower.js';
 
 const WATER = new Set(['ocean', 'deep_ocean', 'coast', 'lake', 'sea']);
 const TYPE_WEIGHT = { village: 3, hamlet: 3, town: 2, city: 1, capital: 0.4 };
@@ -378,7 +380,7 @@ export const OutlawLairs = {
         return out;
     },
 
-    _makeLeader(kindId, h, gen = 1) {
+    _makeLeader(kindId, h, gen = 1, man = null) {
         const L = OutlawLairs.data().leaders || {};
         const k = OutlawLairs.kind(kindId) || {};
         const traits = Object.entries(L.traits || {});
@@ -392,11 +394,111 @@ export const OutlawLairs = {
             const first = L.first || ['Hask'];
             const ep = L.epithets || ['the Red'];
             const titles = k.titles || ['Captain'];
-            name = `${titles[(h >>> 4) % titles.length]} ${first[(h >>> 8) % first.length]} ${ep[(h >>> 12) % ep.length]}`;
+            // (one of the band's own men, where his town keeps a roster: a real man of the country)
+            const given = man && man.p && man.p.first ? man.p.first : first[(h >>> 8) % first.length];
+            name = `${titles[(h >>> 4) % titles.length]} ${given} ${ep[(h >>> 12) % ep.length]}`;
             pool = traits.filter(([, t]) => !t.beastOnly).map(([id]) => id);
         }
         const trait = pool.length ? pool[(h >>> 16) % pool.length] : null;
-        return { name, trait, gen, slain: false, slainBy: null, slainDay: null };
+        const out = { name, trait, gen, slain: false, slainBy: null, slainDay: null };
+        if (man && man.p && !k.beasts) out.person = { q: man.q, r: man.r, pid: man.p.id };
+        return out;
+    },
+
+    /** Recruiting tuning: where the men come from and what they are paid to join. */
+    recruitCfg() {
+        return { radius: 12, share: 0.05, minPop: 40, fee: 2, minFound: 8, debtCap: 10, ...(OutlawLairs.config().recruit || {}) };
+    },
+
+    /** Poor, lawless, small towns give men first (nearest among them). */
+    _recruitScore(world) {
+        return (s, d) => {
+            const k = _kingdom(world, s.kingdom);
+            const stab = k ? _num(k.stability, 60) : 30;
+            return (100 - stab) / 25 + (TYPE_WEIGHT[s.type] || 1.5) / 3 - d * 0.25 - OutlawLairs._lawful(k) * 2;
+        };
+    },
+
+    /** Draw up to n men for a lair (or one to be) at (q, r) → Manpower part. */
+    _drawMen(world, q, r, n, tag, to) {
+        const R = OutlawLairs.recruitCfg();
+        return Manpower.draw(world, q, r, n, {
+            radius: R.radius, share: R.share, minPop: R.minPop, score: OutlawLairs._recruitScore(world),
+            mode: 'away', tag, to, gender: 'male', day: _day(world),
+        });
+    },
+
+    isBeasts(lair) {
+        return !!(lair && (OutlawLairs.kind(lair.kind) || {}).beasts);
+    },
+
+    /** The men's book (lair.men): an older save's band is men of no known town. */
+    _ensureMen(lair) {
+        if (!lair || OutlawLairs.isBeasts(lair)) return;
+        if (!Array.isArray(lair.men)) lair.men = [];
+        const have = Manpower.count(lair.men);
+        const want = Math.round(_num(lair.strength));
+        if (want > have) Manpower.add(lair.men, Manpower.unknown(want - have));
+    },
+
+    /**
+     * Men out of the nearest poor towns join the band, each paid his joining
+     * share out of the hoard (spent in his town). → men joined
+     */
+    _recruit(world, lair, n) {
+        if (OutlawLairs.isBeasts(lair)) return 0;
+        OutlawLairs._ensureMen(lair);
+        const R = OutlawLairs.recruitCfg();
+        const k = OutlawLairs.kind(lair.kind) || {};
+        const fee = Math.max(0, _num(R.fee, 2));
+        let want = Math.min(Math.floor(_num(n)), Math.floor(_num(k.maxStrength, 160) - _num(lair.strength)));
+        if (fee > 0) want = Math.min(want, Math.floor(_num(lair.hoard.gold) / fee));
+        if (!(want > 0)) return 0;
+        const part = OutlawLairs._drawMen(world, lair.q, lair.r, want, `lair${lair.id}`, lair.name);
+        if (!(part.n > 0)) return 0;
+        for (const e of part.from) {
+            const pay = Math.min(_num(lair.hoard.gold), fee * e.n);
+            if (!(pay > 0)) continue;
+            const paid = Economy.payTown(_liveSettlement(world, e.q, e.r), pay) || (OutlawLairs._spend(world, lair, pay) ? pay : 0);
+            lair.hoard.gold = Math.round((_num(lair.hoard.gold) - paid) * 100) / 100;
+        }
+        lair.hoard.gold = Math.round((_num(lair.hoard.gold) + part.carried) * 100) / 100;
+        Manpower.add(lair.men, part);
+        lair.strength = Math.round((_num(lair.strength) + part.n) * 100) / 100;
+        return part.n;
+    },
+
+    /**
+     * The band is fewer than its book says (men fell, or slipped away): the
+     * difference is buried ('died') or goes home ('home'). → men shed
+     */
+    _shed(world, lair, how = 'died', cause = 'fell with the outlaws') {
+        if (!lair || OutlawLairs.isBeasts(lair) || !Array.isArray(lair.men)) return 0;
+        const over = Manpower.count(lair.men) - Math.max(0, Math.round(_num(lair.strength)));
+        if (!(over > 0)) return 0;
+        const gone = Manpower.split(lair.men, over);
+        return how === 'home'
+            ? Manpower.home(world, gone, { near: lair, from: lair.name })
+            : Manpower.bury(world, gone, cause);
+    },
+
+    /** A slain leader dies on his town's roster too (once). */
+    _leaderFate(world, lair) {
+        const L = lair && lair.leader;
+        if (!L || !L.slain || !L.person || L.person.dead) return;
+        L.person.dead = true;
+        Manpower.bury(world, [{ q: L.person.q, r: L.person.r, n: 1, pids: [L.person.pid] }], `slain as chief of ${lair.name}`);
+    },
+
+    /** A named man of the band to lead it, or null. */
+    _bandMan(world, lair) {
+        for (const e of lair.men || []) {
+            for (const pid of e.pids || []) {
+                const hit = Manpower.person(world, e, pid);
+                if (hit && hit.p && hit.p.died == null) return { p: hit.p, q: e.q, r: e.r };
+            }
+        }
+        return null;
     },
 
     /** Raise a lair at a candidate place. Deterministic (hash-picked names, strength, hoard). */
@@ -408,11 +510,21 @@ export const OutlawLairs = {
         const nouns = k.nouns || ['Lair'];
         let name = `${places[h % places.length]} ${nouns[(h >>> 5) % nouns.length]}`;
         if (st.lairs.some(l => l.name === name)) name = `Old ${name}`;
-        const goods = {};
-        for (const [id, rng] of Object.entries((k.hoard && k.hoard.goods) || {})) {
-            const n = _range(rng, _hash(`${h}:${id}`));
-            if (n > 0) goods[id] = n;
+        // The men come out of the poor, lawless towns about (their head counts, and
+        // the named among them off the rosters); the hoard is what they carried.
+        // No goods are conjured: what the band holds it takes on the road.
+        const want = _range(k.strength || [20, 30], h >>> 3);
+        let part = null;
+        if (!k.beasts) {
+            part = OutlawLairs._drawMen(world, c.q, c.r, want, `lair${st.nextId}`, name);
+            if (part.n < _num(OutlawLairs.recruitCfg().minFound, 8)) {
+                // (too few would go: they stay at home, their savings with them, and no lair forms here)
+                Manpower.unDraw(world, part, { near: c });
+                return null;
+            }
         }
+        const man = part && part.people.length
+            ? part.people.slice().sort((a, b) => _num(a.p.born) - _num(b.p.born) || a.p.id - b.p.id)[0] : null;
         const lair = {
             id: st.nextId++,
             kind: c.kind,
@@ -421,10 +533,11 @@ export const OutlawLairs = {
             kingdomId: c.kingdomId,
             wild: !!c.wild,
             founded: day,
-            strength: _range(k.strength || [20, 30], h >>> 3),
+            strength: part ? part.n : want,
             notoriety: 5,
-            hoard: { gold: _range((k.hoard && k.hoard.gold) || [30, 60], h >>> 7), goods },
-            leader: OutlawLairs._makeLeader(c.kind, h, 1),
+            hoard: { gold: part ? part.carried : 0, goods: {} },
+            recruitDebt: 0,
+            leader: OutlawLairs._makeLeader(c.kind, h, 1, man),
             leaderlessUntil: null,
             parties: [],
             status: 'active',
@@ -437,8 +550,7 @@ export const OutlawLairs = {
             raids: 0,
             log: [],
         };
-        // (the band's first takings come out of the nearest town's purse: no coin from nothing)
-        lair.hoard.gold = Math.round(Economy.drawNearest(world, lair.q, lair.r, lair.hoard.gold, { kid: lair.kingdomId }) * 100) / 100;
+        if (part) lair.men = part.from;
         st.lairs.push(lair);
         st.stats.formed++;
         return lair;
@@ -453,7 +565,9 @@ export const OutlawLairs = {
             const pool = OutlawLairs.candidates(world, st).slice(0, Math.max(1, _num(cfg.candidatePool, 12)));
             if (!pool.length) break;
             const pick = pool[_hash(`${_seed(world)}:form:${_day(world)}:${st.nextId}`) % pool.length];
-            made.push(OutlawLairs._create(world, st, pick));
+            const lair = OutlawLairs._create(world, st, pick);
+            if (lair) made.push(lair);
+            else st.nextId++; // (none would go there: the next try is another place)
         }
         return made;
     },
@@ -502,6 +616,8 @@ export const OutlawLairs = {
 
         for (const lair of st.lairs) {
             if (lair.status !== 'active') continue;
+            OutlawLairs._ensureMen(lair);
+            OutlawLairs._leaderFate(world, lair);
             OutlawLairs._syncParties(world, player, st, lair, units, out);
             if (lair.status !== 'active') continue;
             OutlawLairs._grow(world, player, st, lair, out);
@@ -548,6 +664,8 @@ export const OutlawLairs = {
                 // Broken in the field: by the player, a patrol, a holding's walls
                 const byPlayer = !!(unit && unit.slainByPlayer);
                 lair.strength = Math.max(0, _num(lair.strength) - _num(p.strength) * (byPlayer ? 1 : 0.6));
+                // (the fallen are dead on their towns' rosters; the stragglers made it back)
+                OutlawLairs._shed(world, lair, 'died', 'cut down riding with outlaws');
                 lair.parties.splice(i, 1);
                 if (byPlayer) {
                     st.stats.partiesBroken++;
@@ -631,8 +749,27 @@ export const OutlawLairs = {
             // (the blades, the men's hire and their drink are bought in the nearest town)
             if (OutlawLairs._spend(world, lair, over)) lair.hoard.gold = cap;
         }
-        lair.strength = Utils.clamp(_num(lair.strength) + rate, 0, _num(k.maxStrength, 160));
-        lair.strength = Math.round(lair.strength * 100) / 100;
+        if (k.beasts) {
+            // (a den breeds: the beasts are the wild's own)
+            lair.strength = Utils.clamp(_num(lair.strength) + rate, 0, _num(k.maxStrength, 160));
+            lair.strength = Math.round(lair.strength * 100) / 100;
+        } else {
+            // Men, not a rate: the band's pull builds up, and when it comes to a
+            // man he walks in from a poor town about, paid from the hoard to join;
+            // a band in decline (infighting, a lawful lord) loses men to home
+            const R = OutlawLairs.recruitCfg();
+            const cap2 = Math.max(1, _num(R.debtCap, 10));
+            lair.recruitDebt = Utils.clamp(_num(lair.recruitDebt) + rate, -cap2, cap2);
+            if (lair.recruitDebt >= 1) {
+                lair.recruitDebt -= OutlawLairs._recruit(world, lair, Math.floor(lair.recruitDebt));
+            } else if (lair.recruitDebt <= -1) {
+                const n = Math.min(Math.floor(-lair.recruitDebt), Math.floor(_num(lair.strength)));
+                lair.recruitDebt += n;
+                lair.strength = Math.max(0, Math.round((_num(lair.strength) - n) * 100) / 100);
+                OutlawLairs._shed(world, lair, 'home');
+            }
+            lair.recruitDebt = Math.round(lair.recruitDebt * 1000) / 1000;
+        }
 
         const before = _num(lair.notoriety);
         lair.notoriety = Math.max(0, Math.round((before - _num(N.decay, 0.04)) * 100) / 100);
@@ -641,7 +778,7 @@ export const OutlawLairs = {
         if (lair.leader.slain && lair.leaderlessUntil != null && day >= lair.leaderlessUntil) {
             if (lair.strength >= _num((cfg.raids || {}).minGarrison, 12)) {
                 const gen = _num(lair.leader.gen, 1) + 1;
-                lair.leader = OutlawLairs._makeLeader(lair.kind, _hash(`${_seed(world)}:${lair.id}:leader:${gen}`), gen);
+                lair.leader = OutlawLairs._makeLeader(lair.kind, _hash(`${_seed(world)}:${lair.id}:leader:${gen}`), gen, OutlawLairs._bandMan(world, lair));
                 lair.leaderlessUntil = null;
                 OutlawLairs._log(lair, world, `${lair.leader.name} now leads ${lair.name}.`);
                 if (lair.known) out.notices.push({ icon: k.icon || '🏕️', title: 'A New Outlaw Chief', text: `${lair.leader.name} has taken ${lair.name} in hand.`, type: 'warning' });
@@ -680,6 +817,7 @@ export const OutlawLairs = {
             if (cut > 0) {
                 lair.hoard.gold -= cut;
                 player.gold = _num(player.gold) + cut;
+                Ledger.record(player, 'racket', cut);
                 st.stats.allyGold += cut;
                 out.notices.push({ icon: '🗝️', title: 'Your Cut', text: `A rider from ${lair.name} leaves ${cut} gold under the stone. Your share of the road.`, type: 'info' });
             }
@@ -930,7 +1068,10 @@ export const OutlawLairs = {
         unit.targetQ = lair.q;
         unit.targetR = lair.r;
         world.units.push(unit);
-        st.expeditions.push({ lairId: lair.id, kingdomId: kingdom.id, unitId: unit.id, strength, startDay: day });
+        // (the wardens' spare arms are drawn from the muster town's stores: what they lose, a lair may keep)
+        const muster = _liveSettlement(world, from.q, from.r);
+        const kit = muster ? SettlementMarket.take(muster, 'weapons', Math.min(_num(E.kit, 2), SettlementMarket.available(muster, 'weapons'))) : 0;
+        st.expeditions.push({ lairId: lair.id, kingdomId: kingdom.id, unitId: unit.id, strength, startDay: day, kit, fromQ: from.q, fromR: from.r });
         OutlawLairs._bookWardens(world, st);
         st.stats.expeditions++;
         OutlawLairs._log(lair, world, `${kingdom.name} sent wardens against the lair.`);
@@ -954,12 +1095,18 @@ export const OutlawLairs = {
             const unit = units.get(x.unitId) || world.units.find(u => u && u.id === x.unitId) || null; // sent today: not in the map yet
             const lair = OutlawLairs.find(player, x.lairId);
             const kingdom = _kingdom(world, x.kingdomId);
-            const done = (back) => {
+            const done = (back, kitLost = false) => {
                 if (unit) unit.destroyed = true;
+                // (the spare arms come back to the muster town's stores, unless left on the field)
+                if (!kitLost && _num(x.kit) > 0) {
+                    const home = _liveSettlement(world, x.fromQ, x.fromR);
+                    if (home) SettlementMarket.add(home, 'weapons', _num(x.kit));
+                    x.kit = 0;
+                }
                 if (kingdom && back > 0) kingdom.military = _num(kingdom.military) + Math.round(back * menPer);
                 st.expeditions.splice(i, 1);
             };
-            if (!unit || unit.destroyed) { st.expeditions.splice(i, 1); continue; }
+            if (!unit || unit.destroyed) { done(0); continue; }
             if (!lair || lair.status !== 'active') { done(x.strength); continue; }
             if (day - _num(x.startDay) > _num(E.maxDays, 40)) { done(x.strength * 0.8); continue; }
             unit.targetQ = lair.q;
@@ -983,9 +1130,12 @@ export const OutlawLairs = {
                 OutlawLairs._end(world, player, st, lair, 'cleared', { by: 'realm', name: kingdom ? kingdom.name : 'the wardens', kingdomId: x.kingdomId }, out);
             } else {
                 lair.strength = Math.max(0, _num(lair.strength) - attack * 0.3);
+                OutlawLairs._shed(world, lair, 'died', 'killed fighting the wardens');
                 lair.notoriety = Math.min(100, _num(lair.notoriety) + _num(E.winNotoriety, 12));
-                lair.hoard.goods.weapons = (lair.hoard.goods.weapons || 0) + 2;
-                done(x.strength * 0.2);
+                // (the arms the beaten wardens left on the field: their spare kit, out of their muster town)
+                if (_num(x.kit) > 0) lair.hoard.goods.weapons = Math.round((_num(lair.hoard.goods.weapons) + _num(x.kit)) * 100) / 100;
+                x.kit = 0;
+                done(x.strength * 0.2, true);
                 OutlawLairs._log(lair, world, `Threw back the wardens of ${kingdom ? kingdom.name : 'the crown'}.`);
                 const text = `The wardens of ${kingdom ? kingdom.name : 'the crown'} were thrown back from ${lair.name}.`;
                 if (Array.isArray(world.events)) world.events.push({ text, type: 'military' });
@@ -1008,6 +1158,17 @@ export const OutlawLairs = {
             if (u) u.destroyed = true;
         }
         lair.parties = [];
+        // The men left: the realm's wardens hang half of those they take; the rest
+        // (and all of a band that scatters) slip home to the towns they came from
+        OutlawLairs._leaderFate(world, lair);
+        if (Array.isArray(lair.men) && !OutlawLairs.isBeasts(lair)) {
+            if (how === 'cleared' && !(by && by.by === 'player')) {
+                const hanged = Manpower.split(lair.men, Math.round(Manpower.count(lair.men) * 0.5));
+                Manpower.bury(world, hanged, `hanged when ${lair.name} was burned`);
+            }
+            Manpower.home(world, lair.men, { near: lair, from: lair.name });
+            lair.men = [];
+        }
         if (how === 'cleared') {
             st.stats.cleared++;
             if (by && by.by === 'player') st.stats.clearedByPlayer++;
@@ -1046,6 +1207,7 @@ export const OutlawLairs = {
         const hoard = _num(lair.hoard.gold);
         const gold = Math.round(Math.min(hoard, hoard * _num(C.goldShare, 1)) * 100) / 100;
         player.gold = _num(player.gold) + gold;
+        Ledger.record(player, 'plunder', gold);
         // (what the player leaves is carried off by the country folk and spent in the nearest town)
         const rest = Math.round((hoard - gold) * 100) / 100;
         if (rest > 0 && !OutlawLairs._spend(world, lair, rest)) MoneySupply.leak(world, -rest, 'lairsForgotten');
@@ -1154,15 +1316,29 @@ export const OutlawLairs = {
             }
             // The defenders of this stage are dead or fled
             lair.strength = Math.max(0, _num(lair.strength) - enemy * _num(A.stageLoss, 0.45));
+            OutlawLairs._shed(world, lair, 'died', `killed when ${lair.name} was stormed`);
         }
         // The beaten who throw down their arms (men, not beasts): a column of captives
         // for player/prisonerFates.js to take up (world/warStakes.js yieldUp)
         const kd = OutlawLairs.kind(lair.kind) || {};
         if (kd.parley) {
-            const survivors = res.stages.reduce((t, s) => t + _num(s.enemy), 0) * _num(A.yieldShare, 0.4);
+            let survivors = res.stages.reduce((t, s) => t + _num(s.enemy), 0) * _num(A.yieldShare, 0.4);
+            // (the captives are the lair's own men, taken off its book: no more than it has left)
+            let men = null;
+            if (Array.isArray(lair.men)) {
+                survivors = Math.min(Math.round(survivors), Manpower.count(lair.men));
+                men = Manpower.split(lair.men, survivors);
+                lair.strength = Math.max(0, Math.round((_num(lair.strength) - survivors) * 100) / 100);
+                for (const e of men) {
+                    for (const pid of e.pids || []) {
+                        const hit = Manpower.person(world, e, pid);
+                        if (hit && hit.p && hit.p.away) hit.p.away.captive = true;
+                    }
+                }
+            }
             const party = kd.party || {};
             const name = String(party.name || '{leader}\'s Band').replace('{leader}', lair.leader.name).replace('{lair}', lair.name);
-            if (WarStakes.yieldUp(world, { source: 'lair', kingdomId: null, outlaw: true, unitType: party.type === 'raider' || !party.type ? 'raider' : party.type, name, q: lair.q, r: lair.r, strength: survivors, lairId: lair.id, place: lair.name })) res.yielded = true;
+            if (survivors > 0 && WarStakes.yieldUp(world, { source: 'lair', kingdomId: null, outlaw: true, unitType: party.type === 'raider' || !party.type ? 'raider' : party.type, name, q: lair.q, r: lair.r, strength: survivors, lairId: lair.id, place: lair.name, men })) res.yielded = true;
         }
         lair.leader.slain = true;
         lair.leader.slainBy = 'player';
@@ -1205,6 +1381,9 @@ export const OutlawLairs = {
         lair.leader.slainDay = day;
         lair.leaderlessUntil = day + _roll(S.newLeaderDays || [18, 32]);
         lair.strength = Math.max(0, _num(lair.strength) * (1 - _num(S.leaderlessLoss, 0.35)));
+        // (the chief dead, a share of the band slips off home)
+        OutlawLairs._leaderFate(world, lair);
+        OutlawLairs._shed(world, lair, 'home');
         st.stats.leadersSlain++;
         player.renown = _num(player.renown) + 5;
         Traits.recordDeeds(player, { valor: 1, cunning: 1 });
@@ -1238,8 +1417,10 @@ export const OutlawLairs = {
         const st = OutlawLairs.state(player);
         const day = _day(world);
         player.gold -= price;
+        Ledger.record(player, 'banditTolls', -price);
         lair.hoard.gold = _num(lair.hoard.gold) + price;
-        lair.strength = Math.min(_num(k.maxStrength, 160), _num(lair.strength) + price * _num(T.growthShare, 0.5) / 20);
+        // (the coin draws men: they come in from the towns about, paid out of it)
+        OutlawLairs._recruit(world, lair, Math.floor(price * _num(T.growthShare, 0.5) / 20));
         lair.tribute = { until: Math.max(day, _num(lair.tribute && lair.tribute.until)) + _num(T.days, 60), paid: price };
         st.stats.tributes++;
         st.stats.tributeGold += price;
@@ -1281,6 +1462,7 @@ export const OutlawLairs = {
         const st = OutlawLairs.state(player);
         const cost = _num(A.cost, 100);
         player.gold -= cost;
+        Ledger.record(player, 'banditTolls', -cost);
         lair.hoard.gold = _num(lair.hoard.gold) + cost;
         lair.allied = { since: _day(world), lastCut: _day(world) };
         lair.tribute = null;

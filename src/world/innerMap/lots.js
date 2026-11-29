@@ -26,6 +26,15 @@ function _hash(q, r, salt) {
 }
 
 const _num = (v, d = 0) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
+// What a suburb's dwelling types stand as on its plots (the designs' `style`): the poor's houses
+const SUBURB_STYLES = {
+    // (the poorest: a lean-to propped against a neighbour's wall, or a shack — _standLeanTo)
+    shack: ['leanto', 'shack'],
+    hovel: ['hovel', 'hut'],
+    cottage: ['croft', 'hut', 'cottage'],
+    row: ['row'],
+    house: ['croft', 'cottage', 'timbered'],
+};
 
 function _strHash(s) {
     let h = 2166136261;
@@ -54,7 +63,8 @@ Object.assign(InnerMap, {
     /** The settlement on this map. */
     _lotSettlement() {
         const wt = this._currentWorldTileRef || null;
-        return (wt && wt.settlement) || null;
+        // (an open hex a neighbouring town's faubourg spills onto: its plots are the town's, interiors.enter)
+        return (wt && wt.settlement) || this._faubourgOf || null;
     },
 
     /**
@@ -65,7 +75,8 @@ Object.assign(InnerMap, {
         const t = this.getTile(q, r);
         if (!t || !t._lot || this._insideBuilding) return null;
         const lot = this.townLots().find(l => l.id === t._lot);
-        if (!lot) return null;
+        // (a lot the town's almshouse stands on is no longer for sale: world/townAlmshouse.js)
+        if (!lot || lot.almshouse) return null;
         const s = this._lotSettlement();
         const rec = LotBook.lot(s, lot.id);
         return { lot, rec, price: LotBook.lotPrice(s && s.type, lot.w, lot.h), forSale: !rec, mine: LotBook.isPlayer(rec) };
@@ -82,6 +93,7 @@ Object.assign(InnerMap, {
     _raiseLotBuildings(settlement, day) {
         const book = settlement && settlement.lotBook;
         if (!book || !book.lots || typeof CustomBuildings === 'undefined' || !CustomBuildings.isLoaded || !CustomBuildings.isLoaded()) return;
+        let shacks = null;
         for (const lot of this.townLots()) {
             const rec = book.lots[lot.id];
             const b = rec && rec.built;
@@ -102,9 +114,30 @@ Object.assign(InnerMap, {
                 if (put && p != null) this.tiles[put.r][put.q].customBuilding.siteP = p;
                 continue;
             }
+            // A plot of the town's quarter outside its walls (systems/townSprawl.js): a hovel, a croft or
+            // cottage, a timber row — the poor's houses, in the poorest tier of the town's builders
+            if (b && b.kind === 'suburb') {
+                if (this._lotHasBuilding(lot)) continue;
+                // (a shack's lean-to waits for its neighbours' houses to stand, to prop against them)
+                if (b.dwelling === 'shack') { (shacks || (shacks = [])).push(lot); continue; }
+                const seed = _strHash(`${settlement.foundingName || settlement.name}|${lot.id}|suburb`);
+                if (!this._standSuburb(lot, b, seed, settlement)) this._standOnLot(lot, 'house', seed, settlement);
+                continue;
+            }
             // (a property the player built stands as that property; a house they raised to let stands like the AI's)
             if (!b || (b.by === 'player' && b.kind !== 'house') || (b.readyDay != null && day < b.readyDay)) continue;
             if (this._lotHasBuilding(lot)) continue;
+            // (a building of an ended House's, held by its new owner, stands as it stood: player/heldProperties.js)
+            if (b.kind === 'property' && b.propType) {
+                const seed = _strHash(`${settlement.foundingName || settlement.name}|${lot.id}|${b.propType}`);
+                const kinds = LotBook.propertyKinds(b.propType).filter(k => k !== 'house');
+                let at = null;
+                for (const [list, overhang] of [[kinds, 0], [kinds, 4], [['house'], 0]]) {
+                    for (const kind of list) { at = this._standOnLot(lot, kind, seed, settlement, { exact: true, overhang }); if (at) break; }
+                    if (at) break;
+                }
+                continue;
+            }
             // (a tenement or row houses rise taller than the lot is deep: they may reach back
             // onto the open ground behind it — world/townHousing.js, data/townHousing.json)
             const tall = b.type === 'tenement' || b.type === 'rowhouse';
@@ -118,6 +151,91 @@ Object.assign(InnerMap, {
             if (tall && this._standOnLot(lot, 'house', seed, settlement, { common: true })) continue;
             this._standOnLot(lot, b.type || 'house', seed, settlement);
         }
+        for (const lot of shacks || []) {
+            if (this._lotHasBuilding(lot)) continue;
+            const seed = _strHash(`${settlement.foundingName || settlement.name}|${lot.id}|suburb`);
+            if (!this._standSuburb(lot, book.lots[lot.id].built, seed, settlement)) this._standOnLot(lot, 'house', seed, settlement);
+        }
+    },
+
+    /**
+     * A suburb plot's house in a poor design: its dwelling type's styles (SUBURB_STYLES —
+     * hovels and huts, crofts and cottages, timber rows), the culture's own first, in the
+     * poor tier. → the placement, or false when none of them fits the plot.
+     */
+    _standSuburb(lot, built, seed, settlement) {
+        const styles = SUBURB_STYLES[built && built.dwelling] || SUBURB_STYLES.cottage;
+        // (a shack: a lean-to propped against the next house or the walls where one stands close by)
+        if (styles === SUBURB_STYLES.shack) {
+            const put = this._standLeanTo(lot, seed);
+            if (put) return put;
+        }
+        return this._standOnLot(lot, 'house', seed, settlement, { styles, tier: 'poor', overhang: 3 })
+            || (styles !== SUBURB_STYLES.hovel && this._standOnLot(lot, 'house', seed, settlement, { styles: SUBURB_STYLES.hovel, tier: 'poor' }));
+    },
+
+    /** A wall to prop a lean-to against at (q, r): another building's ground floor, or the town's walls. */
+    _propWall(q, r) {
+        const t = this.tiles[r] && this.tiles[r][q];
+        return !!(t && (t.customBuilding || (t.customBuildingPart && !t.customBuildingPart.over) || t._townWall || t.building));
+    },
+
+    /** May a lean-to's cell stand at (q, r), on its lot or the open ground beside it? */
+    _leanCellOk(lot, q, r) {
+        const t = this.tiles[r] && this.tiles[r][q];
+        if (!t || q < 1 || r < 1 || q >= this.tiles[0].length - 1 || r >= this.tiles.length - 1) return false;
+        if (q >= lot.q0 && q <= lot.q1 && r >= lot.r0 && r <= lot.r1) return !t.customBuilding && !t.customBuildingPart;
+        // (beside the plot: open ground, the strip between plots, or the bare side of the next plot
+        // itself — propped against the house there, a lean-to takes the yard's edge)
+        if (t._lot && t._lot !== lot.id) return !t.isRoad && !t.customBuilding && !t.customBuildingPart && !t.customObject && !t.customObjectPart && !t._wet && !(t.subTerrain && t.subTerrain.passable === false);
+        return this._openNearLot(lot, q, q, r, r, true);
+    },
+
+    /**
+     * A shack plot's lean-to (style 'leanto', data/buildings.json leanto_*), propped against the
+     * wall of the house beside its plot — or the town's walls — within three columns of it: its
+     * side to that wall, its door on the plot's front row. → the placement, or false where no wall
+     * stands close enough (the caller stands a shack on the plot instead).
+     */
+    _standLeanTo(lot, seed) {
+        const defs = (CustomBuildings.getByType('house') || []).filter(d => d && d.style === 'leanto' && d.meta && d.bounds && d.bounds.maxRow <= 0);
+        if (!defs.length) return false;
+        const r = lot.r1;
+        // The nearest wall on either side of the plot, on its front row or the row above
+        const sides = [];
+        for (const dir of [-1, 1]) {
+            for (let k = 1; k <= 3; k++) {
+                const q = dir < 0 ? lot.q0 - k : lot.q1 + k;
+                if (this._propWall(q, r) || this._propWall(q, r - 1)) { sides.push({ dir, wq: q, k }); break; }
+            }
+        }
+        sides.sort((a, b) => a.k - b.k || ((seed & 1) ? b.dir - a.dir : a.dir - b.dir));
+        for (const s of sides) {
+            for (let i = 0; i < defs.length; i++) {
+                const def = defs[(seed + i) % defs.length];
+                const q = s.dir < 0 ? s.wq + 1 - def.bounds.minCol : s.wq - 1 - def.bounds.maxCol;
+                const door = (def.meta || []).find(m => m.door) || { q: 0, r: 0 };
+                // (it leans out of its plot over the strip to the wall it props on, but keeps a foot on it)
+                if (q + def.bounds.maxCol < lot.q0 || q + def.bounds.minCol > lot.q1) continue;
+                if (!(def.meta || []).every(m => this._leanCellOk(lot, q + m.q, r + m.r))) continue;
+                const front = this.tiles[r + 1] && this.tiles[r + 1][q + door.q];
+                if (!front || front.customBuilding || front.customBuildingPart || (front.subTerrain && front.subTerrain.passable === false && !front.isRoad)) continue;
+                this._clearFlora(q + def.bounds.minCol, q + def.bounds.maxCol, r + def.bounds.minRow, r);
+                this.tiles[r][q].customBuilding = { defId: def.id, lotId: lot.id, leanTo: s.dir < 0 ? 'west' : 'east' };
+                for (const m of def.meta || []) {
+                    const t = this.tiles[r + m.r][q + m.q];
+                    if (m.q !== 0 || m.r !== 0) t.customBuildingPart = m.walkBehind ? { anchorQ: q, anchorR: r, over: true } : { anchorQ: q, anchorR: r };
+                    if (m.door) {
+                        t._doorMarker = { anchorQ: q, anchorR: r, defId: def.id };
+                        t.subTerrain.passable = true;
+                    } else if (m.impassable) {
+                        t.subTerrain.passable = false;
+                    }
+                }
+                return { q, r, defId: def.id, propped: s.dir < 0 ? 'west' : 'east' };
+            }
+        }
+        return false;
     },
 
     _lotHasBuilding(lot) {
@@ -142,11 +260,14 @@ Object.assign(InnerMap, {
         const tb = this.tiles && this.tiles._townBuild;
         const own = !opts.common && tb && tb.culture && settlement && typeof CustomBuildings.getByCulture === 'function'
             ? [...CustomBuildings.getByCulture(tb.culture, type), ...(noHouse ? [] : CustomBuildings.getByCulture(tb.culture, 'house'))] : [];
-        let tier = own.length ? SettlementWealth.buildingTier(SettlementWealth.score(settlement), { ring: 'mid', key: `lot:${lot.id}` }) : null;
+        let tier = own.length ? (opts.tier || SettlementWealth.buildingTier(SettlementWealth.score(settlement), { ring: 'mid', key: `lot:${lot.id}` })) : null;
         // (in its era's style: no grander than the age's builders raise, world/townEras.js)
         const T3 = ['poor', 'mid', 'rich'];
         if (tier && tb.eraCap && T3.indexOf(tb.eraCap) >= 0) tier = T3[Math.min(T3.indexOf(tier), T3.indexOf(tb.eraCap))];
-        const usable = arr => arr.filter(d => d && d.meta && d.bounds && d.style !== 'farmstead');
+        // (opts.styles: only designs of these styles — a suburb's hovels, crofts and rows)
+        const styled = Array.isArray(opts.styles) ? new Set(opts.styles) : null;
+        // (a lean-to or a shack only where a suburb's plot asks for one by style)
+        const usable = arr => arr.filter(d => d && d.meta && d.bounds && d.style !== 'farmstead' && (styled ? styled.has(d.style) : !CustomBuildings.isShack(d)));
         const turn = arr => arr.map((_, i) => arr[(seed + i) % arr.length]);
         const ownDefs = usable(own.map(d => CustomBuildings.tierVariant(d, tier)));
         const common = usable((CustomBuildings.getByType(type) || []).concat(noHouse ? [] : CustomBuildings.getByType('house') || []))
@@ -319,6 +440,9 @@ Object.assign(InnerMap, {
         if (!settlement || !wt || this._insideBuilding || !this.tiles) return;
         const props = [...(wt.playerProperties || [])].filter(Boolean);
         if (wt.playerProperty && !props.includes(wt.playerProperty)) props.push(wt.playerProperty);
+        // ...and the player's temple, as a chapel, church or temple of its kind (data/lots.json propertyKinds)
+        const temple = this._playerTemple(wt);
+        if (temple && !props.includes(temple)) props.push(temple);
         const book = LotBook.of(settlement);
         const lots = this.townLots();
         for (const [id, rec] of Object.entries(book.lots)) {
@@ -371,6 +495,12 @@ Object.assign(InnerMap, {
             p.innerQ = at.q;
             p.innerR = at.r;
         }
+    },
+
+    /** The house of worship the player built on this hex (tile.religiousBuilding, builtBy 'player'), or null. */
+    _playerTemple(wt) {
+        const rb = wt && wt.religiousBuilding;
+        return rb && rb.builtBy === 'player' ? rb : null;
     },
 
     /** The town's vacant houses: a hash of the town picks them, the same each visit. Marks b._vacancy. */

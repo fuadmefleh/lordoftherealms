@@ -16,6 +16,9 @@
 //   walls    { kind: 'palisade' | 'stone', year } or null — raised when its
 //            size, wealth and the threats it faces allow
 //   lastYear the last year it was advanced
+//   paid     { main, lane: { year, by } } — paving bought with coin (a bequest,
+//            a crown's grant: systems/bequests.js finishPaid), laid whole
+//            whatever its era; walls so raised carry walls.paid
 //   forced   a debug look: { era, walls, wear, year } (force())
 //
 // Every building stands in the style of the era it was last (re)built in:
@@ -328,6 +331,53 @@ export const TownEras = {
         return kind;
     },
 
+    // ── Paid works: paving and walls bought with coin (systems/bequests.js) ──
+
+    /**
+     * What a town could be given as a paid work, that its era has not yet
+     * brought it: the high street paved ('pave_main'), its lanes ('pave_lane',
+     * after the high street), a palisade ('palisade', a village or larger), a
+     * stone wall for a palisade ('stone', a town or larger). → [kind]
+     */
+    paidNeeds(world, settlement) {
+        if (!world || !settlement || !TownEras.enabled(world) || settlement.inKind) return [];
+        const look = TownEras.look(world, settlement);
+        if (!look) return [];
+        const out = [];
+        const rank = TownEras.typeRank(settlement.type);
+        if (rank < TownEras.typeRank('village')) return out;
+        if (_num(look.pave.main) < 1) out.push('pave_main');
+        else if (_num(look.pave.lane) < 1 && rank >= TownEras.typeRank('town')) out.push('pave_lane');
+        if (!look.walls) out.push('palisade');
+        else if (look.walls === 'palisade' && rank >= TownEras.typeRank('town')) out.push('stone');
+        return out;
+    },
+
+    /**
+     * A paid work finished: the paving laid (all of that kind of street at
+     * once), or the walls raised. Noted on the record (st.paid) so the street
+     * map lays it out anew (stamp). → true when it changed the town
+     */
+    finishPaid(world, settlement, kind, by = null) {
+        const st = TownEras.ensure(world, settlement);
+        if (!st) return false;
+        const year = _yearOf(world);
+        if (!_obj(st.paid)) st.paid = {};
+        if (kind === 'pave_main' || kind === 'pave_lane') {
+            const k = kind === 'pave_main' ? 'main' : 'lane';
+            if (st.paid[k]) return false;
+            st.paid[k] = { year, by };
+            return true;
+        }
+        if (kind === 'palisade' || kind === 'stone') {
+            const have = st.walls && st.walls.kind;
+            if (have === 'stone' || have === kind) return false;
+            st.walls = { kind, year, paid: by || true };
+            return true;
+        }
+        return false;
+    },
+
     // ── The year ──
 
     /**
@@ -419,6 +469,9 @@ export const TownEras = {
             const since = F && F.era != null ? -Infinity : TownEras.enteredAt(st, first);
             pave[kind] = since == null || since === -Infinity ? 1 : _clamp((year - since) / Math.max(1, _num(P[kind], 50)), 0, 1);
         }
+        // (paving paid for — a bequest's, a crown's grant: finishPaid — is laid whole, whatever the era)
+        const paid = _obj(st.paid);
+        if (paid && !(F && F.era != null)) for (const kind of ['main', 'lane']) if (paid[kind]) pave[kind] = 1;
         // (the square is paved with the high street's first stones)
         pave.plaza = pave.main > 0 ? 1 : 0;
         const cult = _obj(C.cultures[settlement.culture]) || {};
@@ -498,7 +551,10 @@ export const TownEras = {
         // (and its empty and new-built houses: systems/migration.js)
         const mig = _obj(settlement.migr);
         const houses = mig && (mig.vac || mig.fresh) ? `:v${_num(mig.vac)}/${_num(mig.fresh)}` : '';
-        return `|age${TownEras.eraIndexAt(st, year)}:${st.walls ? st.walls.kind[0] : '-'}:${Math.floor(year / 10)}${houses}${F ? ':f' + JSON.stringify(F) : ''}`;
+        // (and the paving paid for: finishPaid)
+        const P = _obj(st && st.paid);
+        const paid = P && (P.main || P.lane) ? `:p${P.main ? 'm' : ''}${P.lane ? 'l' : ''}` : '';
+        return `|age${TownEras.eraIndexAt(st, year)}:${st.walls ? st.walls.kind[0] : '-'}:${Math.floor(year / 10)}${houses}${paid}${F ? ':f' + JSON.stringify(F) : ''}`;
     },
 
     /**

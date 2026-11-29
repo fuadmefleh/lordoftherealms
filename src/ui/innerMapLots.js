@@ -30,9 +30,15 @@ export const InnerMapLots = {
         if (!s || InnerMap._insideBuilding) return null;
         const at = InnerMap.lotAt(q, r);
         const items = [{ type: 'separator' }];
+        // A temple or shrine for the town (one to a town: player/playerReligion.js buildReligiousBuilding)
+        const temple = wt && !wt.religiousBuilding
+            ? { type: 'action', action: 'town_temple', label: 'Raise a Temple or Shrine', icon: '⛩️', desc: 'A house of your faith for the town: it wins followers in the land around it' }
+            : null;
         if (!at) {
             items.push({ type: 'header', label: '🏗️ Build' });
             items.push({ type: 'disabled', label: '📜 Not for building', desc: 'Land in town goes by the lot. Look for the staked-out lots along the streets.' });
+            items.push({ type: 'action', action: 'lot_panel', label: 'Build Housing to Let', icon: '🏘️', desc: 'A cottage, row houses, a tenement, apartments: a free lot bought for it' });
+            if (temple) items.push(temple);
             return items;
         }
         const { lot, rec, price, mine } = at;
@@ -48,14 +54,15 @@ export const InnerMapLots = {
                 // (a property of yours on it goes up at the builders' pace: systems/construction.js)
                 const prop = (wt && wt.playerProperties || []).find(p => p && p.lotId === lot.id);
                 const going = (b.readyDay != null && Number(game.world.day) < b.readyDay) || !!(prop && prop.underConstruction);
-                const tenant = b.rooms ? ` — ${(b.lodgers || []).length} of ${b.rooms} rooms let` : b.tenant ? ` — let to ${b.tenant.name}` : '';
-                items.push({ type: 'disabled', label: `🏠 ${b.rooms ? `Your ${String(b.name || 'tenement').toLowerCase()}` : b.kind === 'house' ? 'Your house to let' : (b.name || 'Your building')} ${going ? 'is going up' : 'stands here'}${tenant}` });
+                const tenant = b.rooms ? ` — ${(b.lodgers || []).length} of ${b.rooms} ${b.letBy === 'bed' ? 'beds' : 'rooms'} let` : b.flats ? ` — ${(b.flatTenants || []).length} of ${b.flats} flats let` : b.tenant ? ` — let to ${b.tenant.name}` : '';
+                items.push({ type: 'disabled', label: `🏠 ${b.rooms || b.flats || b.letKind ? `Your ${String(b.name || 'tenement').toLowerCase()}` : b.kind === 'house' ? 'Your house to let' : (b.name || 'Your building')} ${going ? 'is going up' : 'stands here'}${tenant}` });
             } else {
                 items.push({ type: 'action', action: 'lot_build', label: 'Build on this Lot', icon: '🏗️', desc: 'A farm, workshop, shop, tavern... within the lot', lot });
+                if (temple) items.push(temple);
                 items.push({ type: 'action', action: 'lot_house', label: `Build a House to Let (${Utils.formatGold(LotBook.houseCost(s.type))}g)`, icon: '🏠', desc: `Stands in ${LotBook.houseDays(s.type)} days; a tenant pays you rent each day`, lot });
                 // (a tenement or row houses, let by the room: systems/lots.js, world/townHousing.js)
-                for (const t of Lots.tenementKinds(s)) {
-                    items.push({ type: 'action', action: 'lot_tenement', kind: t.id, label: `Build ${t.name} to Let (${Utils.formatGold(t.cost)}g)`, icon: t.id === 'tenement' ? '🏢' : '🏘️', desc: `${t.rooms} rooms, standing in ${t.days} days; lodgers pay rent for each`, lot });
+                for (const t of Lots.tenementKinds(s, game && game.player)) {
+                    items.push({ type: 'action', action: 'lot_tenement', kind: t.id, label: `Build ${t.name}${/to let/i.test(t.name) ? '' : ' to Let'} (${Utils.formatGold(t.cost)}g)`, icon: t.icon || '🏘️', desc: t.desc, lot });
                 }
             }
             items.push(PANEL_ITEM);
@@ -107,6 +114,9 @@ export const InnerMapLots = {
                 return true;
             case 'lot_tenement':
                 note(Lots.buildTenementOnLot(game.player, game.world, s, item.lot.id, item.kind), '🏗️ Going Up');
+                return true;
+            case 'town_temple':
+                if (wt) ActionMenu.handleAction(game, wt, 'build_temple');
                 return true;
             case 'lot_panel':
                 if (typeof ActionMenu.showTownLots === 'function') ActionMenu.showTownLots(game);

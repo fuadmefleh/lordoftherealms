@@ -14,3 +14,4 @@ export { Economy } from '../../world/economy.js';
 export { SettlementMarket } from '../../world/settlementMarket.js';
 export { Seasons } from '../../world/seasons.js';
 export { SettlementSize } from '../../core/settlementSize.js';
+export { BuildStores } from '../../systems/buildStores.js';

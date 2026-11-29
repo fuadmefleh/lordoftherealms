@@ -68,7 +68,7 @@ function _cfg() {
         enabled: d.enabled !== false, daysPerYear: _num(d.daysPerYear, 120), tickDays: Math.max(1, _num(d.tickDays, 30)),
         fire: d.fire || {}, sack: d.sack || {}, rebuild: d.rebuild || {}, statue: d.statue || {}, name: d.name || {},
         battle: d.battle || {}, plague: d.plague || {}, griefYears: _num(d.griefYears, 12), district: d.district || {},
-        respects: d.respects || {}, moodMax: _num(d.moodMax, 12), moodMin: _num(d.moodMin, -20),
+        respects: d.respects || {}, bequest: d.bequest || {}, moodMax: _num(d.moodMax, 12), moodMin: _num(d.moodMin, -20),
     };
 }
 
@@ -336,6 +336,8 @@ export const TownMemory = {
             else if (m.k === 'grudge') mood += _num(m.mood, -3) * Math.max(0, 1 - age / (Y * Math.max(1, _num(m.years, 60))));
             // Blood spilt between two of its families (systems/bloodFeuds.js): the town on edge while it is fresh
             else if (m.k === 'feud') mood += _num(m.mood, -2) * Math.max(0, 1 - age / (Y * Math.max(1, _num(m.years, 3))));
+            // A House's bequest, a crown's grant in its memory (systems/bequests.js): the town's gratitude, fading over the years
+            else if (m.k === 'bequest') mood += _num(m.pride, _num(C.bequest && C.bequest.pride, 3)) * Math.max(0, 1 - age / (Y * Math.max(1, _num(m.years, _num(C.bequest && C.bequest.years, 40)))));
         }
         mem.mood = Math.round(_clamp(mood, C.moodMin, C.moodMax) * 10) / 10;
         return mem.mood;
@@ -517,6 +519,7 @@ export const TownMemory = {
             : `A false plague was cried on ${s.name} ${w}${m.by ? `, a lie of ${m.by}'s` : ''}; the traders stayed away.`;
         case 'greatwork': return `${m.work || 'A great work'} was finished ${w}${m.carved ? `; carved over its door: ${m.carved}` : ''}.`;
         case 'feud': return `${m.dead || 'One of the town'} was killed ${w} in the blood feud between the ${m.a || 'one family'} and the ${m.b || 'another'}.`;
+        case 'bequest': return `${m.house ? `The bequest of ${m.house}` : `A bequest of ${m.from || 'a benefactor'}`}${m.house && m.from && !String(m.from).includes(m.house) && m.from !== m.house ? ` (${m.from})` : ''}, ${Math.round(_num(m.amount)).toLocaleString('en-US')} crowns, came to ${s.name} ${w}${Array.isArray(m.works) && m.works.length ? `; with it the town built ${m.works.slice(0, 4).join(', ')}` : ''}.`;
         case 'grudge': return `${m.work || 'A great work'} was left a ruin ${w}${m.by ? `; ${s.name} has not forgiven ${m.by}` : ''}.`;
         default: return `${s.name} remembers something ${w}.`;
         }

@@ -12,6 +12,7 @@ Welcome to **Lord of the Realms**, a deep hex-grid strategy game where you begin
     - [The Guided First Month (First Steps)](#the-guided-first-month-first-steps) — nine beginner steps on the HUD, each with why and how, a small reward each and a final one
     - [Origins, Difficulty & Victory](#origins-difficulty--victory) — six starting scenarios and four advanced starts (Monarch, High Priest, Great Lord, Guildmaster), four difficulty levels and their six knobs, optional victory goals tracked in Dynasty → Ambition of this Life
 2. [Core Mechanics](#2-core-mechanics)
+    - [Where Things Come From](#where-things-come-from) — the conservation rule: every person, coin and good comes from somewhere real and goes somewhere real
     - [Harvests: Good Years and Bad](#harvests-good-years-and-bad) — regional harvests from weather, war and blights; crop mixes, soil and rotation; crop reports and grain speculation
 3. [Movement & Exploration](#3-movement--exploration)
 4. [Economy & Trade](#4-economy--trade)
@@ -21,7 +22,9 @@ Welcome to **Lord of the Realms**, a deep hex-grid strategy game where you begin
     - [The Crown's Purse](#the-crowns-purse-taxes-wages--tax-farms) — every crown's budget: taxes out of its towns, wages back into them, arrears and desertion, tax levels, tax revolts, tax farms you can bid for, fiscal crises
     - [Land, Estates & the Putting-Out System](#land-estates--the-putting-out-system) — the estates about the towns, rents and tenants, land values, buying and selling land, drainage and enclosure; putting out wool and flax to the cottagers; flax and linen
     - [Market Stalls](#market-stalls) — each stall one trader: its trade's goods from the town's real stock, a keeper who buys only their line, which trades a town sets up
+    - [Houses to Let: Tenants, Rent and Eviction](#houses-to-let-tenants-rent-and-eviction) — tenants and lodgers are real townsfolk, rent set on their means, arrears, relief and eviction; real buyers for your lots and houses; everyone else's houses
 5. [Properties & Production](#5-properties--production)
+    - [Selling or Pulling Down a Property](#selling-or-pulling-down-a-property) — real buyers from their own purses, the asking price, the best offer; demolition and salvage
     - [Livestock: Buying, Keeping and Breeding Beasts](#livestock-buying-keeping-and-breeding-beasts) — the livestock market, where beasts can be kept, fodder, eggs, milk and wool, births, sickness and wolves, the herd behind a Pasture, Dairy or Ranch, riding your own horse
     - [Building Takes Time](#building-takes-time-work-days-seasons-and-crews) — work-days, the pace of the seasons and the weather, hard ground, hiring crews of hands
 6. [Crafting](#6-crafting)
@@ -32,6 +35,7 @@ Welcome to **Lord of the Realms**, a deep hex-grid strategy game where you begin
     - [Knocked Down: the Senseless, the Bound and the Dead](#knocked-down-the-senseless-the-bound-and-the-dead) — knockouts, bleeding out, searching, binding and gagging, burying alive, carrying and dragging, what happens when you are the one knocked out
 10. [Mercenary Contracts](#10-mercenary-contracts)
 11. [Religion & Faith](#11-religion--faith)
+    - [Clergy of Your Own Faith](#clergy-of-your-own-faith) — ordaining converts, stipends, daily preaching, missions · [Your Temples' Keepers](#your-temples-keepers) — priests, lay keepers and hermits, wages, the coffer
     - [Going to Church](#going-to-church) — who goes and why, holy days and feasts, offerings and piety; attend, pray, donate or disrupt
 12. [Technology & Research](#12-technology--research)
 13. [Infrastructure](#13-infrastructure)
@@ -42,11 +46,13 @@ Welcome to **Lord of the Realms**, a deep hex-grid strategy game where you begin
     - [Thieves in Town: Burglars and Cutpurses](#thieves-in-town-burglars-and-cutpurses) — townsfolk burglaries and cutpurses, being robbed yourself, your homes' defences, cases and the watch, your own pickpocketing
 15. [Ships & Naval](#15-ships--naval)
     - [Landing Parties](#landing-parties) — raids from the sea, beach runs past the customs, landfall colonies, sea reavers
+    - [Ship Trading: Port Fleets and Used Ships](#ship-trading-port-fleets-and-used-ships) — each port's own hulls, its yard, used ships and selling yours · [Sea Wrecks and Finds](#sea-wrecks-and-finds) — what the sea keeps, the adrift, diving · [Pirate Bands](#pirate-bands) — the men, hulls and takings behind the black flag
 16. [Kingdoms & Diplomacy](#16-kingdoms--diplomacy)
 17. [Titles & Royal Office](#17-titles--royal-office)
     - [Claims & Crowns: the Path to the Throne](#claims--crowns-the-path-to-the-throne)
 18. [Relationships & Dynasty](#18-relationships--dynasty)
     - [Nemeses: Enemies Who Remember](#nemeses-enemies-who-remember) — up to three named enemies born of real wrongs; hatred that grows, habits they learn, worst moments, feuds passed down the generations; blood price, marriage, accusation
+    - [Your Own Schemes Against Them](#your-own-schemes-against-them) — plots and planted agents against a rival House: slander, theft, sabotage, raids, unrest, assassins; informants and saboteurs
     - [The Family Tree](#the-family-tree) — every generation of the House drawn as a tree: rulers, spouses, cadet lines, regents, the line of succession
     - [Heirlooms](#heirlooms) — named swords, rings, crowns and relics that gather legend; give, pawn, send as dowry; stolen, lost on the field, won back
     - [The Annals: Your Story as a Book](#the-annals-your-story-as-a-book)
@@ -54,6 +60,7 @@ Welcome to **Lord of the Realms**, a deep hex-grid strategy game where you begin
     - [The Timeline of the Realm](#the-timeline-of-the-realm) — the world map season by season: borders as they were, battles, sieges, crises, crowns and towns, a year slider with play, a strip of ages, reigns and wars
     - [The Almanac of the World](#the-almanac-of-the-world) — a searchable, cross-linked encyclopedia of the people, Houses, places, realms, wars, ages and great works on record
     - [Townsfolk at Work](#townsfolk-at-work-trades-wages-and-service) — trades, ranks, wages and spending, hiring servants, guards and hands · [Meals and Sleep in Town](#meals-and-sleep-in-town)
+    - [Sending for People from Afar](#sending-for-people-from-afar) — schoolmasters, tradesmen, tutors, stewards, servants, staff, temple keepers and missionaries from other towns: the journey, the days, calling it off
     - [Townsfolk Families, Ageing and School](#townsfolk-families-ageing-and-school) — pregnancy, births, orphans, inheritance, grey hair; schools, literacy, giving to and founding schools
     - [Sickness in the Towns](#sickness-in-the-towns) — colds to plague among the townsfolk, contagion, healers, quarantine; paying the healer, alms, nursing by hand · [Townsfolk Brawls](#townsfolk-brawls) — grudges, tavern fights, the crowd and the watch; cheer, bet, break it up or join in
 19. [Culture](#19-culture)
@@ -78,6 +85,7 @@ Welcome to **Lord of the Realms**, a deep hex-grid strategy game where you begin
     - [Town Memory](#town-memory-fires-ruins-statues-and-cairns) — fires and rebuilding, ruins of a sack, statues raised and toppled, renamed squares, battle cairns, new quarters
     - [Outlaw Lairs](#outlaw-lairs) — bandit camps, smugglers' dens, deserters' forts, cultist grottos and beast dens that grow, raid, and must be dealt with
     - [Digging, Caches and Robbing the Dead](#digging-caches-and-robbing-the-dead) — digging holes, burying the dead and your goods, who finds a cache, grave robbing in numbers
+    - [Lost Hoards and Treasure](#lost-hoards-and-treasure) — treasure is what someone lost: the land's ledger of losses, the old world's finite hoards, coin in the wilds
 25. [Cartography](#25-cartography)
 26. [Legendary Artifacts](#26-legendary-artifacts)
 27. [Bounty Hunting](#27-bounty-hunting)
@@ -255,7 +263,7 @@ Inside a field the land carries the mineral often, most toward its heart; outsid
 
 **Where towns stand** (worlds since terrainGen 16). Towns grow where real ones do. Capitals take the best ground in their realm: a river mouth where river trade meets the sea, the meeting of two rivers, a lake shore, a ford on a great river or the foot of a mountain pass, with good farmland and grain, cattle or fish nearby. A realm's first towns take the next-best sites, and the free villages fill in along the streams and sheltered bays; some grow up beside an ore field and live by their mines. Few settle in marsh, waterless desert, the frozen north or on bare mountainsides, and no capital on a speck of an island. Follow a river and you will find its towns. (Villages founded later in the game keep their own reckoning.)
 
-**Mountains and passes.** A mountain range is a wall. A mountain hex takes six days on foot (five on a fast horse) and a snow peak can't be crossed at all; highlands take 2½ days, hills 1½. A pass hex (worlds since terrainGen 16) is a trodden way at the hills' pace even at its crest, so going by the pass usually takes about half as long as climbing over or going round. Winter sharpens it: in early winter the mountains take half as long again (nine days a hex), and from the eighth day of winter, when the high road passes snow shut, fifteen; a pass stays open, only a little slower. Armies feel the same walls: war hosts, relief hosts, rebels and invaders plan their march by the ground and head for the pass, and a mountain hex costs a host five hexes of its march. Caravans and processions are slowed on the heights and merchants route around them. In worlds since terrainGen 17 the roads are built through the passes too. Hold the pass and you hold the way across.
+**Mountains and passes.** A mountain range is a wall. A mountain hex takes six days on foot (five on a fast horse) and a snow peak can't be crossed at all; highlands take 2½ days, hills 1½. A pass hex (worlds since terrainGen 16) is a trodden way at the hills' pace even at its crest, so going by the pass usually takes about half as long as climbing over or going round. Winter sharpens it: in early winter the mountains take half as long again (nine days a hex), and from the eighth day of winter, when the high road passes snow shut, fifteen; a pass stays open, only a little slower. Armies feel the same walls: war hosts, relief hosts, rebels and invaders plan their march by the ground and head for the pass, and a mountain hex costs a host five hexes of its march. Caravans, lords' parties, pilgrim groups and envoys keep to the roads: they plan their way by the ground and count a road hex at half its cost, so they take a road that runs their way (a few hexes out of the straight line, not a long way round) and go a quarter faster on it; a journey over 50 hexes is planned in stages. Other bands (mercenaries, refugees, raiders) still go straight. Merchants route around the heights. In worlds since terrainGen 17 the roads are built through the passes too. Hold the pass and you hold the way across.
 
 **Rivers by size.** A river grows as it gathers its tributaries: a *brook*, then a *river*, then a *great river* draining a whole land (the hex info shows which). Boats work rivers, great rivers and the lakes they join, never brooks, and go quicker on a great river. A great river is a barrier: crossing where there is no bridge, road or town costs half a day more, a day and a half at the head of an army, and a marching war host loses two hexes of its march. Worlds since terrainGen 17 have a few natural fords on the great rivers' flat, slow stretches, where the crossing costs a quarter as much. Towns on the same navigable water (or a river town and a port where the river reaches the sea) trade by boat: a cheaper haul, longer reach (up to 12 hexes) and fresher goods, so river towns trade more.
 
@@ -281,7 +289,7 @@ Inside a field the land carries the mineral often, most toward its heart; outsid
 
 A world begun before year 200 starts before any town. People do **not** start on every land. A handful of clans (5 to 10, by the world's size) start together in one **cradle**: the most fertile country of the largest landmass, within 6 hexes of its heart. You are born into one of them. Everywhere else is empty.
 
-From there people spread out. Clans settle the good ground around the cradle. A clan with nowhere good in sight walks **outward**, away from the crowded country. Villages grow and send out new clans, and those walk on to free land.
+From there people spread out. Clans settle the good ground around the cradle. A clan with nowhere good in sight walks **outward**, away from the crowded country. Villages grow and send out new clans, and those walk on to free land. A new clan is the village's own people: every one of them leaves its head count, and the village they found is that many. Where the mother village keeps a roster, the clan's families are named households of it, and the new village's roster is made of them.
 
 **Over the sea.** From about 20 years after the world began, a village of 220 or more by the sea may send families over the water in hide boats. They go as a new clan to the best open shore of another land that is **emptier than their own**, nearest first. The boats reach 4 hexes at first and 1 more every 8 years (at most 30). So near islands and coasts fill first, and lands far over the ocean last, or never in the dawn. The crossings go on after the dawn has ended, until every land of 30 hexes or more has people (or 500 years have passed). A land peopled over the sea raises its own realm, even past the number of realms the world was made for.
 
@@ -308,6 +316,16 @@ At the end of each day:
 6. Active caravans advance.
 7. Contracts, blessings, research, and other timers tick down.
 8. Faith spreads from religious buildings.
+
+### Where Things Come From
+
+The world keeps one rule: **every person, coin and good comes from somewhere real and goes somewhere real.** Nothing is made from nothing, and nothing vanishes.
+
+- **People.** Everyone you meet, hire, wed, fight or rule is someone the world already keeps: a named townsperson on a town's roster, a member of a court, a man counted in a town's head count. A servant, a schoolmaster, a tutor, a steward, a priest, a pilot, a ship's officer, a spy, a factor, a guildmaster, a tenant, a recruit, a lord's heir, a royal consort and a pretender are all real people of real towns. When no one fit lives where you are, you can **send for one from afar** (see [Sending for People from Afar](#sending-for-people-from-afar)); they travel the real days and move with their household. A town short of people takes in a real household of another town. Soldiers, rebels, outlaws, gang crews, sellswords, caravan drovers and sailors are taken out of the head counts of the towns about them, and they go back there when they are let go (or are counted among the dead). New people come only from **births**: a fed town's growth in the food model (at most 0.0008 of its people a day, slowing as it nears what its land can feed; `data/economy.json` `food.maxGrowth`) is the world's only source of people, since colonies, harmony and newcomers no longer add people from nowhere.
+- **Coin.** Every gold piece moves from one purse to another: yours, a townsperson's, a town's, a guild's, a crown's treasury, a rival House's, a band's takings. A reward, a wage, a rent, a ransom, an interest payment or a refund comes out of the payer's purse, as far as it holds; what it can't pay is owed, or is not paid. Coin lost (dropped overboard, buried, sunk with a ship) lies where it was lost until someone finds it, and coin found (a hoard, a wreck, a dead man's purse) is coin that was lost there.
+- **Goods.** A good is made by someone's work (a farm, a workshop, a forager, a crafter) or comes off a market's stalls, and it is eaten, used up, spoiled, or set down somewhere. A quest's reward, a gift, a saga's prize and an auction's crate come out of a real town's stock. When you are owed goods and your packs are full, what fits goes in your packs; the rest is **sold on the spot** into the market there, as far as its purse goes (`systems/goodsOwed.js`), and what no one buys is set down on the ground as your own pile. Finds in the wild, in ruins, at sea and in the ground are **finite**: a site holds what it was laid with, and once it is picked clean it gives up only what is lost in it later.
+
+The coin census (each town's purse, every person's purse, the crowns' treasuries, the bands' takings, and the coin lost and found) balances every day.
 
 ### Seasons & the Agricultural Year
 
@@ -589,6 +607,8 @@ The heir sets out with **four days' food of their own**. It comes from the House
 
 The late ruler's own traits are **not** inherited. Instead your House keeps a *reputation of the dynasty*: the late ruler's two strongest traits at half strength. This echo only affects how others react to you (goodwill, lords, intimidation, reputation, council factions), and it fades by about a quarter of a percent a day until it is gone.
 
+**The late ruler's own affairs end with them.** Nothing here is the House's. The heir is not in the late ruler's cell or chains (the crowns' charges and posters on their face lapse), holds no army commission or sellsword's contract they never signed, and is bound by no vow they never swore (their faith stands). They start their own learning (their own practised skills, the trainings' experience and the crafting rank afresh), their own record of crimes and their own office tallies. Guild seats are not inherited: the heir is entered as an apprentice where the late ruler was a member, and a guildmaster's chair goes to a master of the town. The late ruler's oath to the thieves' guild, their rank, rackets and heist die with them (hot goods in the packs stay hot), and the street crews they ran with choose another. The heir keeps their own tongues (the House's mother tongue, the other parent's, those learned abroad). An heir's own betrothal is kept at once if both are of an age (the promised one comes to the seat as spouse), ended if the other side can no longer keep it, or let go by consent (coin paid so far stays where it is). A spouse's death ends the marriage, and you are free to wed again.
+
 You can also die in combat (health reduced to 0), from starvation, or from sickness and festering wounds (see [Wounds, Sickness & Medicine](#wounds-sickness--medicine)). The late ruler's wounds and diseases die with them: an heir starts hale.
 
 #### A New Life, or Letting Time Pass
@@ -615,7 +635,7 @@ Besides an heir, the death screen offers two other ways on (`player/afterlife.js
   - town works go to their towns, and toll works to their realm;
   - inns and courier houses pass to their keepers;
   - colonies stand alone;
-  - your buildings on the map are lost.
+  - your buildings, lots and houses are **not pulled down**: they passed on with the estate (below) and keep standing and working for their new holders.
 
   The new character starts a House of their own and knows no one yet, though the people of the world are the same.
 - **⏳ Let Time Pass.** The world goes on without you: kingdoms, wars, sieges, markets, harvests, caravans, banks, rival houses and the townsfolk all keep living. Your House is held in trust: its gold and holdings wait untouched, and its children grow up through their upbringing (childhood events settle themselves). Your soldiers, sellswords and companions go their own ways.
@@ -645,9 +665,23 @@ An heir who takes up the mantle inherits your loans, deposits and bonds as they 
 - bills of exchange you hold, paid by the house that owes them;
 - royal bonds, redeemed from the issuing crown's treasury as far as it has coin (a bond on the crown that takes the estate is cancelled);
 - shares, sold on the exchange at the bid, less brokerage;
-- goods in your packs and store-rooms, sold to the town where they lie at **60%** of their base price, as far as its purse goes.
+- goods in your packs and store-rooms, sold to the town where they lie at **60%** of their base price, as far as its purse goes;
+- your buildings (farms, mines, workshops, taverns, inns…), your lots in town (with any house or tenement on them) and the town houses you bought, each offered at a **fair price** (what it cost to build, its type's price at least, +25% a level above the first; a lot at what you paid for it and the house on it) to a local buyer who can pay it and keep a quarter more besides: the town's richest townsfolk, its guilds, the noble houses and the church of its realm, and your **rival Houses** of that realm or seated within 16 hexes. The price comes out of the buyer's own purse (a rival House's own coin and its land's purse). A rival House holds what it buys under its landholder record, so it stays theirs after your House ends, and its takings go into the House's purse.
 
-**2. The land** (estates, buildings) escheats to the crown of its realm as usual, so it is not sold. The crown that takes it answers for the debts on it: if the coin falls short, it pays the unpaid creditors up to **half the land's worth** from its treasury.
+**2. What no one buys** is not pulled down either: it passes on, standing where it stood. If the estate cannot pay its creditors, it goes to the **crown of its realm**, which answers for the debts on it: it pays the unpaid creditors up to **half the land's worth** from its treasury. If the estate can pay, it goes to the first heir your **will** names (below), else the crown of its realm, else its town. Your farmland estates escheat to the crown of their realm as before.
+
+**Your buildings in other hands** (`player/heldProperties.js`). Each keeps working for its new holder, through the same market:
+- its hands are paid from the holder's purse into the town they come from, at the town's wage (its upkeep × its level); a holder who cannot pay leaves it idle that day. It hires from the nearest town and is re-hired every 30 days by the labour turn, as yours are, so its staffing follows the town's hands;
+- it makes what one of yours would (the same reckoning: the land and its resources, the weather and the year's events, irrigation, a river's water-wheel, the hands, the harvest and the season), with **its holder's bonuses** in place of yours: a crown knows the arts of its realm (the technologies of its realm's tier, by its military, at half their bonus) and sets a steward (+5%); a noble or a rival House's steward +10% and overseers +5%; the Church's steward +5%; a guild +20% in its own trade's goods (+5% in another's); a townsman by trade (merchants, farmers and smiths +10%); the town's reeve −5%. A pasture's or ranch's herd is the one it passed with, restocked to at least 60% of a working herd. **Once Your House's** shows its output factor by factor;
+- what it makes is sold into the town's market at 60% of its worth there, the town's purse paying the holder as far as it can; what it cannot buy waits in the building's store, and when the store is full the hands make no more. A mill or a bakehouse buys its grain or flour at the market;
+- a tavern takes its custom from the town's drinkers (by the town's size and people); an inn, guest house or hotel is run on by its keeper as a house of the town's (see Hospitality);
+- the tenants and lodgers of your houses stay, and pay their rent to the new holder.
+
+A crown books the takings as its demesne and the wages as works; a town that holds a building takes no coin from itself (its output simply goes into its market). A holder whose purse is gone (a townsman dead, a guild dissolved, a realm fallen) leaves the building to the town. On the street map it stands on its lot with its holder's name over it; on the world map it is drawn as before.
+
+**Selling on, mending and ruin.** Every 30 days its holder closes the month's books (takings against wages and the inputs bought). A month in profit mends it a step (+10% of its upkeep, 2% of its worth paid in wages into the town). A holder who has lost money **three months running** (once each holder) or whose purse is short of two weeks' wages **sells it on** at its worth × its upkeep × 80%: to the richest local buyer who can pay (as at the estate sale), else **back to the town** (from its purse), else **to the crown** of its realm; the price goes into the seller's purse and a notice tells you if it is near. A building that keeps losing past **four months** and finds no buyer goes to ruin: its upkeep falls 15% a month and its output with it (the map draws it faded, *(in disrepair)*), and at the last it is pulled down for its stones and only a **ruin** is left on the map (*Ruins of the Logging Camp*); its lot stays its holder's, empty.
+
+**Buying it back.** In a later life, the town's **🏚️ Once Your House's** (Property & Estates) lists every building, lot and house an ended House left within 6 hexes: who holds it, since when, what it made yesterday and what it has taken for its holder. It shows whether it cleared or lost money last month and how well it is kept. **Buy it back** at the price it last changed hands at, less its wear (to 30% at the least): the coin goes to the holder, and the building (with its store and its lot) is yours again. A realm that lets only its subjects hold land asks for your allegiance first.
 
 **3. The creditors**, paid in order. Inside a class the estate cannot cover, each creditor gets the same share:
 
@@ -659,9 +693,22 @@ An heir who takes up the mantle inherits your loans, deposits and bonds as they 
 
 A bank left unpaid books the loss. If the loss is 15% or more of its vault, it starts a **run** on that bank.
 
-**4. The rest** goes to the crown of the realm you ruled, else the realm you died in (or the nearest one's), booked on its *escheat* line. With no realm, it goes to the town nearest where you lay. A bank you owned passes to its partners.
+**4. The rest** goes as your **last will** says. With no will, all of it goes to the crown of the realm you ruled, else the realm you died in (or the nearest one's), booked on its *escheat* line; with no realm, to the town nearest where you lay. A bank you owned passes to its partners.
 
-A notice (**⚖️ The Estate Settled**) and the death and waiting screens show the reckoning: what the estate held, what each class was owed and paid, what went unpaid and where the rest went. One line enters the House chronicle, so the Annals tell it: *"Aldric's creditors took 3,200 crowns; the remaining 1,100 passed to the crown of Varr."*
+**The last will** (House panel → **📜 The Last Will**, or from *Once Your House's*): name heirs from where you stand and give each a share — the crown of the realm here, this town, the Church of the realm, a guild of the town, a companion or courtier — the first heir named takes it all, each named after takes a quarter (and a quarter more if named again), taken from the others in proportion; **＋ more** and **− less** move a share by ten points, to or from the others, and **✕ strike out** gives its share to the others, so the will always reads in whole percents adding to 100. A share whose heir is gone by then (a dead friend, a dissolved guild, a fallen realm) falls to the crown, else the town. The will is saved with the game.
+
+**A royal grant.** A crown that takes an estate spends **a quarter** of it (at most 25,000) in the town the House lived in, a grant in its memory (booked as *works*); the rest stays in its treasury.
+
+**A bequest to a town** (`systems/bequests.js`) — a will's share, a grant, an estate with no crown to take it — does not just sit in its purse. The town's council holds it **in trust** (counted coin) and spends it over the following months:
+- **alms**: 15% (30% while its poor go hungry) paid into the poor box over 60 days; 200 given founds an **almshouse** in the House's name;
+- **the town's works**: up to 35% on levels of the market works of its own trades (as the Merchant Prince prices them), the trades that add most at today's prices first, up to ten; two are built at a time, each over 30 days, its wood and stone bought at the town's market, the rest the builders' wages into its purse, and then works on for the town;
+- **paving and walls**: up to 30% on what the town's era has not yet brought it (`world/townEras.js`), one after another: the high street paved, then (a town or larger) its lanes, a palisade about a village or larger, and a palisade rebuilt in stone about a town or larger. Each is priced in wages (900 to 3,500 crowns × the town's size: a village 0.6, a town 1, a city 1.6, a capital 2.2) and stone or timber bought at its market (60 to 220 loads × size), built over 45 to 120 days by the same crews; when done the street map lays the paving whole or raises the walls (and they defend it in a siege). A crown's royal grant buys them the same way;
+- **the hall**: 15% (if at least 400) on mending its town hall, streets and bridges over 90 days, 40% of it in wood and stone;
+- **the endowment**: the rest is kept, and each year a tenth of it goes half to the poor box and half to the town's purse, until it is spent.
+
+Each finished work lifts the town's happiness by 3 (the hall, paving and walls by 4.5), the coin it spends raises its purse (and with it its prosperity), and the town **remembers** the bequest: a mark in its history (*"The bequest of House Aldric, 12,000 crowns, came to Ashford in the year 412; with it the town built the tannery, the town hall, its streets and bridges mended…"*) whose gratitude lifts its mood for forty years. **Once Your House's** (or **The Town's Bequests**) shows what is held in trust, what is under way and what is done; a notice tells you when a work near you is finished.
+
+A notice (**⚖️ The Estate Settled**) and the death, waiting and new-life screens show the reckoning: what the estate held, what each class was owed and paid, what went unpaid and where the rest went, **who holds each of your buildings now** (sold, and for how much, or passed on), and **what each town is building with what it was left**. One line enters the House chronicle, so the Annals tell it: *"Aldric's creditors took 3,200 crowns; the remaining 1,100 passed to the crown of Varr."*
 
 ---
 
@@ -698,7 +745,7 @@ The numbers are in `data/travel.json`.
 
 Click any visible hex to set a destination. The game uses A* pathfinding to calculate the optimal route.
 
-**Planning a trip.** Hover over an explored hex and the label by the cursor says how far it is and when you would arrive: "1 hex, today", "3 hexes, arrive tomorrow", "6 hexes, 5 days", with the long crossings on the way ("· mountains 3d"), and a warning when your packs would run out first ("· ⚠ food for 2d": fewer meals than nights on the road). A faint dotted line shows the route, with a crescent moon wherever you would camp for the night — part-way into a hex that takes days (two moons on a mountain's slopes). The estimate uses what you have left today and a full day's strength and 10 AP each morning after.
+**Planning a trip.** Hover over an explored hex and the label by the cursor says how far it is and when you would arrive: "1 hex, today", "3 hexes, arrive tomorrow", "6 hexes, 5 days", with the long crossings on the way ("· mountains 3d"), how you would go ("· 🐎 riding"), the meals in your packs against the nights on the road ("· food 2/4 ⚠": a meal a night, and the warning when they run out first), and any tolls and ferry fares on the way ("· 6g tolls"). When you set off short of food, the warning (and the offer to buy food in a town) counts the same nights. A faint dotted line shows the route, with a crescent moon wherever you would camp for the night — part-way into a hex that takes days (two moons on a mountain's slopes). The estimate uses what you have left today and a full day's strength and 10 AP each morning after.
 
 **Where you can get to.** The hexes you can reach today glow gold. Those you would reach in the next two days are washed more faintly and numbered with the day you would arrive (2 = tomorrow, 3 = the day after): an adjacent mountain reads 3.
 
@@ -709,6 +756,25 @@ Click any visible hex to set a destination. The game uses A* pathfinding to calc
 **Down the river into the next hex (street map).** In a river's deep water the current carries you downstream. If it carries you to the edge of the map where the river runs off, you go on with it into the next hex, as if you had walked off that edge: the same hex move, the same clock, the same arrival and encounters. You come in on the matching edge of the next map, in the same river, still swimming and still carried by the current. You can also swim out on purpose by swimming to a river cell at the edge, upstream or down. You then come in on the river on the far side (up there, the current does not sweep you straight back out until you have swum a few cells clear of the edge). If the river goes no further (it ends, or the hex beyond is sea, a lake, ground no one can cross, or the world's end), the current holds you at the edge and you are told why once. Swim for the bank. Where dry land lies beyond, you can also swim out on purpose and come ashore on the far side. The same is true in a rowboat of your own with the oars at rest. You stay aboard and the boat comes with you (see **A rowboat of your own**).
 
 **Ending the day.** Press **Enter** (or the End Turn button) to end the day. Enter works on the open map only, not while a panel, menu or dialog is open. Once your action points are spent, the End Turn button glows.
+
+### Ways to Travel
+
+Overland you go **on foot**, **on horseback** or **by horse and cart**. The chip on the action-points plaque under the clock shows how you travel now ("🚶 On foot", "🐎 On horseback", "🐴 Horse and cart"); click it, or press **V** on the world map, to change to the next way you can go. Its tooltip says what the way is good for, how your horse is, and warns when the way cannot carry what you hold. The choice is saved with the game.
+
+| | Open land | Road | Forest, hills | Dense forest, highlands | Mountains, marsh | Fords |
+|---|---|---|---|---|---|---|
+| **On foot** | as always | as always | as always | as always | as always | as always |
+| **On horseback** | about half the days (×0.55) | ×0.55 | ×0.8 | ×0.9 | no gain (you lead the horse) | as on foot |
+| **Horse and cart** | slower (×1.15) | a little quicker (×0.8) | ×1.6 | ×3 / ×2.5 | **no way** off the road | twice as long |
+| **Handcart** (pushed) | ×1.15 | as on foot | ×1.4 | ×2 | no way in mountains; marsh ×2 | ×1.5 |
+
+The figures multiply a hex's days (the floors, passes and winter on the heights still hold). The route planner goes by the way you travel: a cart keeps to the roads and goes round mountains and marsh by a road or a pass, or finds no way at all.
+
+**What you need.** Riding needs a horse (bought or saddled at a stable) that is not lame. The cart needs a horse cart and a sound horse in its shafts; without them, a handcart is pushed on foot. If the way you chose can't be done (no horse, a lame one, no cart), you walk, and the chip and the hover route say so. Until you choose a way, you go on foot and take to your cart only when the load needs it.
+
+**What carries.** On foot, your back and the horse you lead with its packs. Riding, your back and the saddlebags. By cart, the cart, and everything else too. A cart that is heavily laden (past about three fifths of what it carries) is slower, up to a quarter more days when full. If the way you chose can't carry what you hold, you are overburdened and slowed as ever, and the chip warns you.
+
+**The horse tires.** A day's riding, or a day in the shafts, tires your horse. A night's rest restores most of it, a day it does no work restores more, and a hungry horse rests poorly. The work also makes it hungrier: it is fed as always from the grass, the grain and greens in your packs, or fodder at a town's market. Past half spent it slows. Pushed on when spent, it may **go lame**. A lame horse cannot be ridden or put to the cart for about a week or more. It mends sooner fed and rested, and you are told when it is sound again. Riding, or driving a horse cart, earns a hex 40% of a walker's Endurance and thirst. Pushing a handcart is walking.
 
 ### Weather
 
@@ -796,7 +862,7 @@ Ruins and caves are **delves**: expeditions down through 3–6 chambers, the las
 
 Choices spend **stamina** (today's movement; if you run out you pay 3 health per missing point) and sometimes gold or an item (meat to distract a beast, lamp oil to burn a path). Failure brings harm, which armour and treasures reduce, and may bring a lingering **injury**: a broken arm (−2 strength, −1 combat), concussion (−1 intelligence), a slashed face (−1 charisma, may scar) or dark dreams (−1 faith). Each lasts about 6–12 days. Injuries are ordinary wounds: they heal faster with rest and treatment, and some can turn infected (see [Wounds, Sickness & Medicine](#wounds-sickness--medicine)). A delve never kills you, but if your health falls to 10 or below you collapse and stagger out with what you carry.
 
-**Rewards.** Gold, goods and renown grow by 25% for every chamber of depth. Loot goes into your packs and respects the inventory cap; what doesn't fit is left behind and shown in your haul. Delves also give lore (World History and the heritage of peoples), ancient maps and treasure maps for your collection, and **legendary artifact fragments**, which the deep finales are the surest place to find. When the delve ends, the site also gets the old relic roll of an Explore and gives up any ancient map hidden there. Reaching the bottom adds bonus renown.
+**Rewards.** Gold, goods and renown grow by 25% for every chamber of depth. **What a site holds is finite**: laid once from its kind's chambers and its history (a fallen fort holds its garrison's arms, an old mine its tools and the ore never hauled out, a lost town its households' things), fixed by the world's seed, and every find comes out of it. A chamber picked clean yields nothing more of it. Rival adventurers who delve the site take from the same stock (they spend the coin and sell the goods in the nearest town), and an offering left with the dead goes into it for the next comer. What its history left lies at the bottom, found by whoever gets halfway down or deeper, and now and then one thing there has a name and becomes an heirloom of your House. Loot goes into your packs and respects the inventory cap; what doesn't fit is left on the ground at the site, to come back for, and shown in your haul. Delves also give lore (World History and the heritage of peoples), ancient maps and treasure maps for your collection, and **legendary artifact fragments**, which the deep finales are the surest place to find. When the delve ends, the site also gets the old relic roll of an Explore and gives up any ancient map hidden there. Reaching the bottom adds bonus renown.
 
 **Turning back.** Between chambers you choose to **Press deeper** or **Turn back with your haul**. Turning back keeps everything you found. Turning back before the first chamber leaves the site untouched for another day. A delve left unfinished ends at the close of the day. Finishing a delve ends the day as you make camp outside.
 
@@ -850,9 +916,27 @@ Most wilderness hexes hold something to find when you **Explore Interior**: up t
 
 Choices cost **stamina** (today's movement; 3 health for each missing point if you are spent), sometimes gold or an item. **Leave it be** walks away and leaves the encounter for another day; once you make a choice it is done for good — it leaves the map and is remembered in your save.
 
-**What comes of it.** Encounters pay in the game's own coin: goods into your packs (respecting the inventory cap — what doesn't fit is left behind), finds from the land's forage table or a kill from its hunt table (these count as foraging and hunting trips toward your craft rank), gold (booked under Exploration in the Merchant's Ledger), health or stamina, wounds and sickness (bites, gashes, a chill, marsh fever — see [Wounds, Sickness & Medicine](#wounds-sickness--medicine)), now and then a point of skill, deeds that shape your traits (and that your companions notice), renown and karma, lore of the world's history, ancient or treasure maps, the country around charted on your map, the current prices in the nearest markets (a trader's or herdsman's word), a lead to an uncharted place (see [Uncharted Lands](#uncharted-lands)), and rarely a legendary artifact fragment. A rescue, a slain beast or a lucky find becomes a **story the towns tell** (Rescue in the Wilds, Beast Slain, A Find in the Wilds), and townsfolk will mention it.
+**What comes of it.** Encounters pay in the game's own coin: goods into your packs (respecting the inventory cap — what doesn't fit lies on the ground where you found it), finds from the land's forage table or a kill from its hunt table (these count as foraging and hunting trips toward your craft rank), gold (booked under Exploration in the Merchant's Ledger: a person's gift or payment out of the nearest town's purse, any other coin out of what is lost in the land, as far as there is any — see [Lost Hoards and Treasure](#lost-hoards-and-treasure)), health or stamina, wounds and sickness (bites, gashes, a chill, marsh fever — see [Wounds, Sickness & Medicine](#wounds-sickness--medicine)), now and then a point of skill, deeds that shape your traits (and that your companions notice), renown and karma, lore of the world's history, ancient or treasure maps, the country around charted on your map, the current prices in the nearest markets (a trader's or herdsman's word), a lead to an uncharted place (see [Uncharted Lands](#uncharted-lands)), and rarely a legendary artifact fragment. A rescue, a slain beast or a lucky find becomes a **story the towns tell** (Rescue in the Wilds, Beast Slain, A Find in the Wilds), and townsfolk will mention it.
 
 ---
+
+### Passage by Barge and Ship
+
+You need no boat of your own to go by water. The barges and market boats of the river towns, and the merchantmen of the ports, take passengers.
+
+**By river.** In a town on a navigable river (or a lake landing), open **River & Water → Book passage**. It lists the boats going up and down river to the other river towns you can reach by water: where each goes, how many days it takes, the fare, the boat and its master, and when it leaves (today, tomorrow or in a few days). A barge carrying the market's trade that is leaving today is among them. Otherwise the town's own boats go on a schedule: a city's every day, a village's every few days. Going downstream with the current is quick and cheap. Hauling upstream is slow and dearer. A flood makes the way down quicker and the way up harder. On a great river both ways are quicker. No boat goes while the river is frozen, and a boat caught by the ice lies frozen in. If the ice holds ten days, the master puts you ashore at the nearest town you have passed.
+
+**By sea.** In a sea port, open **Harbour → Book passage**. It lists the ships sailing to other ports. A trading ship putting out from here today takes passengers, and her own merchant is the shipmaster. Otherwise the port's merchantmen sail on a schedule. The days are those of the sea route at a trading cog's speed, with the wind and current as they are today. On the way a storm takes off part of a day's way. Choose a **berth on deck** or a **cabin aft**. A cabin costs more and carries more of your packs free. Choose **food aboard** (a ration a day, bought from this port's own market stock and handed to you each day) or bring your own.
+
+**The fare.** You pay the whole fare when you book. It goes into the purse of the town the boat sails from: the boatman's or the shipmaster's. Your packs ride free up to a weight (60 lb, or 160 lb in a cabin). Over that you pay freight by the pound and the day. Each of your soldiers and companions pays a share of a fare, and a horse pays for its stall. A boat seats 12 and a ship 30. A larger company can't book. You must be free (not in a cell or in service), off your own boat and ship, and you can have one passage at a time.
+
+**Aboard.** Be on the quay when the departure day ends. Use **Go aboard** in the passage panel to sleep aboard and end the day. If you are elsewhere, the boat sails without you and the boatman keeps the fare. You may give up a booked passage before it sails, but the fare is not returned. Under way, the passage panel shows the boat's way made, the days to go and the day's log. After a quiet day it travels on by itself. A storm, the ice, outlaws or rovers wait for you to press **Travel on**. While aboard you cannot walk off (the boat goes where it goes), and Pass the Time waits until you land. You stay on the quay's hex on the map until the landing. Then you are set down in the destination town. Food aboard that you did not eat goes into that town's market.
+
+**Dangers.** On the river, outlaws whose lair lies near the water may put out for the barge. The bargemen and your men fight them. If you lose, they take part of your purse into their lair's hoard. At sea, a sea-rover band working near the lane may fall on the ship. The ship's guards and your men stand against the band's strength. If the rovers win, they strip the passengers, and your coin goes to their takings. Both are rare.
+
+**Across water.** When a place can't be reached by road, or the road is much longer, the planner looks for a quay near you and one near the target. It suggests a passage like this: "No road there: take passage from Westport to Eastwick (5 days by ship, about 30g)." It counts the walk to the quay and from it.
+
+**A death aboard.** A passage ends with the one who took it. The heir does not inherit the berth, and they take up the mantle where they are.
 
 ## 4. Economy & Trade
 
@@ -959,7 +1043,7 @@ A raid that reaches a town burns half the share of its stores that it burns of t
 
 | Shortage | Effect |
 |---|---|
-| **Food** | Once a town goes without about a quarter of its food for weeks, it is in **dearth**. Its people eat harder into the granary (more consumption in the food model, so less growth and more hunger), and the crown sees it as hunger. Your famine dole ships it grain even outside the lean weeks. The dole's grain is bought from your capital's grain dealers, so it runs short when they do. A town buys the food it doesn't grow at its own market, so the people go hungry as far as the market fails them, however rich the town is. Tavern talk and townsfolk mention it. |
+| **Food** | Once a town goes without about a quarter of its food for weeks, it is in **dearth**. Its people eat harder into the granary (more consumption in the food model, so less growth and more hunger), and the crown sees it as hunger. Your famine dole ships it grain even outside the lean weeks. The dole's grain is bought from your capital's grain dealers (then your other towns'), so it runs short when they do. A town buys the food it doesn't grow at its own market, so the people go hungry as far as the market fails them, however rich the town is. Tavern talk and townsfolk mention it. |
 | **Tools** | Up to a quarter of the town's goods and gold output is lost, and its trades slow down. |
 | **Fuel in cold weather** | Up to 6 happiness points are lost. |
 | **Plenty of beer, wine and fine things** | When every want is met and the stores run well past target, happiness rises by up to 2.5 points. Brewers brew ahead of need while grain is in glut, so beer runs past its target after the harvest: the mood lifts in about a quarter of town-days, mostly in autumn and winter. |
@@ -1014,7 +1098,7 @@ When a stall is staffed, its keeper will haggle with you (`player/haggling.js`, 
 - **The stock.** In a glut they give more. In a dearth they hold firm.
 - **The hour.** In the last two and a half hours before the market closes they sell cheaper, and food cheapest of all, since they would rather not carry it home. They are also slower to buy late in the day.
 - **Your Haggling against theirs, and your charisma.**
-- **The tongue.** If you lack the words in their language, you are asked a foreigner's price, their patience is shorter, you can only haggle with numbers, and half of what they say comes out in their own tongue. An interpreter gives you the words, though your flattery loses something in the telling.
+- **The tongue.** If you lack the words in their language, you are asked a foreigner's price, their patience is shorter, you can only haggle with numbers, and half of what they say comes out in their own tongue. An interpreter (one of the town's people who speaks your tongue and another; none here, one of the nearest town who has the tongues, sent for at a dearer fee and days on the road; the fee into their own purse) gives you the words, though your flattery loses something in the telling.
 
 Open **Why this price** on the panel to see each of these.
 
@@ -1164,6 +1248,26 @@ Beyond buying and selling, a rich trader can work a town's market from the insid
 
 **Warehouses.** Rent a **store-room** (150 units, 40g key, 6g a week) or a **warehouse** (500 units, 120g key, 16g a week) in up to 5 towns. Its goods don't take slots in your packs.
 
+**Building from your store-room.** Whatever you build in a town takes its materials from your store-room there first:
+- **Buildings to let** take their timber and stone from it and buy only the rest off the stalls. The build menu shows what the store-room covers.
+- **Properties, tech buildings and a house on a lot** are priced in coin. 40% of that price is their stuff (planks 60%, stone 40%, at the town's price), and planks and stone from your store-room replace that much coin (`data/construction.json` `storeMaterials`).
+- **Upkeep and repairs** of buildings to let use your planks before buying any.
+- **A school you endow** takes its materials from the store-room, then your packs, then the market.
+- **A commission** works goods from the store-room before your packs.
+
+**Carting building goods to a site.** From the build menu ("🚚 Cart goods here from a store-room") or a store-room's Warehouse tab, carters can take goods from any of your store-rooms to:
+- another store-room;
+- a **build yard** on any hex: a site out in the country, a town where you rent none, or the hex of one of your properties.
+
+How the carting works:
+- It is the same carting as distribution: days on the road, carriage paid to the store-room's town by weight and distance, export bans, tolls, and robbers who can take a load.
+- A store-room too full to take a load has the rest laid down in a yard beside it.
+
+What happens at the yard:
+- Whatever you build on that hex draws on the yard: properties, tech buildings, roads and other works, and buildings to let. A dirt road takes few planks; a stone road takes its share in stone.
+- Standing on a yard, you can load it into your packs.
+- If you die without an heir, the yards and any loads on the road are sold with the estate.
+
 - **Filling it.** Buy straight from the stalls into store (the price climbs as usual), or store goods from your packs.
 - **Using it.** Take goods back into your packs, or sell them into *that* town's market at its price on the day. A sale never pays more than buying the same goods back would cost.
 - **Speculation.** Fill it with grain in the harvest glut and sell in the lean weeks, or hold goods for a dearth.
@@ -1257,7 +1361,9 @@ Over the decades whole towns rise and empty as families move toward prosperous, 
 - **Prosperity and contentment.** A rich, contented town draws people.
 - **Kin.** People follow those who went before them. A town that took in families from somewhere draws more from the same place for a few years.
 
-**Real households.** A town's living roster of named townspeople stands for all its people. When enough people leave, a whole household goes with them: husband, wife and children, with their purse, skills and letters. In the old town they are marked as gone ("moved to Brindle"). In the new town they appear as newcomers who find a trade there. A town without a roster sends newcomer families instead. The number of people about in the streets follows the town's size, so a town that has doubled is twice as busy.
+**Real households.** A town's living roster of named townspeople stands for all its people. When enough people leave, a whole household goes with them: husband, wife and children, with their purse, skills and letters. In the old town they are marked as gone ("moved to Brindle"). In the new town they appear as newcomers who find a trade there. A town without a roster has its people reckoned first, so those who come are real people of that town — nobody is made up. A match "met elsewhere" is a real unwed person of another town who moves to wed; the newcomers camping outside a town are real households of the towns they left. The number of people about in the streets follows the town's size, so a town that has doubled is twice as busy.
+
+**A town short of people sends for them.** A town whose roster is short of people (or of a trade's hands) files a call, and the calls are answered once every town has lived the day, so no town's story hangs on the order the towns are reckoned in. A real household leaves another town's roster for each call: nearer, poorer and more crowded towns are likelier to send, and never one as short of people as this one (for a tradesman's call, a household with a grown member of that trade, who takes it up at their rank). Where no rostered town has anyone free, the nearest towns keeping no roster (up to 16 hexes off and of 60 people or more, two a day) have their people reckoned and send one of theirs. Where no town can send anyone, a household of the town's own people that its roster did not yet name is written in (only while the roster names fewer than its share of the head count). A match met elsewhere works the same way: one of the unwed of the town they met in (else another town's) comes with their little children, and the two are wed. People who leave for a town no one walks settle on its roster at once, never left waiting on the road. Nobody comes from nowhere (`data/townsfolk.json` `arrival.real`; switched off, the old invented wanderers return).
 
 **Columns on the roads.** When a week's flow between two towns is big (25 or more people), it walks the roads as a party on the world map. Refugees carry a sack banner, and settlers walk at about a hex every two days. Their households reach the new town when the party arrives. Click the hex to see where the party came from and where it is heading.
 
@@ -1285,15 +1391,17 @@ You hear when a column arrives at one of your towns, and once a month when one o
 
 When many people come to a town at once — a migrant column walking in, a big week of settlers or refugees, the colonists you paid to come to your colony — there is no room for them all. Tuned in `data/townGrowth.json`.
 
-- **When a camp is pitched.** The arrivals of the last 7 days are added up. Empty houses (a town that has lost people) take them in first. If what is left reaches 8% of the town's people (at least 15, at most 60), they pitch a camp. While the camp stands, everyone who comes joins it. A colony still living in tents doesn't get a separate camp; the newcomers pitch their tents among the rest.
+- **When a camp is pitched.** The arrivals of the last 7 days are added up. The town's houses and rooms to let take in as many as they have room for (the People panel's Housing card); only those left without a roof count. If what is left reaches 8% of the town's people (at least 15, at most 60), they pitch a camp. While the camp stands, everyone who comes joins it. A colony still living in tents doesn't get a separate camp; the newcomers pitch their tents among the rest.
 - **The camp.** It stands on open ground beyond the built town (outside the walls), near the roads out and near water if there is any. It has one canvas tent for each household still under canvas, never more (a town that keeps no roster of names: one for every 5 people). It also has fires, firewood, sacks and crates, washing lines, a wagon or two and a few of the households' goats, chickens and cows. The ground is trodden bare and a path leads to the road. The newcomers are real townsfolk with names and families. Each household sleeps in its own tent and spends part of the day by the fires and the washing. The rest of the day they go to the well, the market and their work like anyone else. The named households get the last lots, so the faces you see in the tents stay until the camp is struck. On the world map a small tent shows beside the town, and the town's info panel has a **Camp** line.
 - **Lots and new streets.** Each week up to 2 households (3 in a city) get a building lot, granted by the town. While you are paying for their homes, they get twice as many. The town's free lots go first. When none are left, the town lays out a **new street** at its edge, with 6 lots along it, on whichever side has the most room. That can be north or south across the road out, or east or west along the road out (its lots fronting the road on both sides). Each later street goes out beyond the last, or to another side. A town hemmed in by water or the map's edge on every side finds **plots among its yards and gardens** instead, each one fronting a street (*Building Plots in …*). A village can lay out 6 new streets, a town 4, a city 2; a capital has no room for any. Each lot houses 8 to 14 of the campers.
-- **Only lots the map can show.** Before a street is kept, it is laid out on the town's street map without being shown. Only the lots that fit are kept, and a street with no room at all is not laid out (none is tried again for 90 days). The lot book never holds a lot you can't walk to. Until the town designs have loaded (your first visit to any town's street map), a street is kept whole and is trimmed to the map the first time it is drawn.
+- **Only lots the map can show.** Before a street is kept, it is laid out on the town's street map without being shown. Only the lots that fit are kept, and a street with no room at all is not laid out (none is tried again for 90 days). The lot book never holds a lot you can't walk to. The survey needs only the town's building designs, not their pictures, so it works before you have visited any street map (and in the soak harness).
 - **Building the houses.** The timber and stone come first from what you gave the camp, then from the town's market stock (a village house takes 4 wood and 4 planks; a town house 6 planks and 2 stone). The household pays the market price out of its own purses, then from your builders' fund if you set one up, and the coin goes to the town. The town gives what they can't pay. If the market has no timber, the work waits until some comes in. A household with coin to spare (more than 3g a head beyond the wages) **hires the town's builders**: two of its free carpenters, masons or labourers, at 1.2–2.4g a day each, paid into the builders' own purses. The builders leave their own trade while they work. A town that keeps no roster of names is paid into its purse instead. Hired builders finish in half the time. Otherwise the household **builds with its own hands** over 24 to 36 days. Either way the house shows as a building site, wall by wall, until it stands.
 - **What a camp does to its town.** While the camp stands:
   - **Sickness.** The campers fall sick 1.5× as often, and 1.3× more again from what comes in the water, the plague included. While they are fed, this is a quarter less. Everyone else in the town is a little worse off too, at most 1.12×.
   - **Crime.** The town's crime rises by up to 10%, and its burglaries and cutpurses by up to 1.8×. Both are higher while the campers go hungry.
-  - **Mood.** A camp of 6% of the town or more that is still standing after 30 days lowers the town's mood, by up to 4 points, a little each day. The mood comes back when the camp is struck.
+  - **Mood.** A camp of 6% of the town or more that is still standing after 30 days lowers the town's mood, by up to 4 points, a little each day. In a town already crowded (its fevers worse) or whose own poor go hungry, it sours deeper, up to 6 points. The mood comes back when the camp is struck.
+  - **The town's hunger.** When the town's own poor go short, the hungry campers beg and steal the harder still.
+  - **The last of them.** Campers no lot can be found for crowd into the town after 45 days, or within the week if its houses and rooms have room for them by then.
 - **Helping them.** To help, click a tent or fire at the camp, use the town's info panel (Camp line), or open the People panel's *Newcomers' camp* card. These open **The Newcomers' Camp** panel. In the town you can:
   - **give food from your pack.** The camp eats half a person's daily food a head each day.
   - **give coin.** It goes into the households' purses, for their timber and builders.
@@ -1361,6 +1469,7 @@ Whatever is still short **goes unbought**: clothes first, then fuel, then bread.
 
 **What you can do.**
 - **Give to the poor box** from the People panel while you are in the town: 50, 200 or 1,000 gold. Once your gifts reach 200 gold you have **endowed an almshouse**. Its dole feeds the hungry, and the town remembers who paid for it.
+- **The almshouse on the map.** A town, city or capital keeps a plot of open ground by its church for an almshouse (on the church's row where there is room, else a step round the corner). Once you endow one it stands there: a long, low house with a porch and a bell. In older towns whose plan kept no ground, it takes the place of a house near the church, or of two narrow houses side by side. On its **dole days** the poor queue at its door from 8 to noon, its keeper on the step handing out bread and pottage. Dole days are payday (when the town's named poor were fed from the box) and the almshouse's own day each week while its box holds coin. The line grows with the town's hungry, up to 8. Click the keeper to **give 10 gold to the dole** at once, or to open the almshouse's box (the People panel's poor card). Those in line take a coin like beggars.
 - **Levy the town's poor rate** if you rule the town. As ruler of a realm you can also set the *Poor Relief* law: charity alone, a poor rate, or the crown's dole.
 - **Hire the idle** with works, properties and jobs.
 
@@ -1372,6 +1481,7 @@ Each town counts its dwellings by type, and each type houses a family and its ki
 
 | Type | Houses | Rooms let | Where |
 |---|---|---|---|
+| Shack | 4 | – | only outside the walls (a faubourg's poorest) |
 | Hovel | 5 | – | villages, hearth and timber ages |
 | Cottage | 6 | 1 | anywhere |
 | House | 7 | 2 | timber age on |
@@ -1386,18 +1496,49 @@ A town's capacity is the sum over its dwellings. It starts a little above its pe
 - Every class's **welfare** falls, and the poor feel it most.
 - The town **stops growing**, and its people leave for towns with room.
 
-**The builders.** Every week the town's builders put up the dwellings it lacks. Timber and stone come off its market; without them a house takes longer to build. The idle find day labour on these builds. A fire or a sack burns houses down, but the plots stay for rebuilding. When a town runs short of **free plots** or is crowded, it builds denser: **row houses and tenements** in towns and cities, plain houses in a village. A village or town short of ground spreads into its fields, laying new plots at its edge each week; a city lays two plots a week and a capital one, and packs its people into row houses and tenements instead. Townsfolk and rival Houses who build on the street map's lots also build what the town needs, so a crowded city's lots fill with tall tenements.
+**The builders.** Every week the town's builders put up the dwellings it lacks. Timber and stone come off its market; without them a house takes longer to build. The idle find day labour on these builds. A fire or a sack burns houses down, but the plots stay for rebuilding. When a town runs short of **free plots** or is crowded, it builds denser: **row houses and tenements** in towns and cities, plain houses in a village. A village or town short of ground spreads into its fields, laying new plots at its edge each week; a city lays two plots a week and a capital one, and packs its people into row houses and tenements instead. Townsfolk and rival Houses who build on the street map's lots also build what the town needs, so a crowded city's lots fill with tall tenements. A town, city or capital is founded with a share of tenements and terraces on its street map, and its count of dwellings is brought to the same shares the first time its map is laid (and again only if its plan changes), so the capacity matches what you see.
 
 **When the ground runs out.** A hex holds only so many building plots, and the town lays edge plots only while it has ground left. The People panel's Housing card shows it: *Land: 1,240 of 1,600 plots used*.
 - **How much ground.** An open, dry, level hex holds about 2,000 plots. Hills hold about 70% of that, highlands 55%, mountains 35% and marsh 45%. A river through the hex takes 6%, and so does each side that faces the sea or a lake. Each neighbouring hex with a town on it takes 7%. Each neighbouring hex held by an estate's fields, a farm or works, a rural site or one of your properties takes 4%. Neighbours take at most 45% in all. The ground is recounted each year, so a town founded next door is felt.
 - **Woods.** On a wooded hex, part of the ground the town didn't already stand on is under trees: 45% in woodland, 60–80% in forest. The town clears it a few plots a week as it needs them. The felled wood goes to its market, and the woodcutters and labourers who did the work are paid out of the town's purse.
 - **Walls.** A walled town has only the ground inside its walls: a quarter more than it stood on when they went up (a tenth more again when rebuilt in stone), never more than the hex. *X has filled its walls* tells you when the last plot inside is gone.
 - **Rebuilding denser.** With no ground left and its people crowded, the town's builders pull down its oldest, meanest dwellings (hovels first, then cottages, then houses) and build denser ones on the plots. In the timber age that means row houses and townhouses; from the age of stone, tenements, which hold more people in the stone and guild ages. A village rebuilds as houses. A town does 1 a week, a city 2, a capital 3, plus a few more for its size, at most 12 at once. While a house is being rebuilt, its people lodge or crowd in with the rest. The timber and stone come off the market, and the crew (carpenters, masons and labourers of the town) are paid from its purse. *Old cottages in X come down for tenements.* On the street map, the same share of the town's planned houses stands rebuilt as terraces and tenements on their plots, with building sites while work goes on. The same houses stay rebuilt on every visit and after a save.
-- **A suburb.** When a walled town's ground inside the walls is gone and it is crowded, it builds outside them. If its hex has at least 60 plots of ground beyond the walls, it grows a **faubourg** there (*A new quarter rises outside X's walls*), named after the town (*X Without*, *X's End*, *Outer X*…). Its new lanes are laid on the street map beyond the walls, one for every 14 of its dwellings, up to 4. Its houses are poor: hovels, cottages and a few houses. It is unwalled, so it adds to the town's crime by its share of the dwellings, and a sack or a raid burns 2.2 times as much of it as of the town inside. If the walls already take the whole hex, the town founds its quarter on a free neighbouring hex instead, as a village of its own with 5% of the town's people (40 to 600), named the same way.
+- **A suburb.** When a walled town's ground inside the walls is gone and it is crowded, it builds outside them. If its hex has at least 60 plots of ground beyond the walls, it grows a **faubourg** there (*A new quarter rises outside X's walls*), named after the town (*X Without*, *X's End*, *Outer X*…). Its new lanes are laid on the street map beyond the walls, one for every 10 of its dwellings, up to 4, each of 10 small plots. Where the walls take nearly the whole map (a capital's), a lane runs along the outside of the walls in the strip left by the map's edge, the plots packed side by side along it and their doors on it, from the road out of the gate. Its houses are poor: shacks, hovels, cottages, timber row houses and a few houses. On the street map they stand as hovels, huts, crofts and timber rows in the poorest tier, and a shack as a **lean-to** propped against the wall of the house next door (or the town walls), else a little shack. Where the walls leave the town's own map no room at all (a capital whose walls reach almost to the map's edge), the faubourg spills onto the **next hex's map**: its lanes run along that map's edge towards the town, the little plots either side, a track out to the edge the way to the gate. Walk there and you find its houses, built as the town's own lots are. The town inside the walls goes on rebuilding denser while its people still crowd (95% full or more), however much ground the faubourg has: people would rather live inside the walls, and rooms there let 15% dearer while the town builds outside. It is unwalled, so it adds to the town's crime by its share of the dwellings, and a sack or a raid burns 2.2 times as much of it as of the town inside. If the walls already take the whole hex, the town founds its quarter on a free neighbouring hex instead, as a village of its own with 5% of the town's people (40 to 600), named the same way. That quarter still belongs to its town: the town's info panel and its People panel count them together (*X Without, a quarter of X — N people in all*), the two are one market (their trade costs next to nothing to haul and carries three times as much, so stock flows between them and their prices meet, and when you trade in the quarter, at its stalls or the market window, you trade at the town's own market: its stock, its prices, its purse), and when a host comes up to the town's walls (a war's siege, a siege of your holding, your own siege) it falls on the quarter first: 12% of its people killed or fled, 30% of its houses burnt and 35% of its stores, its mood down 8 — at most once a month. A faubourg on the town's own hex is raided the same way (its houses, not the town's inside the walls).
 - **Satellite villages.** A town with no ground at all (nothing left to clear, and its walled quarter full or impossible) that is crowded or has people sleeping rough sends its overflow to **found a village** on a free neighbouring hex (*Settlers from X found Y*). The hex must be dry ground (no water, no peaks), have no town and nothing held on it, and belong to the town's realm or to no one. The village gets the overflow, or 6% of the people (40 to 500). Real households of the town's roster go with them, as do their share of its purse by heads, 30 days of grain and some timber. The new village is in the town's realm and named after it (*Little X*, *X Green*, *Upper X*…). A town founds at most one every 10 years, and 3 in all.
 Tuning: `data/townHousing.json` `land`, `redev`, `suburb`, `satellite`.
 
-**Your tenement.** On a lot of your own in a town or city, you can raise **row houses** (4 rooms) or a **tenement** (9 rooms) and let them by the room. You can do this from the lot on the street map or from *Lots & Town Houses*. Lodgers take the rooms faster when the town is crowded. Each pays the room rent, which is a fifth of a house's rent times the crowding, out of the town's purse. The panel shows how many rooms are let, and you can put the lodgers out. The building stands on the street map three storeys high, and its households live floor by floor.
+**Tall buildings on the street map.** A building blocks only its ground floor: you walk behind its upper storeys, which thin round you so you can see yourself, and holding Alt shows every building's ground plan. Buildings cast shadows by the hour of the day (long to the west in the morning, short at noon, east in the evening, none at night, softer under cloud and none in a storm). A tall building's shadow falls across the roof and walls of a lower neighbour on its shaded side too, as far as it stands above it.
+
+**Buildings to let.** On a lot of your own in any village, town or city you can raise a building to let (`systems/lots.js`, tuned in `data/townHousing.json` `player`):
+
+| Building | Let | Where | Asks |
+|---|---|---|---|
+| **Cottage to let** | one house, to a household of the town | any village or town, any age | 0.9× a house's rent |
+| **Row houses** | 4 rooms, a lone lodger to each | village and up, from the timber age | a fifth of a house's rent a room |
+| **Tenement** | 9 rooms, a lone lodger to each | town and up, from the timber age | a fifth of a house's rent a room |
+| **Lodging house** | 16 cheap beds for lone labourers and newcomers, a few taken a day | town and up, from the timber age | a tenth of a house's rent a bed |
+| **Apartment block** | 6 flats, a whole household to each | city and up, from the age of stone | six tenths of a house's rent a flat |
+| **Townhouse to let** | one house, to the best-off household in town | town and up, from the timber age | 1.6× a house's rent |
+
+Build one from **Build Housing to Let** in any town's action menu (or *Lots & Town Houses* once you hold something there; it lists every kind, the ones the place's size or age bars greyed with why), from the lot on the street map, or from the **To Let** tab of the *Build Property* menu in any town. From the build menu it goes on a bare lot of yours there, or a free lot is bought for it as part of the build. The build is real: its **timber and stone** are bought off the town market's stalls at the market's price (the coin into the town's purse), and a **crew of the town's own carpenters, masons and labourers** is paid its wages into their purses for the days it takes, off other work until it stands. A market short of timber or stone still sells what it has, and the building goes up bare and slower. Standing, it adds to the town's housing (crowding falls, rents ease) and stands on the street map: row houses as a terrace, a tenement, lodging house or apartment block as a tall house of rooms, a townhouse as a town house.
+
+Lodgers and households are the town's own people (see below): a room or bed to one grown townsperson living alone, a flat to a household, the neediest and the newcomers first, each paying what they can out of their own purse. Lodgers take rooms faster when the town is crowded. The panel shows every lodger and household with their rent and what they owe, and lets you put one out, or all of them.
+- **Rent level.** Low, fair or high: the asking ceiling a tenant's rent is set under. A low rent (×0.8) fills faster and tenants stay; a high one (×1.3) lets slowly and they leave sooner. Lowering it brings sitting tenants down to the new asking at once; raising it lifts theirs only at their next review, as far as their means go.
+- **Upkeep and repair.** A building to let loses repair slowly. Kept up, its upkeep is paid every 30 days (a small share of its cost) to the town's carpenters and masons, with some planks bought off the market, and it is made good. Stop the upkeep, or be unable to pay it, and it falls into **disrepair**: a notice as it passes 60%, 40% and 20%; under 50% it asks less rent and tenants drift away three times as readily; under 25% no one new takes a room. *Repair it Now* pays the town's craftsmen to make it good at once. Its sale price falls with its repair, down to half.
+- **Rents and costs** go to your ledger: rents under *Rents from your town houses*, upkeep and repairs under *Property upkeep*, the build under *Building lots & town houses bought*.
+
+#### Houses to Let: Tenants, Rent and Eviction
+
+A house of yours on a lot, or a town house you bought, can be **let** (`systems/lots.js`). The tenants are the town's own people, not names:
+- **Who moves in.** A household of the town's roster that needs a roof, the neediest first: a household from a newcomers' camp still without a lot (it leaves the camp, counted housed), then newcomers of the last months, then any household without a house of its own. Its people are marked as living there, so no one rents two of your houses or is housed twice. A town nobody has walked through yet has its people reckoned first. Only a town that can keep no roster at all lets to a name.
+- **The rent is set on their means** when they move in: about 30% of what the household spends to live, half of what its grown people earn at their trades over their board, and a little of their savings, never more than the house would ask (its rent × the town's crowding) and never less than a small floor. It comes out of the household's own purses, the head's first, and what they pay for their roof comes off what they spend on board, so no one is charged twice. Every 120 days it is set again to their means (raised when they earn more).
+- **Short.** What they can't pay is **arrears**, and the landlord would rather a lower rent than an empty house: the rent comes down to what they can pay. Where the town keeps poor relief (a poor rate or the crown's dole by law, the town's own rate, an almshouse's box), the relief may make up the shortfall, booked on the town's poor.
+- **Put out.** About 10 days behind (a lodger, 8 days' rent owed), they are **evicted**: back to the town's common housing (a lone one may still take a room), and no landlord lets them a whole house again for 60 days. Their arrears are lost.
+- **Death and departure.** The head dead, the eldest left keeps the tenancy; all dead or moved away, the house is to let again.
+
+**Selling a lot or a house.** A bare lot goes back to the town, which pays for its ground as far as its purse goes. A lot with your house on it, or a town house, goes to a **real buyer** out of their own purse: the richest of the town's people, guilds, nobles, church, merchant houses, burghers and rival Houses (`systems/townOwners.js`) who can pay its worth and keep a reserve, else the town itself. If no one can pay it all, the best offer stands, down to half its worth; below that there is no sale, and the panel says why. Any tenant, lodgers and flats' households stay on and rent from the new owner (a buyer who was the sitting tenant lives there rent-free). You can't sell a lot while a property of yours stands on it.
+
+**Everyone else's houses.** Every house and lot in town that is not yours has a real owner with a real purse: a townsperson, a guild, a noble house, the church, a merchant house, the burghers, a rival House, the crown, a friend of yours, or the town. Their houses are lived in by the owner's household, or let to the town's households on the same terms as yours, the rent into the owner's purse. A vacant house of the town's is taken by a household that needs a roof, its rent to the town. A townsperson who buys a free lot pays for it and its masons out of their own purse, into the town's, and moves in when the house stands. A townsperson owner who dies leaves it to their heir in town, else to one of their household, else to the town.
 
 ### Town Guilds
 
@@ -1625,8 +1766,8 @@ The interest is a flat charge for the term, repaid in equal daily payments. Your
 - **Debt load:** what you owe against what you own.
 
 **Defaults have teeth.** A day you cannot pay adds a late fee and a day to the term. Then the arrears escalate:
-- **7 days overdue:** the bailiffs take goods from your packs at half their worth, and your reputation in the house's realm falls.
-- **14 days, then every week:** the house seizes collateral at half its worth, in this order: your deposits with it, your most valuable property, a ship lying in port (never the one you are aboard), then your company's coffers.
+- **7 days overdue:** the bailiffs take goods from your packs at half their worth, and your reputation in the house's realm falls. The goods go to a real market (the nearest town that buys them): its merchants pay for them out of the town's purse, and the coin goes against the debt. What no one there will buy stays in your packs.
+- **14 days, then every week:** the house seizes collateral at half its worth, in this order: your deposits with it, your most valuable property, a ship lying in port (never the one you are aboard), then your company's coffers. A **seized ship's hold** is sold into the market of the port where she lies (its purse paying what it can, at what each good is worth there): the coin goes against the debt and anything over is yours, and what no one buys is set down on the quay as your own pile. Her hands are paid off into the port's pool of sailors, her officers signed on ashore go home, and her convicts go to the crown's gang of the shore's realm (or are let go). Nothing aboard vanishes.
 - **30 days:** you are **declared a defaulter**. The house writes off the rest and will not lend to you again until you **make good** the debt. You lose reputation in its realm (−15) and House Prestige. A debt of 1,500g or more puts a **bounty** on your head there. One of 4,000g or more sends you to the **debtors' prison** if the watch of any town in that realm catches you (5–20 days, with bail).
 
 **Your own banking house.** In a city or capital where no house is seated, the **🏛️ Charter a Bank** action lets you found one (the bank panel's **🏛️ Your House** tab). The crown wants a charter fee (2,500g, 3,750g in a capital) and a reputation of 10 with the realm, and you pay at least 5,000g of capital into the vault (5,000, 10,000 or 25,000g). You may own one house at a time, and none while a house has you on its blacklist.
@@ -1883,8 +2024,17 @@ An estate is a share of the town's own fields, not extra land: its crops are alr
 - **Level.** Low (18% of the crop), customary (25%) or high (34%). The tenants' loyalty heads toward 78, 55 or 26.
 - **In coin or in kind.** A coin rent is a fixed sum on the estate's usual crop. In a bad year it can be more than the tenants can hand over (half the month's crop at most), and the rest falls into arrears: loyalty falls. In a good month the tenants pay some of it back out of their spare crop (half of what they could hand over above the rent, at their loyalty's collection rate), and the bailiff writes off a tenth of what is left; the Ledger books it as *Estate arrears collected*. The estate card shows each month's rent *due* and *paid* (and how much of it was arrears). **Press for arrears** sends the bailiff once a month: he takes up to 60% of what is owed (no more than a month's crop capacity, nor than the town's coin), and the tenants lose 12 loyalty. If that leaves them under 35, they may riot instead (the chance is shown on the button, up to 90%): a **rent riot**, nothing collected, the town's mood falls and a quarter of the arrears is written off. A **share of the crop** follows the harvest and its price, so the landlord carries the bad year; the tenants like it better (+6 loyalty).
 - **Loyalty.** Tenants at loyalty 0 pay 70% of what is due; from 75 they pay all of it. Under 20 they may withhold a month's rent (a rent strike) or riot. Under 25 they sour the town a little each month; over 70 they cheer it.
-- **High rents drive people away.** Each month about 3% of an estate's households leave for the nearest town, more as loyalty sinks. Pay piece wages in the town (below) and the tenants are more content.
-- **Where the gold comes from.** Your rents come out of the town's own coin, the wealth its crown taxes, so a landlord's rent is the town's money, not new money. A steward and bailiff keep 8%. The Ledger shows rents as *Estate rents*.
+- **High rents drive people away.** Each month about 3% of an estate's households leave for the nearest town, more as loyalty sinks. Pay piece wages in the town (below) and the tenants are more content. Those who go are the real holdings, the most indebted first, and they take their purses with them to a real town.
+- **Where the gold comes from.** Your rents come out of the **tenants' own purses** (see *Estate tenants* below), and the tenants' coin comes from the town's market buying their crop, so a landlord's rent is the town's money, not new money. A steward and bailiff keep 8%. The Ledger shows rents as *Estate rents*.
+
+**Estate tenants** (`systems/estateTenants.js`). The households who farm an estate are kept as a small roster of their own on it: up to 12 **tenant holdings**, each a named household with the kin who farm with it, its own purse, its arrears and where it came from (a great estate's hundred households are a dozen holdings). Once a month, on the town's day:
+- **Earn.** The town's market buys the share of the month's crop each holding can sell over its own keep, out of the town's purse (as far as it holds), into the holdings' purses.
+- **Pay.** Each holding pays its share of the rent out of its own purse to the estate's holder. What it can't pay is that holding's **arrears**, paid back first in a better month.
+- **Spend.** What a holding has over a month's rent it spends in the town (tools, cloth, ale, the miller's toll), into the town's purse.
+- **Evict.** A holding more than 4 months of rent behind is put out: it leaves for the nearest town with its people, its purse spent there, and others of the town's peasants take up its land.
+- **Come and go.** When an estate holds more households, others of the town's peasants take up the land with nothing in their purses; when it holds fewer, the last holdings give it up and go back into the town.
+
+A crown's own estates take no rent in coin here (it is counted in the crown's taxes), so their holdings are named but move no coin. An estate lost with its town sends its tenants' purses to the nearest town. The tenants' purses are counted in the coin census. Tuning: `data/estates.json` → `tenants`.
 
 **What land is worth.** An estate is priced at its expected yearly net rent over the realm's **land rate**. The land rate is 5.5% plus half of how far the crown's bond rate stands above 6% (Banks, Credit & Coin). It rises a point while the realm is at war and another while it is in unrest, and stays between 4% and 9%. Free towns' land goes at 6.5%. So land pays its buyer 4–8% a year, about the rate of a deposit or a royal bond, in rent instead of interest. It is safe from robbers and keeps its worth as prices rise. A village estate is worth about 1,500–7,000g (small hamlets less), a town's 7,500–24,000g, and a capital's 25,000–50,000g.
 
@@ -1963,7 +2113,7 @@ Council **approval** follows the factions' influence-weighted support. Above 70 
 
 Once you rule something, people come to you for judgement. You become a **petitioned ruler** when you hold a settlement or colony, hold a royal office (petitions then come from your liege's capital), or head a House of standing (20+ Prestige, or any later generation). Until then no petitioners come.
 
-Every 6–12 days (sooner the more holdings you have) a petitioner arrives with a dilemma, and an end-of-day notice tells you where. Open **⚖️ Hold Court** from the action menu at any of your holdings — an owned settlement or colony, a property, a house you own, or, while in office, any settlement of your kingdom. Up to 3 petitions wait at once.
+Every 6–12 days (sooner the more holdings you have) a petitioner arrives with a dilemma, and an end-of-day notice tells you where. Petitioners are real townsfolk of the town they come from. Your **Hold court** standing order can answer them for you by a policy you choose (see [Standing Orders](#standing-orders-what-the-spare-hours-go-on)), and waiting stops when they come and again the day before they would leave unheard. Open **⚖️ Hold Court** from the action menu at any of your holdings — an owned settlement or colony, a property, a house you own, or, while in office, any settlement of your kingdom. Up to 3 petitions wait at once.
 
 There are 34 petitions, and each one appears only where it makes sense:
 
@@ -2176,7 +2326,7 @@ A Farm needs 30 work-days. In fair spring weather it stands in about 30 days. Th
 - **Hard ground** multiplies the work on a Dirt Road, Stone Road, Irrigation Channel or Timber Dam: plains and grassland ×1, savanna ×1.1, island ×1.2, beach ×1.3, desert ×1.4, tundra ×1.6, woodland and hills ×1.8, seasonal forest and snow ×2, boreal forest ×2.1, highlands ×2.3, temperate rainforest ×2.4, tropical rainforest ×2.8, swamp and ice ×3, mountain ×3.5, snow peak ×4 (any other terrain ×1.3). A river on the hex adds ×1.5, except for a dam. A dirt road over hills and a river is 10 × 1.8 × 1.5 = 27 work-days.
 - **A holding's steward** speeds its projects (+6% pace per point of Stewardship; see [Stewards & Governors](#stewards--governors)).
 
-**Crews.** A property's Manage panel, or the Build Infrastructure panel on a road or bridge under way, shows an **Under Construction** card. It gives the share done, the work-days left, today's pace and why (the season, the weather, crews), and an estimate (*done in ~N days*) worked out through the coming seasons. **Hire a crew** takes on 6 labourers from the nearest settlement. Each is paid 1.5× that town's land wage, so a crew costs about 2.9g a day in a village, 3.6g in a town, 4.1g in a city and 4.7g in a capital at ordinary wages, more where hands are scarce. Each crew adds **+50% pace**, up to **3 crews** a site (×2.5). Wages go each day from your purse into the town's purse. A crew you cannot pay that day walks off. Crews are let go when the build is finished. The hex info panel shows any build as *% · ~N days*.
+**Crews.** A property's Manage panel, or the Build Infrastructure panel on a road or bridge under way, shows an **Under Construction** card. It gives the share done, the work-days left, today's pace and why (the season, the weather, crews), and an estimate (*done in ~N days*) worked out through the coming seasons. **Hire a crew** takes on 6 labourers from the nearest settlement. Each is paid 1.5× that town's land wage, so a crew costs about 2.9g a day in a village, 3.6g in a town, 4.1g in a city and 4.7g in a capital at ordinary wages, more where hands are scarce. Each crew adds **+50% pace**, up to **3 crews** a site (×2.5). Wages go each day from your purse into the town's purse. A crew you cannot pay that day walks off. Crews are let go when the build is finished. The hex info panel shows any build as *% · ~N days*. A crew is the town's own idle hands: it draws on the town's labour pool while it works (counted among its land jobs) and goes home when the work is done. A town with no hands to spare refuses and names the nearest town that has, and you can hire a crew from there instead.
 
 **Not on this clock:** a house you raise on your own lot stands after a fixed 40 days (village), 50 (town), 60 (city) or 70 (capital), whatever the weather. Roads & Public Works use their own hands and materials (see [Roads, Canals & Logistics](#roads-canals--logistics)). The crowns' own cultural buildings follow the season and the weather, without crews.
 
@@ -2227,6 +2377,15 @@ Upgrade cost = base cost × 0.5 × (current level + 1). Each level adds +10% pro
 | 3 | 700g | +20% |
 | 4 | 875g | +30% |
 | 5 | 1050g | +40% |
+
+### Selling or Pulling Down a Property
+
+A finished property can be **sold** to a real buyer with a real purse (`player/propertySale.js`): the richest of the town's townsfolk, a guild, a noble house, the church or a rival House of the realm, else the town itself when its purse can stand it.
+- **The asking price** is its fair price (what it cost × its level) × its condition (it wears 4% for each year it has stood, to half at the least) × the town's demand (its wealth: 0.7 to 1.25).
+- **No one able to pay it all:** the price falls to the best offer anyone can make out of their purse, down to 60% of the asking. Below that there is no sale, and the panel says why.
+- **What passes.** The coin goes out of the buyer's purse into yours. The building passes to the buyer and keeps working for them (as an ended House's buildings do: see *Your buildings in other hands* under Death & Succession), its lot in town with it. What is in its stores goes into your packs if you are there (what won't fit is sold into the market there); otherwise it goes with the building. Its hands are let go, any distribution plan ends, and beasts kept there with nowhere else to go are sold off.
+
+Or **pull it down**: the demolition crew's wages (5% of its worth) go out of your purse into the town, half its fabric is salvaged (timber, stone and iron by its cost) into your packs when you are there (else sold into the market there), and its lot in town is left bare, still yours. Tuning: `data/playerEconomy.json` → `PROPERTY_SALE`.
 
 ### Your Own Fields: Tilling, Sowing & Harvest
 
@@ -2285,6 +2444,7 @@ Milk (2g) and eggs (1g) are goods of their own. You can eat them, sell them in a
 | Dairy | 80 | cows, goats, pigs, poultry |
 | Cattle Ranch | 110 | cattle, horses, pigs, sheep, goats, chickens |
 | Horse Ranch | 72 | horses (and goats and hens) |
+| Stable | 96 | horses |
 | Farm / Irrigated Farm | 30 | poultry, pigs, goats, cows, horses, sheep |
 | Orchard | 16 | pigs, poultry, goats, sheep |
 | An estate you hold (Land, Estates) | about 48 | sheep, goats, cattle, horses, pigs, poultry |
@@ -2303,6 +2463,16 @@ Room is counted per head: a hen or duck takes 1, a goat or sheep 2, a pig 3, a c
 - **Births.** A female breeds in her season if a grown male of her kind is kept with her and there is room: hens in spring and summer; ducks, ewes, nannies and mares in spring; sows three seasons a year; cows in spring and summer. Chicks, piglets, lambs and kids grow up in 50 to 110 days, calves in about two seasons, foals in three. The young give nothing until grown and fetch half price.
 - **Sickness and age.** Now and then a beast falls sick, more often in an overcrowded yard. Sickness spreads, and a sick beast gives nothing and may die. Past its lifespan, a beast may die of old age.
 - **Wolves, foxes and bears.** Out of town, the hex's predators (the same ones you meet on its local map) sometimes take a beast, usually one of the young. Foxes take poultry; wolves and bears take sheep, goats and pigs.
+
+**The Stable (a horse dealer's yard).** Build a **Stable** in any village, town or city (650g, 25 days, 4g/day, under Commerce in the build menu). It keeps up to twelve horses: buy them at the livestock market (choose the stable as their place), or breed them. Each day the town's people who can afford a horse come by, a few a day by the size of the place. Each pays your asking price out of their own purse and takes the dearest horse their purse reaches (a rich buyer gets the best; a poor one is sold an old nag, or nothing). If no one in town can pay, a passing traveller may buy, paid out of the town's purse and never from an empty one. Set the asking price from **Run the stable**:
+
+| Price | Asks (× the market's price for a horse) | Callers |
+|---|---|---|
+| Cheap | 0.92 | 1.5× |
+| Fair | 1.08 | 1× |
+| Dear | 1.35 | 0.5× |
+
+A foal, an old horse or a sick one is asked less, as the market pays. Each sale builds the stable's name (up to +30% callers). Callers per day: village 0.35, town 0.7, city 1.1, capital 1.4, scaled by your Commerce skill and the yard's hands. No coin is made: the buyer's purse is poorer by what you take. Settings: data/stables.json.
 
 **The working herds.** The output of a **Pasture** (wool), **Dairy** (cheese), **Cattle Ranch** (meat) and **Horse Ranch** (horses) depends on the herd kept there. Each comes with a **founding herd**: 24 sheep, 10 dairy cows, 14 highland cattle or 6 horses, with a male to every eight. A property at its target head produces what it always did. Lose half the head and it produces half. Overstocked, it yields up to 140%. Young count half and the sick hardly at all. The property's upkeep feeds its working beasts up to the target, and anything above that needs fodder. The working beasts put nothing into the store, because their work goes into the property's output. Breed the herd up and sell the surplus at market. On a **farm**, each grown horse at the plough adds 5% to the harvest and each pig's muck 3%, up to +20%. The property's panel shows the herd and what share of its output it makes.
 
@@ -2496,7 +2666,7 @@ Caravans and routes are trade you run yourself. In the mid and late game you can
 **Founding.** Put in at least 500 gold of capital. The company's capital is separate from your purse: use **Pay in** and **Draw out** on the Ledger tab to move gold between them. Capital moved in or out does not count as profit or loss. The company starts with 30 reputation, which drifts back up by 1 a week while it is below 30.
 
 **Posts and factors.** In any town, open a **post** (350g, or ×1.5 for a foreign licence in a realm whose charter you lack; up to 6 posts) by hiring one of three factor candidates. Each candidate has:
-- **Skill** (2–9): units handled per week = 30 + 8 × skill. The wage is 5g + 2g × skill per week, plus a 4% commission on what he sells and 5g rent for the post. Wages and rent are paid into the town's purse.
+- **Skill** (2–9): units handled per week = 30 + 8 × skill. The wage is 5g + 2g × skill per week, plus a 4% commission on what he sells and 5g rent for the post. The wage and commission go into the factor's own purse (a town with no roster: the town's), the rent into the town's purse.
 - **Honesty**, which is hidden. You see only the references people give, and they are not always right. A factor with honesty below 0.7 **skims** part of each week's turnover. After a few weeks of skimming the books "look thin". An **audit** (60g) finds the skim 85% of the time and claws back half of it. You can then replace the factor from the town's candidates while you are there.
 - A factor who goes unpaid for 2 weeks quits, and the post sits idle.
 
@@ -2510,7 +2680,9 @@ Each post's warehouse holds 300 units. When you stand at a post you can **store*
 
 **Why it pays or loses.** The Ledger tab (and the Merchant's Ledger's Profit & Loss) reads the company's books for you: the trading margin with stock held valued at its sale price, wages and rent, what thieves and the road took, each post's own books since it opened, and plain advice: posts with no orders, posts buying but never selling, overhead outrunning the margin, a skimming factor, and a route between your posts that pays today.
 
-Food a factor sells goes into the town's granary. Contraband is never on a factor's books.
+Food a factor sells goes onto the town's market, where its people buy and eat it (once: not also into its granary); a holding of yours under siege eats it as siege stores. Contraband is never on a factor's books.
+
+**The factors are townsfolk** of the post's town: merchants, clerks and the lettered, best suited first, their honesty their own (the same man is the same man next fortnight). What the company pays a factor (wage, commission, what he skims) goes into his own purse, and an audit claws back out of it. **Winding up.** A company can be wound up again (not while a convoy or a royal venture is out): its contracts are given up, every post closes (its stock sold into the town's market, out of the town's purse), its shares in rival houses are sold back to their partners, and the capital left is paid out, the outside shareholders' part spent in the towns it traded in and the rest to you. The charters stay, so a new company may be founded.
 
 **Competition and theft.**
 - A rival house with a post in the same town takes custom: your factor sells only 75% of his volume there, unless you hold the monopoly.
@@ -2659,7 +2831,7 @@ On ground of your own you can raise small things yourself, on the street map, an
 In a town where you own a home, the action menu has **Your Household** (Property & Estates). Its four tabs:
 
 - **Rooms.** Go inside the house, stand in a corner and mark it as the **hall, bedchamber, kitchen, larder, study, chapel or nursery** (one of each; marking again moves it). The furniture within three steps of the mark, not behind a wall, belongs to that room (a tile goes to the nearest mark), and sets its quality: nothing without its needed piece (a bed, a hearth or stove, a chest or barrel, a desk or bookshelf, an altar or statue, a table for the hall), then better with more of the right pieces and finer (dearer) ones. What each does, each day you are home: a **bedchamber** makes sleep in your own bed restore up to 40% more (less in a dirty house) and gives a little energy; a **kitchen** with a cook gives a hot supper from the larder (hunger and comfort) and stretches the food up to a quarter; a **larder** holds more food (30 portions, up to 120) and slows spoiling; a **study** trains Intelligence and Diplomacy; a **chapel** raises faith (a little, capped) and your standing with your god; a **nursery** keeps the House's small children healthy and grows their wits, the more with a nurse.
-- **Servants.** Hire a **cook** (works the kitchen hearth), **maid** (cleans: the house dirties by the day and by its rooms), **house steward** (keeps the accounts at the desk and restocks the larder from the market within the allowance you set) or **nurse**, from the town's own people where it keeps a roster. Each has a skill and a daily wage, paid from your purse wherever you are, into their own pocket, which they spend in the home town. Their mood rises with pay, food and good rooms to work in, and with your thanks or a raise; unpaid, hungry or overworked, they grumble, then quit after a few resentful days. They walk the house when you are in it, each to their own furniture, and greet you at the door.
+- **Servants.** Hire a **cook** (works the kitchen hearth), **maid** (cleans: the house dirties by the day and by its rooms), **house steward** (keeps the accounts at the desk and restocks the larder from the market within the allowance you set) or **nurse**, from the town's own people (its roster is reckoned if it has none yet). When too few at home would serve, people of the nearest towns who would come are listed too: send for one (their journey paid into their purse now) and they come to live in, in service when they arrive (see [Sending for People from Afar](#sending-for-people-from-afar)). Nobody is made up. Each has a skill and a daily wage, paid from your purse wherever you are, into their own pocket, which they spend in the home town. Their mood rises with pay, food and good rooms to work in, and with your thanks or a raise; unpaid, hungry or overworked, they grumble, then quit after a few resentful days. They walk the house when you are in it, each to their own furniture, and greet you at the door.
 - **Larder.** Every mouth eats from it each day: servants, guests, and you when home. Put food by from your packs or buy at the home town's market straight into it (the coin to the town, the goods off its stalls). Food spoils slowly (grain, beans, honey, olives, dates and salt fish keep). A bare larder means no supper, hungry servants and insulted guests.
 - **Hall & Guests.** Set **heirlooms** of the House and **trophies** you have earned (a captured banner after your first victory, a great stag's antlers after many hunts, a tourney prize, the coronation cup…) on the hall's display pieces: each rack, statue or banner there (the Furniture Maker sells a **Trophy Stand**) holds one. While you are home with a hall, kin, courtiers and the envoys of rival Houses come to stay a night or three (or **Keep open table** to send for them). They sit in the hall and remark on what is shown: Prestige and renown for the House (capped each year), and a line in an heirloom's legend. Fed in a clean house with a decent hall they leave pleased (better opinion; a rival's feud cools; a little Prestige); hungry or in a dirty, bare house, the reverse. Guests go home when you leave.
 
@@ -2691,7 +2863,7 @@ Additional unit types unlock through technology research:
 | Heavy Cavalry | 400g | 18g/day | 35 | Heavy Cavalry |
 | Siege Engine | 500g | 25g/day | 50 | Siege Engineering |
 
-Recruitment capacity is limited to 1 unit per 50 population per day.
+**Levies: the men a recruit is raised from** (`player/playerMilitary/levies.js`). A company raised in a town is made of that town's people. Its men (one a point of strength, 1 to 30) come out of the town's head count, labourers first, and where the town keeps a roster the young men (17–40) who took the bounty are marked away with your army. A town gives about **one company per 50 of its people every 30 days** (martial peoples and a Barracks give more; none under 20 people), so a village is soon bled dry. This replaces the old one-unit-per-50-people-a-day limit. The men come home when the company is let go or deserts, and die with it when it is destroyed; a weekly sweep counts companies lost by any other road (battle, thirst, the scaffold) among the dead. Tuning: `data/military.json` → `levies`.
 
 #### Where Units Can Be Raised
 
@@ -2888,6 +3060,8 @@ Each day the town eats a day of its stores. A **port** still fed by sea eats the
 
 **Throne wars.** In a war for a throne (see [Claims & Crowns](#claims--crowns-the-path-to-the-throne)) a loyalist town of that realm can be besieged too: taken by storm or surrender it declares for you instead of being conquered (+15 momentum, +40 for the capital). Towns that have declared for you can't be besieged.
 
+**Where the men go.** A relief host's men are the realm's own (see *A realm's soldiers are its towns' people* under Kingdom AI), its victuals out of the realm's granaries. Broken by your army, some of its men fell and the rest flee home to the realm's towns; if it beats you, some fell on the field, most rejoin the realm's army and the rest go home. Its victuals go back to the granaries. When a host comes up to a walled town, the quarters outside the walls are raided first. A sacked town's market stores are carried off or burned, and a share of the durables its people hid outside the walls first becomes a lost hoard for a treasure map to find.
+
 Tuning lives in `data/military.json` → `sieges`.
 
 #### Dark Deeds of War
@@ -3051,6 +3225,8 @@ Five named mercenary companies roam the world:
 
 Mercenaries have a **loyalty** system (45–90 base). If you fail to pay them or their loyalty drops too low, they may switch sides and join a rival kingdom, whose army takes on as many of them as it can feed (up to its cap). Pay bonuses to keep loyalty high.
 
+**The sellswords are real men** (`systems/manpower.js`): sellswords of the company's town and the towns about it, out of their head counts (the named off their rosters), their savings left at home. A company the country cannot fill marches short-handed. Once a week, while paid, a company that has lost men in your fights fills its ranks from its home town and the towns about; its fallen are buried on their rosters. Paid off, its men march home; the missing fell in your battles.
+
 ### Attacking Settlements
 
 | Action | Min Strength | Risk | Rewards |
@@ -3075,7 +3251,7 @@ If captured after defeat:
 
 However you end up in a cell (the watch, a guard search, debtors' prison, a botched map theft), the jail is a small game of its own. **Your Cell** (and **Attempt Jailbreak**) open it; tuning in `data/underworld.json` → `prison`.
 
-- **Cellmates.** Two or three named prisoners, the same for the same sentence. Each is a type: the **Smuggler** (once a friend, has tools brought in for 20g — they arrive the next day, baked into the bread), the **Informant** (a friend tells you the guards' rounds, +15% to break out; *not* a friend, he may sell you out while you dig), the **Old Soldier** (+10% to break out; walks out with you and joins your travels as a companion) and the **Fence** (a guild contact once you are out: the fence and the black market open to you). **Talk** with each once a day (Charisma and Diplomacy) or **share food** from your packs (always works) to win them over.
+- **Cellmates.** Two or three named prisoners, the same for the same sentence. Each is a type: the **Smuggler** (once a friend, has tools brought in for 20g — they arrive the next day, baked into the bread), the **Informant** (a friend tells you the guards' rounds, +15% to break out; *not* a friend, he may sell you out while you dig), the **Old Soldier** (+10% to break out; walks out with you and joins your travels as a companion) and the **Fence** (a guild contact once you are out: the fence and the black market open to you). **Talk** with each once a day (Charisma and Diplomacy) or **share food** from your packs (always works) to win them over. Every cellmate is one of the town's own people: those its watch already holds, then the poor driven to crime, those with a past in the cells, the beggars, each held for your stay. One who breaks out with you is freed with you. Only a cell in a town that keeps no roster holds a stranger.
 - **Bribe a guard.** To look the other way tonight (+35% to slip out), to bring you tools, or to "lose your papers" (walk out before dawn). Prices rise with the town (village 15g → capital 80g), the length of the sentence and your record; a guard may refuse (10% in a village, 40% in a capital, less with Diplomacy) — he keeps the coin and reports you (+1–3 days). Bribes to guards and overseers (and to a cellmate's smuggler) are booked under **Bribes** in the Merchant's Ledger, apart from bail.
 - **The tunnel.** With tools, a day of digging adds 12–22% (more if you are strong); tools break now and then. A cell search may find it (6% a night, more the further you get), as may an informant you never befriended: tools taken, tunnel filled in, +2–4 days. At 100% you can go out through it (~85%).
 - **Labour in the yard.** Takes the day, which counts double against your sentence.
@@ -3162,6 +3338,8 @@ There are also **6 extinct faiths** that can be discovered through scholarly res
 | Sovereignty | +5% negotiation with lords; devoted realms warm to you twice as fast |
 | Mysticism | miracles cost 20% less karma |
 
+**The followers are real people.** A person of a town's roster follows your faith or does not. A town's share of the faithful is its roster's share, and its headcount that share of the town's people (the roster stands for the town). Your total followers is the sum of those headcounts, plus the tribesfolk your missions won, recounted every week and after every change: nothing adds to it from nowhere, and a town can't give more than it has. Sermons, temples, priests, miracles, missions and some petitions each win a share of those who do not follow yet, person by person (the persuadable first, a priest of the town's church last); fractions carry over. Followers stay while they live and stay: a death or a leaving takes a follower; a child of two followers follows (97%), of one follows 60%; a spouse of a follower may take up the faith at the wedding (40%). People newly named in a town (newcomers, the grown) follow by the town's share. A town you have not walked has only a share until its people are named; then that share of them follow. The **Your flock** list on the Clergy panel names some of them town by town. Hence the total can fall (a plague, a war, people moving away), and a faith's gains in a town slow as it fills.
+
 **Influence** (followers ÷ 100) has diminishing returns — 100 influence is half its full effect. It adds up to +50% conversion and +50% tithes. Buildings, sermons and Missionary colonies also win over a **share of each town** (shown as "reached" and "devoted" in the Religion panel). A town where at least 25% follow you is **devoted**: you get 5% better prices there, it spreads the faith to settlements within 3 hexes (faster with more influence), and its realm's regard for you rises by 0.1 a day per devoted town (at most +0.5 a day, up to 50). Realms with a zealous faith (militancy 3, e.g. the Iron Creed or the Stormfather) resent it instead: −0.05 a day per devoted town, down to −30.
 
 ### Religious Buildings
@@ -3179,7 +3357,7 @@ There are also **6 extinct faiths** that can be discovered through scholarly res
 
 ### Faith Spreading
 
-Every finished religious building draws its **Faith/Day** in pilgrims as new followers each day, and converts settlements within its influence radius at 1% × (1 + Faith × 0.1) × (0.5 + Faith/Day ÷ 20) of their population per day — a Shrine converts at 0.75×, a Temple 1.25×, a Cathedral 2×. As followers accumulate, your religious influence grows.
+Every finished religious building draws its **Faith/Day** in pilgrims each day (they settle in the biggest town in its reach and become people there), and converts settlements within its influence radius at 1% × (1 + Faith × 0.1) × (0.5 + Faith/Day ÷ 20) of their population per day — a Shrine converts at 0.75×, a Temple 1.25×, a Cathedral 2×. As followers accumulate, your religious influence grows.
 
 Special yields, applied daily once construction is done:
 - **Pilgrim Hospice** — 3 gold/day, rising to 9 as the hospice gathers followers (+1× per 500, max 3×).
@@ -3192,6 +3370,8 @@ At any settlement, you can preach to gain followers:
 
 $$\text{Followers} = \lfloor \text{population} \times 0.05 \times (1 + \text{charisma} \times 0.1 + \text{faith} \times 0.1) \rfloor$$
 
+That is the most a sermon asks of the town's unconverted people; the people really won (and so the followers gained) are those of the town who did not follow yet, and no more than are left.
+
 Each preaching session grants +0.2 Faith and +0.1 Charisma (less before a tired crowd), alms of about 2% of the converts in gold, and karma.
 
 Sermons have limits (`data/religion.json → preaching`):
@@ -3201,9 +3381,33 @@ Sermons have limits (`data/religion.json → preaching`):
 - **Weak faith**: where the state church is lax, people listen — up to +50% at piety 0 (nothing at piety 50+); +50% in a town with no state church at all.
 - **Rival clergy**: in a realm whose state faith isn't yours, each sermon risks the clergy's answer — likelier the more militant the faith, the more pious the realm, the more clergy in the town and the more you have preached there (less where your faith already holds the town). They **fine** you (20g + 1% of the population, up to 400g), cost **3 reputation** with the realm, and on the **third offence** (or by chance from the second) **ban your preaching in the realm for 30 days**. Offences are forgotten after 60 quiet days. Realms you founded have no hostile clergy.
 
+### Clergy of Your Own Faith
+
+A faith you found gets priests of its own, drawn from its converts (`player/faithClergy.js`; **Your Clergy** in the Religion panel).
+
+- **Ordain.** In a town where your faith has a hold (at least 3% of it), a devout (devotion 0.5+), lettered (letters 40+) grown convert aged 18–65 can be **ordained** a priest of it. They are marked as your clergy on the town's roster. The first month's stipend (6 gold) is paid at once from your purse into theirs.
+- **How many.** One, plus one for each devoted town, plus one per 500 followers, at most 12.
+- **Stipend.** Every 30 days, from your purse into theirs. Two months unpaid and they **renounce** their orders. A priest who dies or moves away is lost to you; a notice tells you.
+- **Preaching.** Each day every priest preaches in their own town: real people there take up the faith (by your faith's conversion strength), slowing as the town fills. Where you are banned from preaching in the realm they preach at 40%.
+- **Missions.** Send a priest to another town as a **missionary** (see [Sending for People from Afar](#sending-for-people-from-afar)): the journey is paid into their purse, and on arrival they live there with their household and preach there instead. Their first sermons seed the faith (2%) in a town that had none.
+- **Temples.** Your clergy are offered first to keep your own religion's temples.
+
+Tuning: `data/faithClergy.json`.
+
+### Your Temples' Keepers
+
+Every house of worship you raise, to your own religion or to a world faith you have taken up, can have a **keeper** (`player/templeKeeping.js`; the temple's **⛪ The keeper** rows):
+
+- **Who.** A priest of the temple's town first, else a lettered grown townsperson who **takes orders** (a lay keeper, 70% of the wage and less able), else (a temple in the wild) a **hermit** (half the wage). Or **send for a priest** of another town at a fifth more wage: their journey and first month are paid now, and they arrive in days by distance, moving with their household (to a temple in the wild, they leave home to live at it).
+- **Wage.** Monthly from your purse into theirs: a shrine 6 gold, a temple 14, a monastery 18, a cathedral 30 (others between). Two months unpaid and they walk out; they leave too when they die or move away.
+- **What a keeper does.** Conversion about your own religion's temple runs faster (up to +50%), your standing with a world faith and its realm's piety rise a little each day, and a town with no priest of its own has its parish school kept by your temple's keeper.
+- **Offerings.** The faithful give each day out of the town's purse into the temple's **coffer**: far less to an untended offering box. **Take the coffer**, or **give it to the town's poor** (karma).
+
+Tuning: `data/templeKeeping.json`.
+
 ### Faith Income
 
-Your religion generates passive income: 1 gold per 100 followers per day.
+Your religion's followers give about 1 gold per 100 followers a day. The offerings come out of the purses of the towns they live in, each town by its share of the faithful and never more than 1% of its coin that day; followers who no longer live in those towns give nothing (`data/religion.json` → `offerings`). A temple raised to a world faith takes its pilgrims' gold from the purses of the towns nearby.
 
 ### Miracles
 
@@ -3214,7 +3418,7 @@ Spend karma to perform divine interventions:
 | Divine Healing | 10 | Fully restore your health |
 | Blessing of Prosperity | 15 | Double property income (gold and goods) for 5 days |
 | Divine Protection | 20 | 3 days: no battle casualties and no personal damage |
-| Mass Conversion | 25 | Gain 1,000 followers instantly |
+| Mass Conversion | 25 | Win up to 1,000 people in the towns near your temples, most where the most are left to win |
 | Bountiful Harvest | 12 | Triple farm production for 3 days |
 | Divine Smite | 30 | Strikes the nearest hostile unit within 3 hexes for 35–50 strength: destroyed outright, or left with at most 40% if too strong |
 | Revelation | 18 | Explore and reveal every tile within 10 hexes |
@@ -3540,7 +3744,7 @@ The game has **40 technologies** across **8 categories**, organized in tiers wit
 | Trade Networks | 2 | 200g | 8 | +25% caravan profit |
 | Currency Minting | 2 | 250g | 10 | −10% trade prices, +15% property income |
 | Merchant Guild | 3 | 350g | 12 | +20% trade profit, −25% loan interest |
-| Banking Systems | 4 | 400g | 14 | +0.2% daily interest income |
+| Banking Systems | 4 | 400g | 14 | +0.2% daily interest on your gold, up to 250g a day. The bankers lend your coin to the nearest town's traders, and their interest comes out of that town's purse, at most 1% of it a day. With no town nearby there is no interest. |
 
 #### Naval ⚓
 | Tech | Tier | Cost | Days | Effect |
@@ -3697,6 +3901,7 @@ Requires the **Espionage** technology from the Culture & Learning tree.
 - **Max Spies**: 8.
 - **Spy Skills**: Infiltration, Sabotage, Intelligence Gathering, Combat.
 - Each spy has a randomly assigned **trait** (e.g., Master of Disguise, Silver Tongue, Ruthless) that modifies their capabilities.
+- **Spies are townsfolk.** The people willing to spy for you this week are townsfolk of the town you stand in (the same faces all week), their skills and traits from their station, trade and temper. The recruiting fee goes into their own purse. With no one willing here, people of the nearest towns can be recruited by letter at a dearer fee; they work from where they live. Only a world with no rosters at all offers invented faces. A mission's costs (bribes, lodging, a horse) are spent in the towns where it runs.
 
 ### Spy Levels
 
@@ -3784,6 +3989,8 @@ In any **town, city or capital** tavern, *ask the barkeep about "special work"* 
 
 **Heists** are planned before they are struck. Pick a mark — the Counting House or a Noble's Manor (towns), the Temple Vault (cities; costs karma), the Royal Treasury (capitals) — then take planning steps in that town within 14 days: **case the target** (+12%), **lockpicks & rope** (80g, +8%), **a crew** (140g, +14%), **an inside man** (180g, +16%), **the getaway** (60g, +5%, halves the arrest chance if it goes wrong). Then strike. The Counting House gives up at most 12% of the town's purse, the Manor 8%, the Temple Vault 6%, and the Royal Treasury 5% of the **crown's treasury** (each within its gold range). The loot comes out of the town's market stock.
 
+**Walking out on the guild.** You can leave the guild: a buy-out (40 gold plus 60 a rank) goes into the guild's purse in the town; what you can't pay, and the rank you held, it repays in **heat** (a word to the watch where you stand, at most 45). Your rackets go back to the guild, a heist is called off, and the fence and the black market close to you. You are still known as a guild man for 120 days, and may not swear the oath again for 180 (`data/underworld.json` → `guild.leave`).
+
 ### Contraband & the Black Market
 
 Each kingdom bans or tariffs goods according to its **culture and faith**:
@@ -3810,6 +4017,8 @@ The fence, too, is a town gang: it pays from its purse and keeps the goods until
 ### Gangs & the Town Watch
 
 Every town, city and capital has its own underworld: one gang in a town, one or two in a city, two or three in a capital. Each gang has a **boss**, a **crew**, two or three named **lieutenants** (each with a role, a skill, loyalty and ambition), a **purse**, a **stash** of goods, a share of the town's streets (**turf**), perhaps **dice dens**, and perhaps a **smuggling line**. Open the town's **🗝️ Underworld** (a guild contact first) and its **🔪 Streets** tab shows who runs which streets, the town watch, and your place in it all. Tuned in `data/underworld.json` → `gangs`; the logic is `systems/gangs.js`.
+
+**The crew are the town's own hard men.** A gang's men are out of its town's head count (the named among them tagged on its roster as the gang's), not conjured; they stay in town and keep their own purses. Signing takes them (a town with none to spare signs none), the dead are buried on the roster, the jailed sit in the cells for a term and come home when it is served, and the ones who walk go back to the town's people. When a gang splits, the men who leave are the ones who walked off with the rebel; when one is beaten, half its crew go over to the victor and the rest go home. Every week each crew's count is squared with who its men are.
 
 **Where a gang's coin comes from and goes.** Nothing is made from nothing. Each week (on the day after the week turns over, day 3 of every 7):
 
@@ -4434,7 +4643,7 @@ A convict goes first to a site of your own that has room:
 
 With no room of yours, the convict goes to **the crown's own gang** of the realm, if its law sends convicts. Each week the crown's mine convicts dig ore (iron, stone or coal) into the capital's market. The capital's purse pays the crown for it. Their bread comes out of the crown's chests into its towns. The crown's galley convicts row the royal fleet and cut its upkeep.
 
-If you sell a mine, lose a ship or disband a galley, its convicts pass to the crown, or go free where no law holds them.
+If you sell a mine or disband a galley, its convicts pass to the crown's gang of the realm where it happened (else of the realm that sentenced them), or go free and walk home where no law holds them. A ship with convicts at her oars: sold or seized in a port, they are marched off to the gang of the realm that holds the shore (or let go); taken at sea by a realm, they go to its gang; taken by rovers, they are struck off the chain to go with them; sunk at sea, chained to the benches, they drown with her.
 
 Every week convicts die (more at the mines) and escape (more from a ship in port). When their term ends they walk home hurt and changed, with a line in their own life story (*"I came home from the mines of Valdor, after 8 months of it"*). Some townsfolk may then mention the years they did there.
 
@@ -4760,6 +4969,9 @@ The town is never the same:
 
 Every ship needs sailors (its **crew** stat). New and used ships come **without a crew** — hire sailors at a port from the ship's management panel (12g each to sign on) and pay them **1g per sailor per day** on top of the ship's upkeep.
 
+- **The port's hands.** A port has only so many people who will go to sea: its **pool of sailors**, about 2% of its people (at least 3 of its able adults in 10 on its roster; 3 to 150; a village about 8, a capital about 60). Hiring takes them out of the pool, and **Hire crew** fills only as many berths as the port can give; the panel names the nearest port with hands to spare. The pool refills slowly (4% of it a day, as the young grow up and the fishing boats come in). Hands you pay off, hands who desert in harbour and a crew turned ashore when a ship is sold go back into the pool; put ashore on open coast or taking to the boats at sea, they make for the nearest port's pool. The realms' fleets, the pirate bands and the merchants' own ships all sign on from the same pools. Tuning: `data/ships.json` → `settings.crew.pool`.
+- **Officers.** A vacant post aboard (mate, bosun, pilot, cook…) is filled by promoting one of her named hands, or by signing on an **old hand of the port** where she lies: a real townsperson who has followed the sea, their skill from their years at sea, for a fee of about 12 days of the post's pay (more for the more skilled) into their own purse. An officer signed on ashore sends their wages home to their kin (or their town), and goes home when broken, when they desert or when the ship is sold; lost with the ship, they die on their town's roll. Tuning: `data/shipOfficers.json` → `hire`.
+
 - **Short-handed ships** sail slower (50% speed with no crew → 100% fully crewed; at sea each hex costs 2–4 stamina), fight worse (40% → 100% of combat strength) and haul fewer fish with Deep-Sea Nets.
 - Below a **skeleton crew** (a quarter of the crew stat) a ship cannot leave port.
 - **Morale** rests at 70 and scales combat strength (+15% at 100, −35% at 0). Storms at sea shake it and can wash a sailor overboard; a sea fight won lifts it (and may cost a sailor), a defeat costs 10–25% of the crew and a big morale hit. Paid crews recover toward 70, faster in harbour.
@@ -4821,7 +5033,7 @@ The **Set Sail** list gives each port's days by the wind, the current and the co
 
 Each hazard hex you sail through risks a strike. The risk is greatest at speed and in the dark. A deep hull runs the most risk (a galleon), a rowboat the least. A reef strike tears the hull, may cost a hand, may cost cargo thrown over to float her off, and loses the rest of the day and the next. Shoals and bars ground you for the rest of the day.
 - **Orders.** By default the ship **goes carefully**: she shortens sail in foul water and lies to for the night rather than run an unpiloted, unlit hazard in the dark. **Press on** (in the voyage panel) sails day and night at full speed. It is quicker but riskier.
-- **A pilot.** In the Set Sail menu you can **hire a local pilot** at any port. His fee goes into the town's purse: about 8g in a village and up to 34g in a capital. He knows every reef, bar and shoal within 5–10 leagues of his port, a wider stretch at a bigger port, and takes the ship through them for a tenth of the risk. The route planner no longer steers wide of those waters. He sails with you for the next voyage and goes ashore at its end.
+- **A pilot.** In the Set Sail menu you can **hire a local pilot** at any port: the port's best-seasoned old hand who is not already out with another ship. His fee goes into his own purse (a port that keeps no roll: into the town's purse): about 8g in a village and up to 34g in a capital. He knows every reef, bar and shoal within 5–10 leagues of his port, a wider stretch at a bigger port, and takes the ship through them for a tenth of the risk. The route planner no longer steers wide of those waters. He sails with you for the next voyage and goes ashore at its end.
 - **Charts.** Any map you carry that shows the hex (or your chart draft) halves the risk there.
 - **Lighthouses.** They stand at the **major ports** (capitals and cities on the water) and at any **Lighthouse** you build. Within reach of their light (4–5 leagues) the night is hardly darker than day. A port with a lighthouse sends a **pilot cutter** out to a ship making for it, for half the pilot's fee.
 
@@ -4849,6 +5061,8 @@ On each day of a voyage there is a 30% chance of an event. Each offers choices; 
 | 🐋 Whales Off the Bow | Let the hands watch (morale) · Lower a boat after one (6 hands, a day; meat and oil for the voyage, or a stove boat) |
 
 The event table lives in `data/ships.json` → `voyageEvents` (effects: morale, crew, gold, renown, karma, hull, repair, delay, cargo, provisions, heat, trait deeds, piracy, sickness, chance rolls and fights); voyage tunables in `settings.voyage`.
+
+**What the sea gives is what went into it.** A derelict's strongbox, a castaway, salvage, a bottle's cache and coin found at sea come out of the stretch of water you are in (see [Sea Wrecks and Finds](#sea-wrecks-and-finds)): where nothing went down, nothing is found. A pirate sail is a real band at sea nearby; with no rovers who can put to sea, it is something else. Goods bought off a passing hull come out of the nearest port's stores, and the coin goes ashore there. A toll or a bribe paid at sea, and coin lost overboard, go down in these waters. A whale's oil and meat, a great shoal's fish and what the water itself grows are the sea's own.
 
 ### Aboard Ship: the Deck
 
@@ -4907,9 +5121,17 @@ Standing beside the coast with a ship (aboard, or ashore with the ship at anchor
 
 Tunables live in `src/systems/landings.js` (`DEFAULTS`; a `landings` section in the game data overrides them).
 
-### Ship Trading
+### Ship Trading: Port Fleets and Used Ships
 
-A used ship market exists at settlements with variable condition (40–85%) and discounted prices.
+**The port's own ships.** Every port's merchants own a few hulls of their own (`settlement.fleet`): about 1 in a village, 3 in a town, 6 in a city and 8 in a capital, counted as the port was found when the world began (a town founded since starts with none). After that hulls are only ever moved, never made from nothing:
+- a ship you sell to the port joins its fleet, and a prize sold to a broker joins the broker's port's;
+- a merchantman taken or sunk at sea leaves her port's fleet, and pirate bands cut their hulls out of the fleet of the port nearest their haven;
+- a merchantman on the sea lanes is one of her port's own ships (a port with none out has no merchantman at sea), crewed out of its pool of sailors, her hold loaded out of its stores;
+- a port short of the hulls it was found with **builds new ones in its own yard** (`systems/ports.js`): no oftener than every 70 days it lays down a hull (a rowboat without the shipwright's craft, a fishing boat with it, a cog in a city) and builds her over 50 working days, stage by stage out of its market's wood, planks, iron, resin, rope and linen. A day short of any of them waits. Launched, she joins its fleet. The shipyard view shows her on the slip.
+
+**Used ships.** The shipyard's used ships are the hulls of the port's own fleet: those sold to it, prizes a broker bought, hulls its yard built, and its own hulls of a kind its shipwrights know. It never sells its last one. A hull on record is offered as she is (her type, name and condition); the price is her type's cost × 40–75% × her condition, paid into the port's purse. The same fleet shows the same ships.
+
+**Selling a ship.** A docked ship sells to her port's buyers for half her value, out of the port's purse. Nothing aboard is lost: her hold goes into your packs if you stand at her quay and it fits, the rest into the port's stores at 70% of its worth there (or choose to sell the hold with her, all of it to the port); goods nobody can pay for hold the sale up. Her hands are paid off into the port's pool, officers signed on ashore go home, convicts at her oars are marched off to the crown's gang (or let go where no law keeps them), and she joins the port's fleet. The sale panel shows all of this before you agree.
 
 ### Port Markets
 
@@ -4982,7 +5204,7 @@ Then you decide what happens to their ship:
 - A captain with a bad enough grudge **comes looking for you** at sea. You can run, parley or fight.
 - A hanged captain is replaced in time by a successor.
 
-**Havens.** Sail beside a known haven to **raid** it: storm it with your guns and boarders, or make a night landing to take the hoard by stealth. A raid wins the rovers' hoard and +10 renown, halves the strength of the captains based there, and earns their undying hatred. The **Sea Rovers** entry, aboard ship, lists the captains you have met, the havens you know, what each captain thinks of you, and your infamy. Every haven you know is also **drawn on the world map** (an island in a black-and-red ring, with its name and, zoomed in, its captains; greyed for 30 days after a raid), and a captain you met in the last 20 days is marked faintly where last sighted. The hex panel of a haven shows its strength, each captain's strength and grudge against you, and whether it can be raided.
+**Havens.** Sail beside a known haven to **raid** it: storm it with your guns and boarders, or make a night landing to take the hoard by stealth. A raid wins the rovers' hoard (the bands' own takings: see [Pirate Bands](#pirate-bands)) and +10 renown, halves the strength of the captains based there, and earns their undying hatred. The **Sea Rovers** entry, aboard ship, lists the captains you have met, the havens you know, what each captain thinks of you, and your infamy. Every haven you know is also **drawn on the world map** (an island in a black-and-red ring, with its name and, zoomed in, its captains; greyed for 30 days after a raid), and a captain you met in the last 20 days is marked faintly where last sighted. The hex panel of a haven shows its strength, each captain's strength and grudge against you, and whether it can be raided.
 
 **Infamy.** Piracy earns infamy on top of the old reputation loss and underworld heat: +10 per merchant taken, +8 more if there are witnesses, more again for ransoms and stolen ships. It cools slowly at sea and faster in port. From 25 infamy, **pirate hunters** and navy squadrons come after you at sea. You can:
 - **run;**
@@ -4999,6 +5221,29 @@ Then you decide what happens to their ship:
 - **a squall:** reef sails or run before it;
 - **whales:** watch or hunt;
 - **a pirate sail:** becomes a sighting.
+
+### Sea Wrecks and Finds
+
+Goods that go down with a ship, or wash overboard, are not gone (`systems/seaWrecks.js`). They lie in the **stretch of water** where she sank (the sea is reckoned in stretches of 8 × 8 hexes), and so does coin lost there. Every find at sea comes out of the stretch where it is found (and its neighbours): a derelict's strongbox, flotsam, a wreck's salvage, coin brought up from the bottom. Where nothing went down, nothing is found.
+
+- **What goes in.** A ship sunk in a fight or a storm (her hold to the bottom), cargo washed overboard, goods and coin let go of on a dive, a strongbox that floats off a ship broken up in a harbour and is not fished out (the silt takes it back), tolls and bribes paid out at sea.
+- **The adrift.** About 30% of the hands of a sunk ship come off her alive and are **adrift** there for 6 days. A passing ship may pick them up (the castaway who signs on with you is one of them). After that the sea has them, and they are booked drowned. A rescue with no one adrift in those waters can only take a man of the nearest port who was at sea; never a man from nowhere.
+- **Diving.** On a dive, what the water grows or lays down (shells, mussels, pearls, coral) is found as the dive's tables have it. Anything else on the bottom (a boot, rope, tools, iron, a ring, an old coin) is what went down in that stretch of water: none went down, none is found. Coin off the bottom is coin the water was given (overboard, a strongbox, a purse lost in a river), never more than it holds, so a chest with nothing behind it is empty. Let go of in a blackout, a find goes back down.
+- **A reef's wreck** gives up its salvage once, to whoever finds it: coin the sea was given, then the old world's finite loose coin (see [Lost Hoards and Treasure](#lost-hoards-and-treasure)).
+
+### Pirate Bands
+
+Every pirate band is real (`systems/roverBands.js`): a named captain's, or the nameless rovers of the lanes.
+
+- **Men.** A band's men are signed on out of the pools of sailors of the three ports nearest its haven (men of those coastal towns who turned rover), a man a day while it is short, and pressed from the ships it takes. Men die in its fights (a beaten band loses about 30%) and are pressed out of it by you. Its fighting strength follows its men (about 0.6 men a point of strength): a band where no port has men to give is not raised, and a band with fewer than 3 men cannot work a ship.
+- **Hulls.** A band's ships are cut out of the fleet of the port nearest its haven, or taken at sea. They are lost as prizes, sold to a broker (she joins his port's fleet, his coin out of its purse), or scuttled. A captain with no hull stays ashore until one is cut out; a band with no hull or men is not met at sea.
+- **Takings.** What a band takes goes into its **takings**, counted coin at sea: a captain's strongbox, the nameless rovers' purse, what is left at a haven. About once a week a band fences the goods in its hold into the market of the port nearest its haven, at half their worth there, out of that market's purse. A strongbox you win, a ransom and a haven's hoard all come out of the takings, as far as they hold.
+- **Ransom.** A captain's ransom is paid by their own: the captain's takings, then what their haven holds, then the other captains who sail from it. A nameless rover's comes out of the nameless rovers' takings.
+- **Raiding a haven.** The hoard is the bands' own: the takings and holds of the captains who sail from there (at sea or ashore), what a hanged captain's men left there, and the nameless rovers' if it is their haven. A night landing slips away with part of it; storming it kills about 30% of the men there. Goods go into your hold as far as it has room; the rest stays.
+- **A captain hanged or taken.** What is left of the band goes back to the haven, and the captain who comes after takes it up.
+- **The ships they take.** A merchantman's hands are her port's sailors. If she fights, some die; sunk, a share is adrift and the rest drown; taken as a prize, some are pressed to sail her and the rest row for the nearest port. Her hold was loaded out of her port's stores, so what is taken leaves them. A ship of yours carried by rovers loses her hull, hold and hands to the band; her convicts are struck off the chain to go with them.
+
+Tuning: `systems/roverBands.js` `DEFAULTS`, overridden by a `bands` section in `data/pirates.json` → `config`.
 
 ### Royal Fleets at Sea
 
@@ -5052,7 +5297,7 @@ The map is generated whole at the start, but a few places in it are on **no map*
 
 - **Exotic goods** (95–140g base) are sold by **no market and no port**. They come only from these places, and any town market buys them at the usual 70% of base. Use **🧺 Gather** in the Discoveries log while standing on the place, or aboard right beside a reef, to take up to 4 of each into your packs once a day (the inventory cap applies). A place holds up to 6 of each and regrows one every 4 days.
 - **Natives:** one of the Peoples (Tidecallers, Reefbuilders, Skyherders and others) living as a tribe on the place. You can trade with them and pay them tribute as with any tribe (see [Colonization](#20-colonization)).
-- **Ruins** become a delve site (sunken halls on beaches and islands, ruins inland). A reef's **wreck** gives 40–160g of salvage to whoever finds it.
+- **Ruins** become a delve site (sunken halls on beaches and islands, ruins inland). A reef's **wreck** gives up to 40–160g of salvage, once, to whoever finds it: coin the sea was given, then the old world's finite loose coin, never more than they hold (see [Sea Wrecks and Finds](#sea-wrecks-and-finds)).
 - **Hazards:** an uncharted **reef** may scrape the hull of the ship that finds it (6–16%; charted reefs are safe). **Storms** around a known place may batter a ship that sails within 2 hexes. **Sickness** (the flux, or marsh fever in valleys) may take you the first time you go ashore.
 
 **Selling or keeping the secret.** Standing in a realm's town, city or capital, you can **sell the chart** of a place you found to its Royal Archive: 150–260g by kind, +25% for each good, people or ruin there, halved if another realm already knows of it, and less from an archive that has caught you selling doctored maps. You also gain +3 reputation with that realm. A realm that knows of a place sends its own traders, who take from its stock, and it may **claim** it (a 🚩 in the log). Gathering on a realm's claim costs 2 reputation with that realm. A place you keep secret is yours alone unless a rival stumbles on it.
@@ -5110,7 +5355,8 @@ Some private figures belong to others. A banking house's reserves are shown to i
 Every kingdom with **ports** (settlements next to water) keeps a royal fleet:
 
 - **Size.** A realm can keep 10 fleet strength afloat per port, plus 5 if its capital is a port. Naval realms get ×1.5, seafaring ones ×1.4 and mercantile ones ×1.15. A realm never keeps more than its treasury can back (1 point per 120 gold). A realm without ports has no fleet.
-- **Cost.** New ships cost 25 gold per point of strength, and the fleet grows by about 5% of the gap each day. Upkeep is 0.3 gold per point a day, paid from the treasury. A fleet the realm can't pay loses 5% a day, and ships beyond the cap (when ports are lost) are laid up.
+- **Cost.** New ships cost 25 gold per point of strength, paid out of the treasury to the shipwrights (into the capital's purse, else the nearest town that keeps one; no purse anywhere, nothing is built), and the fleet grows by about 5% of the gap each day. Upkeep is 0.3 gold per point a day, paid from the treasury. A fleet the realm can't pay loses 5% a day, and ships beyond the cap (when ports are lost) are laid up.
+- **The navy's hands** (`systems/navyHands.js`). A fleet is men as well as hulls: every point of strength wants a sailor, signed on out of the pools of sailors of the realm's ports (the same pools your own ships hire from; convicts at the crown's oars stand in for some). A port with no hands to give leaves the strength **unmanned**: it lies in harbour and does not count in battle or blockade. A fleet that shrinks (laid up, rotted, sold off) pays its men off back into the ports' pools. Strength sunk in a sea battle, a beaten blockade squadron or patrol takes its men with it: about a third come home to the realm's ports, the rest are dead. A ship of yours carried by a realm's boarders joins its fleet, and her hands are its prisoners for 40 days, then let go into its nearest port.
 - **Battles at sea.** In a war between kingdoms, the two fleets meet on about one day in seven. The loser loses 20% of its fleet and the winner 8%.
 - **Blockade.** A fleet of 8+ strength that is at least 1.25 times the enemy's blockades the enemy's ports for as long as it keeps that edge. While blockaded:
   - The realm's income falls by up to 25%, scaled by the share of its settlements that are ports.
@@ -5118,7 +5364,7 @@ Every kingdom with **ports** (settlements next to water) keeps a royal fleet:
   - Its port markets trade at worse prices, or close entirely (see [Port Markets](#port-markets)).
   - The blockade lifts when the blockading side's edge is gone or the war ends.
 
-A realm's fleet strength, cap, ports and any blockade show in its kingdom panel, in the Dynasties panel, and for each war in **Wars of the Realm**. Tunables live in `data/military.json` → `kingdomNavy`.
+A realm's fleet strength, cap, ports and any blockade show in its kingdom panel (a daily notice tells you of the men signed on and paid off, the dead of sunk ships and sea prisoners let go), in the Dynasties panel, and for each war in **Wars of the Realm**. Tunables live in `data/military.json` → `kingdomNavy`.
 
 ### Reputation
 
@@ -5202,6 +5448,10 @@ Kingdoms are run by AI with distinct personalities, set by their traits: **Aggre
 - Have rulers with 30+ possible traits affecting their behavior (Brilliant Strategist, Cruel, Ambitious, etc.).
 
 **Kingdom bonuses.** A realm's strengths combine three sources: its ruler's traits and skills plus its advisors (general, treasurer, chancellor, court physician, …), its NPC lord's personality numbers, and its culture tradition. Together they set army size and battle power (military, battle, defense), income (treasury, stewardship, taxes), war upkeep, how often it expands, founds villages and opens trade routes, diplomacy, piety, scholarship and cultural influence, advisor loyalty, heir births, and how often the ruler falls ill. Scholarship, influence and running cultural events add their own small bonuses on top (see [Culture](#19-culture)). The Dynasties panel lists a kingdom's combined bonuses.
+
+**A realm's soldiers are its towns' people** (`world/realmMuster.js`). Every man a realm puts under arms (its standing army at its founding, recruits to refill it, a war host, a rising's rebels) comes out of one of its towns' head counts, labourers first. The draw is weighted by what each town can spare above a floor, so a hamlet is never emptied and the big towns give most, and a realm bled of men refills only as its towns can. A coin bounty paid for the men goes into the purses of the towns that gave them. Every man sent home (demobilised, a host disbanded, a broken host's runaways) goes back into one of its towns, by size. A host's victuals come out of the realm's granaries (each town keeping half its stock) and go back when it comes home. Patrols, wardens and royal processions are booked out of the standing army while they are on the map, and caravan drovers, settlers and refugee columns are drawn out of the towns they set out from, their packs off its market (`world/unitCrews.js`); when a party leaves the map its people go into the town it reached, home, or (slain) are counted among the fallen, the pack left where they fell.
+
+**Courts draw on real people** (`world/characters/gentry.js`). A court that needs someone (a consort for an unwed heir, a new advisor, a kinsman to hold the throne when the line has failed, a lord for a seat, a pretender, the heir to a dead lord) takes them from people the world already keeps: first the realm's own royal blood of an age, then a younger son or daughter of another realm's court (never its ruler, its heir, or one wed or promised; they move to this court), then a townsperson of the realm's towns (nobles first, then merchants, priests and guards; one of the dynasty's own name first when blood is asked; they leave their roster for the court), then another officer of the court stepping up (and a real person fills the post they leave). A lordship's heir is the late lord's eldest grown child on their town's roster, else a townsperson of their name. A pretender of an old line is a royal of the name at another court or a townsperson of the name, and one found stays the claimant while they live. One who leaves a court goes somewhere real: home to their roster, a town of the realm, or another court. Only when there is truly no one is someone invented, and that is logged. Betrothals to a lord's child or a noble of a realm promise a real townsperson, who comes to live with your House when the two are wed; if the promised one dies or weds another, the match is off.
 
 **Stability (0–100).** Every kingdom has a stability score that drifts each day toward a target: 60, plus ruler/lord/tradition stability and loyalty, plus world events (rebellions −25, succession crises −20, royal weddings +10, festivals +5, …) and the realm's mood, minus 5 per war and 15 for an empty treasury, adjusted by faith unity. High stability raises income by up to +20% and steadies troops in battle; low stability cuts income (down to −50%) and saps morale. Below 35 the realm is restless and may erupt in a **Peasant Rebellion** (a cunning spymaster lowers the odds). Stability shows in the kingdom info panel and the Dynasties panel.
 
@@ -5385,6 +5635,8 @@ Each title comes with unique perks — the Tax Collector earns 15–40g per coll
 
 Failing to fulfill your duties risks demotion.
 
+**Who pays the salary.** An office's salary and commissions come out of the crown's treasury, never from nothing. What the crown can't pay now is **owed**: arrears paid at a day's end when it has the coin, even after you lay the office down. A notice tells you when the crown first falls short, once a week while it pays you down in part (or falls further behind), and when the arrears are cleared. A crown that has fallen owes nothing more. Where no crown levies taxes any more, there is no levy to collect and no collector's fee.
+
 ### Duties of Office: How You Serve
 
 **Collecting taxes is a choice.** At a settlement of your kingdom the **💰 Collect Taxes** action opens the rolls; your clerks have assessed the town (its mood and any grudge it holds), and you pick how to collect. You keep the collector's **fee**; the **levy** goes to the crown.
@@ -5523,7 +5775,7 @@ A companion's competence is 7, +6 if their trade suits the office (a priest as H
 Tolerance and persecution exclude each other, as do merchant charters and crown monopolies, and scutage and conscription.
 
 - **Crown monopolies** are real town monopolies. Every town of the realm gets one on each crown good it does not already have a guild's or merchant house's monopoly on. While they stand, the town's market asks **30% more** for those goods. You may still buy them, and the markup you pay goes into the **royal treasury** each day. No trading company, including your own, may buy or sell them there. They are lifted when you repeal the edict, when the town leaves the realm, or when you lose the crown. The Deeds ledger counts the money they bring in.
-- **The famine dole** responds to real hunger. Each day it ships grain to every town of the realm that is short of food. A town counts as short in the **lean weeks** (or while lean-season unrest is still felt) if it has less than 5 days of stores, and in any town a **Hungry Months** famine reaches. Grain tops the town up to 5 days of stores (8 in a famine; a town in famine gets at least a day's bread). Each town gets at most 60 units a day, at **0.6g a unit** from the royal treasury, so the cost follows the hunger. A fed town gets back up to 1 point a day of the happiness it lost to the lean season. In a famine, the dole also returns the people the famine would have cost the town and adds up to +2 stability a day across the realm. If the treasury can pay for only part of the grain, the relief shrinks to match, and you are warned once that the dole is running short. In good times it costs only its upkeep.
+- **The famine dole** responds to real hunger. Each day it ships grain to every town of the realm that is short of food. A town counts as short in the **lean weeks** (or while lean-season unrest is still felt) if it has less than 5 days of stores, and in any town a **Hungry Months** famine reaches. Grain tops the town up to 5 days of stores (8 in a famine; a town in famine gets at least a day's bread). Each town gets at most 60 units a day, at **0.6g a unit** from the royal treasury, so the cost follows the hunger. The grain is real: it is bought from the grain dealers of the realm's capital first, then its other towns by size, each selling what its market holds past a fifth of its own need (the coin is spent at the capital). No market with grain to spare, no grain. It goes into the hungry town's stores once (not also onto its stalls). A fed town gets back up to 1 point a day of the happiness it lost to the lean season. In a famine the dole also adds up to +2 stability a day across the realm. It feeds the living and does not give back the famine's dead: the filled stores are what slow the dying. If the treasury can pay for only part of the grain, the relief shrinks to match, and you are warned once that the dole is running short. In good times it costs only its upkeep.
 
 **Vassals.** One lord for each town of the realm other than the capital (up to 8; landless lords make up at least 3), each with an NPC lord's personality (traits, goals, ambition and honor) and a courtier's skills. New towns gain a lord within a month; a lord whose town is lost becomes landless; old lords die and their heirs inherit.
 
@@ -5750,7 +6002,7 @@ Prestige is your House's standing — gold can't buy what it does. It is the onl
 | Action | Cost | Effect |
 |--------|------|--------|
 | Press a Claim | 15 | Take the next office in your kingdom when only reputation or renown stands in the way (skills still count) |
-| Arrange a Prestigious Marriage | 10 | A noble of the settlement, already fond of you, joins those you can court. Marrying a noble: +10 renown, +15 reputation with their kingdom, and Prestige |
+| Arrange a Prestigious Marriage | 10 | A real noble, already fond of you, joins those you can court: the nearest unwed townsperson of noble birth of the other sex and of an age (in this town or the nearest towns), else a grown, unpromised child of a rival House. With no one free, nothing is paid. Marrying a noble: +10 renown, +15 reputation with their kingdom, and Prestige |
 | Call in a Favor | 8 | An allied House sends gold (150 + 75 per generation) or +15 reputation with a kingdom |
 | Secure Succession | 20 | Bypass a succession crisis and install your chosen heir |
 
@@ -5865,7 +6117,13 @@ A hostile head won't tell you their ambition, ask after your children, or say wh
 
 **Their mood** comes from what has just happened to them, and opens the conversation: a death in the family (mourning), your attack (furious), an insult (smarting), being ousted at court (sour), lean times, a good sale, new land, a triumph, a child born or wed (merry). It shifts the parley odds from −15% to +10%.
 
-**Talk.** Ask what brings them to these roads (their errand and their ambition), their news (their own doings, in their own words), their family, what they make of each other rival House, what they think of you and why, or how they pass the time (asking after their passion pleases them a little). Each topic once a day.
+**Talk.** Ask what brings them to these roads (their errand and their ambition), their news (their own doings, in their own words), their family, what they make of each other rival House, what they think of you and why, or how they pass the time (asking after their passion pleases them a little). Each topic once a day. Their words change from day to day and with their manner, stance and mood, and with what they remember of you.
+
+**Where the talk leads.** Some answers open a follow-up question. Each one appears only when there is a real offer behind it, and the offer can be taken or left like any other:
+- After they say what they think of you (with a grudge, or a feud of 30+), or name revenge as their ambition: **⚖️ What would settle it between us?** They name what would mend the worst grievance. For blood (an attack, a child taken or hurt, a desecrated crypt) or a feud of 60+, it is the **blood price**. For words (an insult, threats, hollow flattery, a soured parley, a debt pressed, a refused offer), it is an **🙇 apology before their people**: −3 renown, feud −12, remembered kindly. They won't ask it again within 180 days. Otherwise it is a blow against a House they hate, a duel, or what they want: a loan, a word at court, an estate. Once a day.
+- Their ambition: a wealth ambition leads to the **loan**, a favour ambition to **speaking for them at court**, a land ambition to **buying your estate**.
+- Their family, when a match between your children is open: **💍 Might our children make a match?**
+- Another House they love or hate, when they would have you act against it: **🗡️ Would you have me act against them?**
 
 **Mend the feud.**
 - **🤝 Parley**: 30% + 4% per point of Charisma − 0.4% per point of feud (−10% if they are proud), plus their memory of you (±1% per 2.5 points), plus 1% per point of their diplomacy above 5, plus their mood; between 5% and 90%. Success: feud −8. Failure: feud +3. Once a day.
@@ -5901,7 +6159,7 @@ The audience names a head who has kept or broken their word to you.
 
 **Attacking a retinue.** You can also fall on a rival's retinue like any band on the road. If you win, you take 20% of their purse, the feud rises by 30, you lose 10 reputation with their realm and 3 karma, and there is a 10% chance the head dies in the fight (the heir takes over, and the feud rises a further 30). The retinue gathers again at its seat, and the House **hires 2 guards** (60 gold each, up to 8): each adds 8 to the retinue's strength (20 + 2 per point of intrigue + 1 per 5 renown to begin with) and costs 6 gold a week. Once 240 days pass with no attack (or hiring), one guard a week is let go. If you lose, the feud rises by 10.
 
-**Waylaid.** A rival whose feud with you is **80 or more** may ride out to **waylay** you: when you are within 30 hexes, they have not tried in 150 days, and their retinue is at least 1.2× the strength of your army. A House that hates you that much but is too weak **hires swords**, one guard a week (60 gold, keeping 400 in the purse), as long as enough guards could match your army; you are warned when they arm. Proud heads (+3) and scheming ones (+1) are the likeliest to ride out, and the hotter the feud, the likelier the hunt.
+**Waylaid.** A rival whose feud with you is **80 or more** may ride out to **waylay** you: when you are within 30 hexes, they have not tried in 150 days, and their retinue is at least 1.2× the strength of your army. A House that hates you that much but is too weak **hires swords**, one guard a week (60 gold, keeping 400 in the purse), as long as enough guards could match your army; you are warned when they arm. A House's guards are men of its seat's town (or the towns about it), hired off its head count: their wages go into the named men's own purses (the rest is spent at the seat), a guard let go is a townsman again, and a fallen guard dies on his town's roster. A seat with no men to spare hires none. Proud heads (+3) and scheming ones (+1) are the likeliest to ride out, and the hotter the feud, the likelier the hunt.
 
 You are warned when the hunt begins. The retinue turns hostile (a red token) and chases you for up to 20 days. When it reaches you, you get the usual road encounter: flee, pay a toll, parley, hide or fight. Coin they take goes into their purse.
 
@@ -5920,8 +6178,13 @@ The rival Houses have opinions of one another, from −100 to 100, the same both
 - **One favourite to a court.** Only the House standing best at a court (with 25+ favour) is its favourite and draws the pension. A House ousted as favourite loses 15 regard for the one that ousted it.
 - **Each year** regard fades 3 toward indifference. Two Houses at 20 or more wed a grown child of each with a 30% chance (+40 regard).
 - **Allies (50+):** feud you earn with one adds half as much with the other. **Enemies (−50 or less):** a wrong you do one eases the other's feud by a quarter as much.
+- **At law and in league** (once a month, for each pair of Houses with heads):
+  - **Suits.** Two Houses at odds (regard −30 or worse) may go to law (30% a month) at the court where the plaintiff stands best: a 40-gold filing fee into that capital's purse, damages out of the loser's purse into the winner's (about a tenth of the purse, at most 800, by diplomacy and standing), and more bad blood.
+  - **Quarrels.** Houses deeper at odds (−50 or worse) may come to blows on the roads (20%): the more martial one's men rob the other's carts, coin from purse to purse (at most 300), and the victim hires guards.
+  - **Pacts.** Houses past 50 regard swear a pact, which lapses when regard falls under 30. While it stands, a House that hates you (feud 60+) draws its ally into the feud a little each month, and a House at odds with one that hates you cools toward you.
+  - Word goes out as the world's news, and to you as a notice (one a month at most).
 
-The Rival Houses list shows each House's allies and the Houses it is at odds with, and marks a head who is hunting you in red.
+The Rival Houses list shows each House's allies, its pacts and the Houses it is at odds with, and marks a head who is hunting you in red. While no one reigns over your House (the interregnum), the rival Houses live on — their money, land, courts, trade, matches, births and burials — but do nothing to or with your House.
 
 #### The Faces Behind a Plot
 
@@ -5938,6 +6201,29 @@ The agent then becomes a **suspect** for 90 days. Suspects are listed under **Dy
 | ⚖️ **Name them a traitor** | They are driven out of town into exile. A plot still in hand is broken. +3 standing with the realm. If they helped a theft that landed, half the gold is recovered. The rival is shamed (+5 feud). Their spouse, parents and children think 20 points worse of you |
 | 💰 **Turn them** (60 + 2 per feud point, in gold) | A plot still in hand comes to nothing. For 120 days they inform on that rival: +15% daily chance to uncover its next plots |
 | 🕊️ **Let them go** | +3 karma, a mercy deed, +25 disposition, and −3 feud. A plot still in hand goes on without them. Years later they will tell you they have not forgotten |
+
+#### Your Own Schemes Against Them
+
+The board has two sides (`systems/playerSchemes.js`). Open a House in **Dynasty → Rival Houses** and its **Schemes & agents** rows: hire a real townsperson of its seat (or near one of its estates) and set them to work. Up to 3 plots run at once, one against each House. Each plot's **cost** is spent in the town where it is worked and the agent's **fee** goes into their own purse; it ripens over days, then strikes or fails:
+
+| Plot | Where | Cost + fee | Days | Base odds | If it lands |
+|---|---|---|---|---|---|
+| 🗣️ Slander | their seat | 60 + 20 | 6–10 | 55% | Their standing at the courts falls (8), and their renown (4) |
+| 💰 Rob their purse | their seat | 50 + 30 | 8–14 | 40% | 6–12% of their purse (at most 1,500, only from a purse of 300+) out of it and into yours |
+| 🔥 Sabotage an estate | one of their estates | 70 + 25 | 8–12 | 50% | Fire in the barns: the repairs (80–200) out of their purse into the estate's town, and the month's rents lost |
+| ⚔️ Raid an estate | one of their estates | 160 + 60 | 10–16 | 40% | 6% of their purse (at most 800) carried off to you, a guard of theirs cut down, repairs on top |
+| 📣 Stir their seat town | their seat | 90 + 30 | 10–16 | 45% | Its people unhappier (−12), their court cooler, and 60–150 spent calming it |
+| 🗡️ Send an assassin | their seat | 300 + 150 | 14–24 | 25% | A blade for the head (the heir takes the House) or the heir (gone from the family); a miss wounds and they hire guards. Once a year at most |
+
+**The odds** are the base, +4% for each point of the agent's skill above 5, +15% with a saboteur planted in their household and +6% with a spymaster of yours, less 2.5% for each guard of theirs and 2% for each point of their head's intrigue (5% to 90%). The panel shows your reckoning.
+
+**Caught.** On a failure (65%, less with a skilled agent) and now and then on a success (12%), the agent is caught: driven out of town, the House's feud with yours flares (6 to 40 by the plot) and its allies' with it, its head remembers it, the realm's court thinks less of you, and its law puts the crime on your sheet with a bounty (theft, arson, raiding, sedition, murder). It is the mirror of what happens to a rival's agent caught in your towns. A head or heir murdered and the deed known leaves blood owed.
+
+**Agents** are planted in the House's household (two at most per House), paid weekly into their own purse, and may be found out (about 3–4% a week, more against a head of high intrigue):
+- **👂 Informant** (120 gold, 8 a week): their purse, errand and intentions shown in the House's panel, their hidden plots against you brought to light each week, and the names of the agents they keep in your towns.
+- **🔥 Saboteur** (150 gold, 10 a week): your plots against them are likelier.
+
+A plot in hand can be **called off** (what was paid is gone), and an agent **let go**. Your plots and agents report in the day's notices. Tuning: `data/playerSchemes.json`.
 
 ### Nemeses: Enemies Who Remember
 
@@ -6173,7 +6459,7 @@ Every person you talk to on a settlement map remembers you (the disposition bar 
 
 - **Prices** — see *Trading with townsfolk* in §4.
 - **Gifts** build a habit of goodwill: each gift makes later disposition gains 10% larger (up to +50%). Three gifts to someone you threatened make amends.
-- **Intimidate** — on success the NPC hands over coin (once per person: merchants 20–60g, nobles 30–80g, villagers 3–12g). Either way they become afraid of you, warm to you at half speed, charge you more, and may run to the guard (25% after a successful threat, 45% after a failed one; more if bold or stern), which spreads an assault rumour. Below 15 disposition they won't talk at all — only a gift or goodbye.
+- **Intimidate** — on success the NPC gives up what they blurt out, once per person: coin from their own purse (merchants 20–60g, nobles 30–80g, villagers 3–12g), or what the line promises — a discount, the outlaw lair close by (put on your map), the realm's true army and treasury, bread or a blade from the town's stores. Where the world has no such thing (no outlaws near), they say so rather than invent one. Either way they become afraid of you, warm to you at half speed, charge you more, and may run to the guard (25% after a successful threat, 45% after a failed one; more if bold or stern), which spreads an assault rumour. Below 15 disposition they won't talk at all — only a gift or goodbye.
 - **Persuade** (Warm+) — one real secret per person: a sketch map that reveals unexplored land 5–10 hexes away, a treasure map, a hidden cache of gold, true numbers on the kingdom's army, treasury and wars, or (traders) a permanent 15% discount.
 - **Titles** — gain a title and people who knew you congratulate you (+5 disposition, once).
 - **Harming people** — attacking someone sours their spouse, children, parents and siblings toward you (killing them far more: up to −63), and close friends too. Grieving relatives hold a grudge and greet you with it, and the family's bonds with each other grow stronger.
@@ -6189,6 +6475,22 @@ When you ask someone about the realm, the town or the news, what they tell you i
 - **How they feel decides how much they say:** someone who dislikes you (under 30) answers curtly with one thing; a neutral person tells two; a warm one three; a friend (75+) four — and adds what isn't said in the street: the crown's debts to the bankers, soldiers who haven't been paid.
 - **"Tell me about this place"** — the town's size and realm, its buildings and who keeps them ("Brom keeps the smithy"), what its market is short of and what is going cheap, its guilds, and — from guards, travellers, children and anyone who likes you — the outlaws holed up nearby (a guard's word puts the lair on your map; anyone else's marks where it is rumoured to be) and an old ruin or cave nobody has been to the bottom of (charted on your map).
 - **"What news?"** — when there is no talk of great events, a rumour drawn from the world: a nearby town short of something, riders out of a lair raiding the farms, an old place nobody came back from, levies for a war, a harvest failing in another region, word of people you know.
+
+### Talking in the Street
+
+The street conversation reads who the person really is and keeps every promise it makes:
+
+- **Their trade speaks.** Most townsfolk are listed as villagers or farmers, but each has an occupation (miller, carter, washerwoman, smith…), and greetings, farewells, rumours, flattery and threats are written for each of the 31 trades (data/npcDialog.json). Rumours, favours and what they know of the realm follow the trade too: a scribe knows the realm's books, a carter the roads and tolls, an innkeeper the wars.
+- **How they are today shows.** Someone mourning a spouse, parent or child buried this last month, gaunt from a hungry season, without food today, short of sleep with a new baby, sore from yesterday's brawl, busy at their work, or keeping a feast day says so as they greet you. A gift of bread to the hungry counts for more.
+- **Greetings stay short.** Thanks for a task done, a grievance, a debt overdue, congratulations on a title, what they heard of you, a sick child at home: the two that matter most are said, never a wall of news.
+- **News renews.** Anyone will tell you up to three things a day; come back tomorrow and there is more. After a rumour you can ask **"Where exactly?"** (a real place: the way there, and it goes on your map — a lair becomes known, a ruin or town is charted) and **"Who told you that?"** (a neighbour by name and trade, often one you can find on the street). Answers can open more questions like this; the ones you have not asked stay open.
+- **Anyone can be asked about the realm.** Those outside the court's business hedge and may have it wrong; only what someone truly knows adds to your knowledge.
+- **Promises are kept.** Every flattery and threat line that names a thing gives it: a merchant's tip names what is really cheap and dear in this market, a guard names the real outlaw band the captain means to go after, a child points out a real old ruin. Persuaded secrets are each person's own (a miller's purse is behind the millrace sluice), and refusals are in their own words.
+- **Favours from the town's troubles.** Asked "Do you need any help?", people ask first about what is really wrong: outlaws on the roads close by (break the real lair), the market out of a good their trade needs (bring that many of it), their own child gone into the wild (named). Then their trade's and their type's asks; children and beggars have some now. A task they offer that cannot be set up is withdrawn honestly — no thanks for nothing.
+- **Gossip about others is true.** "What can you tell me about…" names the person's trade, spouse (or the one they lost), children, a grudge from the brawls and what it was over, a courtship, and what they think of your House.
+- **Feelings settle between visits.** Disposition drifts back toward 50 by a point every six days apart, at most 12 in one absence; a grudge does not cool on its own.
+- **Without the words.** With no shared tongue you can only do what is done by gesture: buy from their stock, hand over what a task asked, give to the church, pray, leave. With broken words, simple things too (haggling, the harbour, a visit, a follow-up question). Talking freely, gossip and hearts need the language — or an interpreter. With the AI voice on, streamed words are heard as garbled as written ones, and the free-talk character knows you share no tongue, or speak it badly, and answers accordingly.
+- **The AI voice says what the game decided.** The AI greeting carries the facts of the written one (the thanks, the debt, the title, the hearsay) in their own words and is fresh each visit. It is told the person's trade, family, how they are today, their nature, and your rank and name here.
 
 ### Townsfolk Live Their Lives
 
@@ -6289,7 +6591,9 @@ Each season (30 days):
 1. A grown apprentice of that trade steps up.
 2. The widow or widower keeps the shop (70%), if they were a labourer, out of work or a washer.
 3. The out-of-work and the labourers take it up (60% each). Those under 22 start as apprentices, the rest as journeymen.
-4. If the place has stood empty for 60 days, there is a 30% chance a season that a master comes from elsewhere.
+4. If the place has stood empty for 60 days, there is a 30% chance a season that the town sends for a master: a real tradesman of another town comes with their household (see *A town short of people sends for them* under Families on the Move). No town near enough to send one, the trade stands empty.
+
+You need not wait: **send for a master or journeyman** of an empty or short-handed trade yourself (see [Sending for People from Afar](#sending-for-people-from-afar)).
 
 Each season a quarter of the out-of-work find labour, and 4% of labourers lose it.
 
@@ -6303,6 +6607,8 @@ Each season a quarter of the out-of-work find labour, and 4% of labourers lose i
 **What you see.** Ask anyone **"What's your work?"** to hear their trade, their master and how long they have been at it, and whether they are hurt, hungry or in love. **People → 🔨 Trades & Workers** lists each trade with its filled and planned places (for example 2/3) and its named workers. Each worker shows their rank, a master's years at the trade, and notes such as *at your order*, *in the cells*, *hurt* or *hungry*. The trade's output shows as a percentage: green from 90%, amber from 60% to 89%, red below 60%.
 
 **Commissions take a real worker.** When you commission a trade, the best available journeyman or master of it takes the job and leaves their town work until it is ready. The receipt names them, and they tell you *"I'm at your order… ready by day N."*
+
+**Calling it off, and sending for it.** A job not yet done can be **called off** from anywhere: the finished share of the product and the unworked share of your goods wait for you in the town, an ordered piece's unbought stuff goes back to the town's stock, and the unworked share of the fee comes back out of the town's purse, less what the craftsman keeps for his trouble (you get 75% of it). A town whose purse is short **owes** you the rest and pays it as its purse fills (at most half its coin a day; a notice tells you once a week); a town gone owes nothing. A finished job can be **sent after you**: a carter of that town, paid into its purse (3 gold, plus 0.6 a hex and a little more for a heavy load), brings it to you wherever you are, 6 hexes a day; what won't fit in your packs waits in the town you are in. Work left in a town that is razed or abandoned is saved, to be sent for. Tuning: `data/commissions.json` → `cancel`, `send`.
 
 **Hiring into your service.** If you own a house or property in the town, you can offer a grown townsperson work:
 
@@ -6319,6 +6625,27 @@ Each season a quarter of the out-of-work find labour, and 4% of labourers lose i
 - **Schooled children.** A child whose schooling you paid for may grow up loyal and offer to serve you as a clerk (if lettered), servant or guard (see *Townsfolk Families, Ageing and School*).
 
 Tuning: `data/townJobs.json`.
+
+**One person, one post.** Nobody serves you twice: a spy, a factor, a servant, an interpreter, a ship's officer or a steward of yours is passed over for every other post of yours, and is not also counted among the town's hands.
+
+### Sending for People from Afar
+
+Every hire is a real person of a real town. When nobody fit lives where you need them, you can **send for one from another town** (`systems/farHire.js`). The order sits where the post is filled, under **🧳 Send for … from afar**:
+
+| Post | Where | Who comes | What you pay now |
+|---|---|---|---|
+| 🏫 Schoolmaster | the town's School (only while no lettered grown townsperson keeps it) | a lettered adult of another town, their own schoolmaster first (flagged when their town would lose its only one) | the journey and a settling purse |
+| 🔨 Master or journeyman | People → Trades & Workers, for an empty or short-handed trade | a master or journeyman of that trade | the journey and an inducement by rank; they take up the trade at their rank |
+| 📚 Tutor | Raising, for a child with no one fit to teach at home | a lettered priest, guard, merchant, noble or schoolmaster, the better teachers and bigger towns first | the journey and the first month's wage |
+| 🗝️ Steward, reeve, governor or factor | Stewards & Governors (Appoint), when no one in the place will do | the ablest stewards of the larger towns first, at a somewhat higher wage | the journey and a week's earnest; the seat stays as it is until they come |
+| 🏠 Servant | Household, when too few at home would serve | people of the nearest towns who would come | the journey; they come alone, to live in |
+| 🍺 Inn or guest-house staff | the house's staff rows, when no one in town is free for a post | one of a nearby town | the journey; taken on when they come |
+| ⛪ Temple keeper | the temple's Keeper rows | a priest of another town, at a fifth more wage | the journey and the first month (see [Your Temples' Keepers](#your-temples-keepers)) |
+| ✝️ Missionary | Your Clergy | one of your own priests, sent to another town | the journey (see [Clergy of Your Own Faith](#clergy-of-your-own-faith)) |
+
+**How it works.** The list offers up to 8 people of the 12 nearest towns, at any distance, aged 18 to 68, with what each would cost and how many days they need. The 4 nearest towns within 14 hexes that you have not walked through have their people reckoned first, so there is someone to ask beyond the towns you know. The journey costs 0.4 gold a hex (at least 3), and they travel 4 hexes a day. Everything you pay goes into their own purse at once. On the day they arrive they move to the new town with their spouse and the children still at home (their purse, their kin and the face you know them by come with them), and they take up the post. Going to a place with no roster (a temple in the wild, a camp) they leave home to live there instead.
+
+**On the way.** The post shows who is coming and the days left. You can **call it off**; they stay at home, and what was paid is theirs. A day's notice tells you who arrived, or who never came (they died or left before setting out). Others' needs work the same way: the interpreter you hire, the spies you recruit by letter and the clients of your salon may be of the nearest towns (the journey on their fee; a spy works from where they live), and a town short of a trade's hands may send for one itself. Tuning: `data/farHire.json` (the journey and the search), and each post's own file for its wage or inducement.
 
 ### Meals and Sleep in Town
 
@@ -6453,6 +6780,9 @@ At 16 a person's literacy is fixed for life: their schooling, plus 4, plus 15 if
 - **Give to the school.** Ask the priest or schoolmaster **"How fares the school?"** to hear how many pupils it has, who teaches and how many grown folk can write. You can then give **25 or 100 gold** to its fund. The teacher and the parents of every pupil think better of you (+1 for 25 gold, +5 for 100). A gift of 100 gold or more earns Prestige.
 - **Pay for a child's schooling** (40 gold, into the fund). Offer it to a poor child of 6–13 who is not at school, or to their parent. The child goes to the town school if there is one, else the parish school. The child's regard rises by 20 and the parents' by 10. At 16 they come of age loyal to you: they write to you in their own hand, now and then, and offer to serve as your **servant** or **guard**.
 - **Found a school** (Laws panel → Schools, 300 gold). As ruler you pay from the treasury for any town of your realm. As lord of a holding you pay from your own purse. Half builds and furnishes it, and half endows its fund. A schoolmaster is appointed from the town's lettered folk, and it is a town school even in a village. More of the town's children go from then on: 12% more at first and 3% more each year, up to 30%. It earns Prestige.
+- **Send for a schoolmaster.** A town with no lettered grown townsperson to keep its school (only the priest standing in, or no one at all) can send to another town for one from the town's **School** panel: a lettered adult of another town, their own town's schoolmaster first (flagged when they are its only one). The journey and a settling purse go into their purse now, and on the day they arrive they move here with their household and keep the school (see [Sending for People from Afar](#sending-for-people-from-afar)). A town with no priest of its own has its parish school kept by the keeper of your temple there.
+- **Teach a class yourself.** Lettered enough, on a school day, you can keep one class a day: the morning's class of children, or the **night school** for grown folk who cannot write. Each class counts toward your year's teaching: more of the town's children are sent to school, and in a town with no school they come to yours and learn their letters. You are paid a little a pupil out of the school's fund (else the town's purse), the pupils come on by what you teach (more the better your own letters, never past them), the parents (or the grown pupils) think the better of you, and it keeps your own letters sharp.
+- **Grown folk at their letters.** Each year some grown townsfolk who cannot write go to an evening class with the priest, the schoolmaster or you, by their station (more where the school is funded or you teach), and one who has begun keeps at it until they can write. Their season's fee comes out of their own purse into the teacher's (the fund or the parish pays for the poor).
 
 Tuning: `data/townFamily.json`, `data/townSchool.json`.
 
@@ -6562,7 +6892,7 @@ A town **you hold** is never shut for you. You are told once per outbreak, and y
 
 **Profiting.**
 - **Sell remedies to the frightened** (at the market, apothecary or church, or from The Sick of the Town): herbs, rare herbs, salves, potions, antidotes, elixirs and holy water. The price is the good's price × the market's scarcity × (1.3 + 2.4 × severity). The coin comes out of the townsfolk's own purses, fullest first, and each remedy goes to a sick house, which helps them. At most 12 a day per town. Anything sold above 2.2× its fair price counts as profiteering: −1 karma for each one, greed, and after 3 the town remembers you spoke ill of it.
-- **Loot the Empty House** (a dead household's house). You take whatever coin the dead left in their purses, plus their goods: clothes, linen, candles, pottery, sometimes tools, old coin or wine. It is a burglary at 0.7 weight. Someone sees you with a chance of 30% × (1 − 0.6 × severity), because the streets are empty. If seen, you are caught: heat, a rumour, and the town remembers you **robbed** it. The dead's goods carry the sickness: in a plague town there is a 35% × severity (at least 30%) chance you catch the plague. Each house can only be looted once.
+- **Loot the Empty House** (a dead household's house). You take whatever coin the dead left in their purses, plus their goods: clothes, linen, candles, pottery, sometimes tools, old coin or wine. The goods are the town's own (the dead household's share of its stores: off its stalls, or the odd things its folk hold), so a town with none has none to take, and what won't fit in your packs stays in the house. It is a burglary at 0.7 weight. Someone sees you with a chance of 30% × (1 − 0.6 × severity), because the streets are empty. If seen, you are caught: heat, a rumour, and the town remembers you **robbed** it. The dead's goods carry the sickness: in a plague town there is a 35% × severity (at least 30%) chance you catch the plague. Each house can only be looted once.
 
 **Catching it on the street.** On top of passing the sick within 2 tiles, going into a house where the sick lie counts as 3 close contacts with each catching person there (once a house a day). Nursing counts as 4, looting as 5, and burning as 1.
 
@@ -6772,7 +7102,8 @@ Three days a year is worth about as much as a good tutor in one subject. **A chi
 **Tutors of flesh and blood.** The Tutor list on a child's page offers real people first:
 - your **courtiers** (they teach for half the usual wage);
 - **people you know** whose trade is a subject (knights, guards and soldiers teach martial arts; merchants and craftsmen stewardship; scholars and healers learning; priests piety; diplomats and nobles diplomacy…);
-- the **townsfolk of the town you stand in** — its priests, guards, merchants and nobles. Hiring one makes their acquaintance.
+- the **townsfolk of the town you stand in** — its priests, guards, merchants and nobles. Hiring one makes their acquaintance;
+- with no one fit at hand, a **tutor sent for from afar**: a lettered priest, guard, merchant, noble or schoolmaster of another town, the better teachers and the bigger towns first. Their journey and first month are paid now into their purse; they move to the child's home with their household and take up the lessons the day they arrive (see [Sending for People from Afar](#sending-for-people-from-afar)).
 
 Their **occupation** sets the subject. Their **skill** in it sets the pace: ×1 plus 0.11 per skill point, up to ×2.2 (scholarly or serious tutors a little better, fickle ones worse). Their **temper** passes on: a brave knight breeds bravery, a greedy merchant greed, a pious priest piety, a cunning one cunning. The wage is four days of what they would ask at court, paid each month **from your purse into theirs** (the first month up front). Unpaid, or gone from the world, they stop teaching. The child's page remembers every tutor and how many months they taught.
 
@@ -7306,12 +7637,14 @@ Kingdoms commission their own cultural buildings (about once every three months,
 
 You can found colonies on unclaimed wilderness (costs gold). Recruit settlers from other settlements to grow your colony's population. Settlers drawn by a signboard or an incentive come from the nearest town within 15 hexes with more than 100 people, and that town loses them. If no town is near enough, none come. An empty colony outside any realm still takes in the settlers you recruit for it.
 
+A colony's own births are the food model's, as every town's. Beyond them, until it is strong, now and then a few newcomers leave its mother realm's most crowded town that can spare them; a colony with no living mother realm draws no one. A realm's **pioneer parties** are its capital's people, their grain and tools its market's: a capital that can spare no one sends no one, the colony is the pioneers who came and no one else, and a party that founds nothing walks home, the crown's outfit back in its treasury. A landing party's first settlers are hands of your ship who sign off to stay ashore.
+
 ### Founding a Village with Settlers
 
 The surest way to found a settlement is to send people out of a town. Choose **⛺ Found a Village** in the action menu at a town you hold. It also appears in the town you are standing in if its people will go with you, and you can open it from **Manage Holding** or the colony panel.
 
 1. **Whose people.** Up to 15% of a town you hold can go, and it always keeps at least 60 people. A town of a realm you rule counts as yours. A town that isn't yours lets up to 5% go, and only if you are standing in it, your reputation with its realm is at least −10 and its realm is not at war with yours. Each settler from such a town must be paid a purse of 8g. They take it with them, and it becomes the new village's first coin.
-2. **How many.** At least 10 and at most 60 people. The town's population drops by that many when they leave.
+2. **How many.** At least 10 and at most 60 people. The town's population drops by that many when they leave. They are the town's named people: whole households of its roster go (the young families first; the roster is reckoned now if the town has none), marked away with the party, and the new village's roster is made of them. If the party goes home, so do they. From a town some way off, word is sent ahead and the party gathers there before it sets out.
 3. **Where.** Click **Pick the site on the map**. A bar appears at the top of the screen; click any hex, or press Esc to cancel. The panel also lists the best open ground within 10 hexes. Each site is surveyed before anything is spent:
    - **Allowed:** open, passable land that is not water, mountain, ice or snow. No settlement, ruin or works of yours may stand there. No other settlement may be within 3 hexes, and no other party may already be heading within 3 hexes. The site must be on the same landmass as the town and no more than 16 hexes away.
    - **Other realms:** a hex claimed by another realm is refused within 3 hexes of any of that realm's towns. Further out in its borders you may settle, but the realm loses 8 relations with you.
@@ -7324,7 +7657,7 @@ The surest way to found a settlement is to send people out of a town. Choose **�
 - It is fed by the food model. A holding outside any realm is fed too.
 - For its first 30 years it grows quickly, as frontier villages do at the dawn of the world: about 3% a season, slowing as it approaches the most people its land can feed.
 - It becomes a **town** once it has 450 people and is at least 12 years old. A village founded with 30 settlers takes about 20 years.
-- **Daughter villages.** Once a village you founded has 400 people, it may send 30 of its own people out to found another village 3–7 hexes away each year. They take grain from its granary, tools and wood from its stores, and a little of its purse. You can turn this off in the Found a Village panel. Villages in a realm you rule expand by the realm's own rules instead.
+- **Daughter villages.** Once a village you founded has 400 people, it may send 30 of its own people out to found another village 3–7 hexes away each year. They take grain from its granary, tools and wood from its stores, and a little of its purse; the settlers are whole households of its own roster. You can turn this off in the Found a Village panel. Villages in a realm you rule expand by the realm's own rules instead.
 - Three settlements held, with enough Prestige, let you **proclaim a realm** with one of them as its seat (see Claims & Crowns).
 
 ### Indigenous Tribes
@@ -7370,7 +7703,7 @@ Your **holdings** are the settlements you rule and tax: colonies you founded and
 | City | 2,000+ | 5 |
 | Great City | 5,000+ | 6 |
 
-A project costs gold, materials and work-days, built at the pace of the season and the weather (see [Building Takes Time](#building-takes-time-work-days-seasons-and-crews)). Materials come out of your packs. Anything you lack is bought on the spot at 1.5× its price (wood and stone 12g, iron 30g, tools 52g). Stone and timber near the town shorten the work. A good steward speeds it up (+6% per point of stewardship). You can abandon a project under construction for half its gold back. The panel shows each project's effect before you build it, with the gold it would add to the weekly tax and the change in defence.
+A project costs gold, materials and work-days, built at the pace of the season and the weather (see [Building Takes Time](#building-takes-time-work-days-seasons-and-crews)). Materials come out of your packs when you stand at the holding. Anything you lack is bought out of the holding town's market stock at its price, the rest out of the nearest market that holds it, with the carters' fee on top; the panel shows where each comes from, and what no market near enough holds is short. The masons' wages and the materials bought there are paid into the town. (A town that keeps no market record yet sells at the old flat price: wood and stone 12g, iron 30g, tools 52g.) Stone and timber near the town shorten the work. A good steward speeds it up (+6% per point of stewardship). You can abandon a project under construction for half its gold back. The panel shows each project's effect before you build it, with the gold it would add to the weekly tax and the change in defence.
 
 | Project | Cost | Work-days | Effect |
 |---------|------|------|--------|
@@ -7434,7 +7767,7 @@ You cannot ride to every seat you hold. Open **Dynasty → House → 🏛️ Ste
 
 **The seats.** Each holding (its officer is a **Reeve** in the smallest towns, a **Steward**, then a **Governor** as it grows; this office *is* the holding's governor). If you wear a crown, there is a **Royal Governor** for each demesne town of your realm that no vassal holds. Your estate lands get a **Bailiff**, your trading company a **Chief Factor**, and your trade lines a **Master of the Lines**. The Master keeps the lines going round while you are away, haggles by skill, and is paid 6–12 a day from your purse; see [Trade Lines](#trade-lines-standing-caravan-and-ship-routes).
 
-**Who can serve.** Your spouse, children of 16 or over who are at home, your courtiers, travelling companions (holdings and demesne towns only), and up to four grown townsfolk (18–69) of the place. For the estates and the company, the townsfolk come from the town you stand in, or else your first holding. Each candidate shows Stewardship, Martial and Intrigue, a likely loyalty, an **ambition** (content, aspiring, ambitious) and a **reputation**: *spotless name*, *well spoken of*, *mixed talk* or *a doubtful past*. The reputation is the town's guess at their honesty, and it can be wrong by up to 20 points either way. Family and courtiers, and anyone Loyal, are **sworn to the House**; the rest serve you in person. Townsfolk draw 2–5 gold a day by skill (half as much again as a royal governor, paid from the realm's treasury), and a chief factor 6–12 a day from the company's capital. **Fill every vacant seat** names the best-suited of those free.
+**Who can serve.** Your spouse, children of 16 or over who are at home, your courtiers, travelling companions (holdings and demesne towns only), and up to four grown townsfolk (18–69) of the place. For the estates and the company, the townsfolk come from the town you stand in, or else your first holding. Each candidate shows Stewardship, Martial and Intrigue, a likely loyalty, an **ambition** (content, aspiring, ambitious) and a **reputation**: *spotless name*, *well spoken of*, *mixed talk* or *a doubtful past*. The reputation is the town's guess at their honesty, and it can be wrong by up to 20 points either way. Family and courtiers, and anyone Loyal, are **sworn to the House**; the rest serve you in person. Townsfolk draw 2–5 gold a day by skill (half as much again as a royal governor, paid from the realm's treasury), and a chief factor 6–12 a day from the company's capital. **Fill every vacant seat** names the best-suited of those free. Nobody already in another post of yours (a spy, a factor, a servant…) is offered. With no one fit in the place, a townsperson of another town (the abler and the larger towns first, at a somewhat higher wage) can be **sent for from afar**: the journey and a week's earnest go into their purse now, the seat stays as it is meanwhile, and on the day they arrive they move with their household to the seat's town and are appointed (see [Sending for People from Afar](#sending-for-people-from-afar)).
 
 **Standing orders.** The listed effects are for an average officer (skill 5). The good effects scale with the order's skill, from 0.3× to 2×.
 
@@ -7478,7 +7811,7 @@ Gold piles up; Patronage is where it goes to last. You can keep **clients** (art
 
 ### Clients
 
-Every **town and capital** keeps a **salon** of three people looking for a patron. The salon changes each month, and the same town offers the same faces to anyone in the same month. Each candidate has:
+Every **town and capital** keeps a **salon** of three people looking for a patron. The salon changes each month, and the same town offers the same faces to anyone in the same month. They are real townsfolk of the town (the best suited of its people for each profession, by their trade, station, temper and letters), then of the nearest towns to fill it, with the journey on the fee. What you pay a client goes into their own purse. Each candidate has:
 
 | | |
 |---|---|
@@ -7648,6 +7981,8 @@ Open the **Quest Journal** to see up to **5 offered quests** and press **Accept*
 | Legendary | 10 completed quests or 300 renown |
 
 **Quests with a named target.** Ten board quests name a real place when you accept them, marked on the map with a gold quest plate and in the journal with its distance and direction: *Tomb of the Old Kings*, *The Deep Seam*, *The Blind Dark* and *The Drowned Halls* name the nearest unexplored tomb, mine, cave or sunken ruin of that kind (clear it to the bottom); *Ruins Explorer* names a ruin to delve; *Bandit Slayer* names the nearest outlaw lair (revealed to you; you must clear it yourself); *Dragon Hunter* sets a drake loose 6–12 hexes away to slay; *A Physician's Herbs* and *Furs for the Winter* name the town the goods must be brought to (they count only once you stand there with them); *World Traveler* names five towns you have never visited. If nothing of the kind is in reach, the quest takes its general form instead (clear any tomb, defeat 10 raider bands, visit 10 settlements…).
+
+**Who pays the reward.** A quest's reward is paid by a real town: the one you took it in, else (taken in the wilds, or there the town keeps no purse) the nearest town that keeps coin. Its **gold** comes out of that town's purse, as far as it holds. Its **goods** come off that town's stalls, else are bought in the nearest town within reach whose market holds them (the paying town's coin into that town's purse); what no stall holds is paid as its worth in coin, as far as the purse holds, else not at all (the knight's sword is one of the forge's blades). The completion notice says what the giver could not pay. Goods that won't fit in full packs are sold on the spot into the market where you stand (its purse paying as far as it can), and what no one buys is left on the ground there. A townsperson's gift (*for your trouble*) is bought off their town's stalls with their own coin, and with nothing to spare it is only a kind word. A saga's reward of goods comes out of the asking town's stock (a slain beast's parts and its hoard are found as they are), and the goods a saga's bands give up are what they plundered: when their leader dies, the rest of their hold goes back to the nearest market. An auction house's crate is what its town's merchants hold past their own need of a dear good, back to their stalls if it goes unsold.
 
 Artifact quests appear as soon as you find a fragment of that artifact. Progress counts everything you've done since the start of the game — battles won, ruins explored, treasure dug up, roads built, taverns visited, trade revenue and so on — so a quest may complete the moment you accept it. Heresy Hunter counts heresies you suppress with Denounce Heresy; Alliance Broker counts alliances you broker from the Wars of the Realm panel.
 
@@ -8033,6 +8368,15 @@ What lords remember: gifts and treasures laid before them, oaths sworn and renou
 
 **"My father spoke of you."** When a lord dies, the heir inherits half of what the old lord remembered (anything that would be worth less than 2 is forgotten). In audience the heir says so.
 
+**What the rulers say.** A ruler's words in audience change with their stance toward you and their traits (cruel, honourable, greedy, pious and so on). They also change with war or peace with your side, your title and your fame in their realm, the deeds they remember, and the state of the realm: a war, a famine, plague in one of its towns, a commons' rising, the age's crisis. A ruler at war with your side greets you as an enemy. Three things to ask are free:
+- **📜 Tell me of your realm** (+2 reputation).
+- **🏰 How fare your lands?** Their wars, and any famine, plague, rising or crisis, in their own words.
+- **❓ What do you make of me?** Their stance, your title and fame, a recent deed, and the grudge or kindness that weighs most.
+
+These answers can lead on:
+- **⚔️ How can I serve?** (you are sworn to them and they are at war): they name the enemy. You can swear in person to ride against it. This is the same promise a call to arms makes: kept if you win a campaign battle against that enemy within 30 days (Realm Politics → Campaign), broken if not (−10 reputation, and the lord remembers it). They remember the call answered either way.
+- **🕊️ How might I make amends?** (a grudge of 6 or more, no war between your sides, no amends in the last year): they name a price, 100 + 25 gold per point of the grudge, at most 2,500. The gold goes into the crown's chests, and the lord remembers the amends you made (+12, slow to fade).
+
 In the **royal audience** the lord's card lists the three memories that weigh most ("He remembers the oath you renounced", "Her mother, Queen Maud, spoke of the crown you restored to the realm"), and a lord with a strong memory opens with it. **Journal → Letters → What Lords Remember** lists every ruler's memories of you and what they add up to.
 
 **Court letters.** The great write to you (`systems/courtLetters.js`, `data/courtLetters.json`). At most one new letter comes every 3–7 days, and no more than four wait open at once; each has a deadline, and **silence has a price**. Letters arrive with a notice and wait in **Journal → Letters** (also from Dynasty & Heirs); the Journal entry shows a count of unread letters.
@@ -8137,7 +8481,8 @@ At war, members' lords refuse you audiences. Realms that grow hostile enough (55
 You are not the only power the courts band against. The same rule holds for every realm: an AI crown that towers over its neighbours can face a league of them too. It runs whether or not you are alive (in the years between lives as well). (`Coalitions.processRealms`, tuning in `data/coalitions.json` → `config.realms`.)
 
 - **Its power** is reckoned as your crown's is: **40 + 4 per town**, weighed by its might (army plus a tenth of its people) against the other crowns' average (from a quarter to one and a half times), plus **8** for its ruler's title and **12 per town it took in the last year** (up to 48). The marks are yours: past **140** for two weekly reckonings, a league may be sworn.
-- **Each AI neighbour's regard** is weighed by the same fear (its power at their door) and envy (more for an ambitious lord), with their relations standing in for a lord's memory and your name, halved for an ally. Two to four realms at **40** hostility or more swear the league, led by the most hostile and mightiest. Your realm is never asked to join, and a crown you rule or wear in union is never its target (your own league is that).
+- **Each AI neighbour's regard** is weighed by the same fear (its power at their door) and envy (more for an ambitious lord), with their relations standing in for a lord's memory and your name, halved for an ally. Two to four realms at **40** hostility or more swear the league, led by the most hostile and mightiest. A crown you rule or wear in union is never its target (your own league is that).
+- **Your crown in such a league.** A realm you rule sits in these leagues as any crown does. When its own regard for the quarry runs high enough, you are **asked to swear**: swear (a member like any other: your share of what the quarry pays, war with the quarry when the league marches, relations with it held at the floor, out again when that war is over), or refuse (the members think a little less of your crown). You may also **call a league** against an overmighty AI realm yourself and lead it, your envoys' journeys and gifts spent at the courts they ride to; the panel says why you can't, and which realms your envoys would sway. Walking out of a league ends the war it brought and costs you the members' regard. Your crown is never bought out behind your back.
 - **Its terms** are yours too: 400 + 12 per point of power + 150 per member in gold, capped by the same means (a quarter of a year of the crown's taxes and dues plus 30% of its chests, at least 150g), or Prestige. The target answers by the deadline as a sensible ruler would. First it **weighs its host** against the members' (army plus a tenth of its people): at half of theirs or less it will not fight, at 1.3 times theirs or more it always does, and in between the odds rise with its strength (more for an aggressive or militaristic lord, less for a peaceful or mercantile one). If it fights, the members **march**. If not, it makes the cheapest concession it can bear. It **bows** if its dynasty's prestige covers the terms and keeps 60 in hand. Otherwise it **pays** if its chests can spare the gold and keep 5 days of spending (at least 500g; AI crowns spend nearly all they take in, so a month's reserve was never there), and the coin goes into the members' chests. Otherwise it **yields a border town**: one a member held before it goes back to that member, or, if it has three towns or more, its town nearest a member's capital (never its capital). If it can do none of these, the members march: each goes to war with it, within the limits every aggressor keeps.
 - **At war** the target buys out the mightiest member it can afford each week, at your buy-out price. Resolve wears as yours does. The league ends **humbled**, **broken** or **appeased**, as yours does, with the same respite before another can form against that realm. Its wars end with it, though a member's own older war runs on.
 - **Rare:** only one such league stands in the world at a time, with at least **360 days** between them.
@@ -8268,7 +8613,7 @@ Each night the town's travellers look for beds. How many there are depends on th
 
 From **Run the House** (the action menu, the building on the inner map, or the property's panel) you can:
 - **Set room prices** from 60% to 200% of the going rate. Dearer rooms draw fewer guests.
-- **Hire staff:** a cook (+0.4★, guests spend more), chambermaids (keep it clean), a porter and watchman (+0.2★, fewer thefts), a groom (guests spend more).
+- **Hire staff:** a cook (+0.4★, guests spend more), chambermaids (keep it clean), a porter and watchman (+0.2★, fewer thefts), a groom (guests spend more). Each post is a named townsperson of the house's town (a roadhouse: the nearest town), those of a fitting trade first, then the jobless; their job is yours, so the town no longer counts them among its idle or its trades, and they don't up and leave. Their wage goes each day into their own purse from the house's takings. Let go, they go back to their old work; dead or gone, the post falls empty. With no one in town free, one of a nearby town can be sent for. What the purse (with the night's takings) can't pay is owed to the house as **arrears**, told the first day; staff unpaid too long walk out, and remember it.
 - **Scrub it yourself.** Guests dirty the rooms, and a dirty house loses stars.
 - **Watch the competition:** each rival house's stars, price and guests tonight.
 
@@ -8325,7 +8670,7 @@ When one of your children dies, or your spouse, or the head of your House before
 ### The sexton's work and grave robbing
 
 - **Dig graves for the sexton.** Every burial and every clearing leaves a grave to dig. When graves are waiting, the panel offers a day with the spade. You dig up to four graves for 3–6g each, from the town's purse, once a day. It costs energy and builds strength. The town's own sexton digs one a day when you don't.
-- **Rob a grave.** Right-click someone else's grave and choose **Rob the Grave**. You dig at the spot, then it plays out as a theft. Witnesses, guards and daylight raise your odds of being caught. If you're caught, you pay a fine, lose standing, get a criminal record and can end up in the cells, the same as any theft. On top of that you lose another 6 standing. If you get away, you have the grave goods (and the bones), but they are **hot**, and the grave lies open.
+- **Rob a grave.** Right-click someone else's grave and choose **Rob the Grave**. You dig at the spot, then it plays out as a theft. Witnesses, guards and daylight raise your odds of being caught. If you're caught, you pay a fine, lose standing, get a criminal record and can end up in the cells, the same as any theft. On top of that you lose another 6 standing. If you get away, you have the grave goods (and the bones), but they are **hot**, and the grave lies open. Grave goods are real: what the family put in the ground, their worth paid out of the town's purse at the burial (as far as it holds), so a grave holds only what was buried with it. The old graves from before the town kept a purse were laid once with the churchyard. Fenced, their worth comes back into the world.
 
 Every coin is entered in the Ledger: *Grave leases sold*, *Blessings & sexton's fees*, *Bone mills, ossuaries & crypts built*, *Bones & bone meal*, *Ossuary visitors* and *Funerals of your own*.
 
@@ -8367,10 +8712,10 @@ On any street or wild map, right-click bare ground outdoors and choose **Dig a H
 - **Opening it.** **Dig Up the Mound** (or grave) opens it. The body lies in the open pit, and any goods come up to you. From an open grave you can **Lift the Body Out**, **Lay** another body in it, put goods in, **Fill the Grave In** (the earth then shows disturbed for 60 days), or **Pull Up the Marker**, which goes back to your pack. In a town, the sexton fills in a grave left open for 3 days. If anyone sees you open a grave in town, the street treats it as desecration, the same as vandalism.
 
 **Caches.** Into any open hole or open grave you can **Put Something in the Hole**: a stack or part of one, or gold (the arms you wear stay on you). **Fill In the Hole (Bury It)**, and the cache is kept on the world. Dig the same tile again to get it back. Anything your packs can't hold stays in the hole. Goods put in with a body are buried as its grave goods.
-- **Who else finds it.** Up to 3 people who saw you fill it in are remembered (Stealth shortens how far onlookers see). From the next day, each of them has a 25% chance a day to come back and dig it up. A stranger digging by chance finds it on 0.2% of days on a town map, 0.05% in the wilds. None of this happens on the map you are standing on. If you come back to an empty hole, you are told so, and who watched you bury it.
+- **Who else finds it.** Up to 3 people who saw you fill it in are remembered (Stealth shortens how far onlookers see). From the next day, each of them has a 25% chance a day to come back and dig it up. A stranger digging by chance finds it on 0.2% of days on a town map, 0.05% in the wilds. None of this happens on the map you are standing on. If you come back to an empty hole, you are told so, and who watched you bury it. Whoever digs it up spends the coin and sells the goods in the nearest town (or buries them again elsewhere with no town near). A cache or grave goods left a year after the one who buried them is dead or gone can turn up on a treasure map (see [Lost Hoards and Treasure](#lost-hoards-and-treasure)).
 - **Night grave robbers** in town prefer a cache someone watched you bury, and a burial of yours laid with goods.
 
-**Robbing a churchyard grave, in numbers.** **Rob the Grave** takes 7 s of digging, and tools don't speed it. A common grave holds 1 grave good 15% of the time, a tradesman's family's 1–2 (60% of the time), and the gentry's always 2–4. Grave goods are worth about 12g each and sell anywhere. Robbed or not, the grave is left open with its marker askew, and an empty grave still counts against you if you are seen digging.
+**Robbing a churchyard grave, in numbers.** **Rob the Grave** takes 7 s of digging, and tools don't speed it. A common grave holds 1 grave good 15% of the time, a tradesman's family's 1–2 (60% of the time), and the gentry's always 2–4 (as far as the town's purse paid for them at the burial). Grave goods are worth about 12g each and sell anywhere. Robbed or not, the grave is left open with its marker askew, and an empty grave still counts against you if you are seen digging.
 - **Being caught.** The chance starts at 18%. Each person within 7 tiles adds 16%, and each guard 20%. The dark (22:00–05:00) takes off 10%, and being out in the street adds 6%. Each 1g of the goods' worth adds 0.15%, and Stealth lowers it (4–92%).
 - **Take the Bones** (4 s) and **Pry Up the** marker (4 s) on any grave are thefts on the same terms. Prying up a marker costs the extra 6 standing if you're caught, as robbing does. A ruler is never stopped in their own town.
 
@@ -8507,7 +8852,7 @@ The common people bear a great deal, but not everything. Every town of every rea
 
 **A rising.** A town of 60+ people whose grievance passes **62** may rise: a weekly chance that grows steeply with its anger (about one in four a year at 80). Only one rising at a time in a realm, 4 years between them in the realm and 10 in the town, so a decently ruled realm sees a few a century and a cruel, hungry, overtaxed one many more. A rising has a **leader** — a real townsperson where the town keeps a roster of its people, a carter or a widow, never a noble — a **cause** (the heaviest grievance) and **demands**: lower taxes, bread for the hungry, the hated steward's head, honest coin, and a **charter of freedoms** too when the town's grievance is past 82.
 
-**Its host** is on the map (🔥 a peasant host, 10 + 6% of the town's people × its anger, 15–260 strong, slow on foot). It stays about its town for 12 days burning the estates around it (two at a time, never the burghers'): a burned estate's soil falls by 45%, so its crops, rents and value fall, and grows back over three years. A property of yours on the town's hex is plundered — its stores go into the rebels' packs (beat them to get them back) and it stops working for 25 days. Then, if no one meets it, it marches on the nearest angry town of the realm within 6 hexes (grievance 48+), which joins it and adds its men (up to 4 towns), and at last on its lord's **seat**: your holding itself, the capital if within 14 hexes, else the nearest city. It besieges for 10 days, then storms: its strength (× 0.8–1.3) against 5% of the seat's people (none, if its commons have joined the rising) and 30% of the realm's army at the capital (10% elsewhere), plus your holding's walls and garrison. Men drift home all the while (0.4% a day, three times that at harvest); a rising under 8 men, or six months old, melts away.
+**Its host** is on the map (🔥 a peasant host, 10 + 6% of the town's people × its anger, 15–260 strong, slow on foot). It stays about its town for 12 days burning the estates around it (two at a time, never the burghers'): a burned estate's soil falls by 45%, so its crops, rents and value fall, and grows back over three years. A property of yours on the town's hex is plundered — its stores go into the rebels' packs (beat them to get them back) and it stops working for 25 days. Then, if no one meets it, it marches on the nearest angry town of the realm within 6 hexes (grievance 48+), which joins it and adds its men (up to 4 towns), and at last on its lord's **seat**: your holding itself, the capital if within 14 hexes, else the nearest city. It besieges for 10 days, then storms: its strength (× 0.8–1.3) against 5% of the seat's people (none, if its commons have joined the rising) and 30% of the realm's army at the capital (10% elsewhere), plus your holding's walls and garrison. Men drift home all the while (0.4% a day, three times that at harvest); a rising under 8 men, or six months old, melts away. **The rebels are the towns' own people**: while under arms they are out of their towns' head counts (each town keeping a floor), a victory or bread brings more of them out, men cut down are dead, and when the rising ends the living go home (of a crushed one, those not cut down). Their bread is out of their own town's granary.
 
 **Against you** — a rising in a realm you rule or a holding of yours — the 🔥 **Risings** row of the House panel ("Against you") opens the panel:
 - **📜 Meet their demands.** Every town of the rising gets what it asked: lower taxes and honest coin as a **charter** that cuts the crown's taxes from the town by 25% (10%) for good; bread, paid for at 0.6g a head from the royal treasury (your purse for a holding) into the towns' purses; the steward's head — your holding's governor dismissed, or the realm's Steward put off your council (−15 with that lord). The commons go home; the lords call you weak: −25 Prestige and −6 with every lord of your court.
@@ -8530,7 +8875,7 @@ Left to storm your seat, it takes what it demanded anyway: a holding sacked (+25
 **On the road.** A peasant host bars the road to every traveller outside a town, as a band of raiders would. There is no toll; instead:
 - **💰 Give to the cause.** 12% of your purse (at least 5g, at most 3g a man). The coin goes into their packs, where it is plunder again if they are beaten, and every 20g feeds one more man. +1 karma; they leave you be for 30 days.
 - **✊ Swear to their cause.** −10 reputation with their realm now, and −10 more if the rising is crushed (the crown has the names). +1 karma; they leave you be while the rising lasts.
-- **🔥 Bring your men to the rising** (with an army). Half your army's strength joins their host for the march on the seat. −20 reputation with the realm, +4 renown, +2 karma.
+- **🔥 Bring your men to the rising** (with an army). About half your army (whole companies, the last raised first, at least one) really leaves your army to march with their host on the seat. −20 reputation with the realm, +4 renown, +2 karma. Your companies fall with the rising's losses in the field (they don't drift home to the plough), and when the rising ends the living march back into your army (of a crushed rising, only some of them). If no one reigns over your House by then, they wait for the heir.
 - You may still flee, hide, talk your way past or fight, as with any band.
 
 **Their own lord** (and anyone whose name for butchery is 40 or more) gets none of that and no talk of passing. If you ride within 3 hexes of their host outside a town, it turns and comes for you. Face to face you may **🗣️ promise to hear them**: the panel's parley chance, better for being close. If they believe you, they go home with promises (−5 Prestige). If not, they grow 20% bolder and fall on you, and you fight the field battle. You may also **📜 grant their demands** there on the road, with the same cost as meeting them from the panel. Beat them in that battle and their fate is yours to judge.
@@ -8713,7 +9058,7 @@ Random bandit bands come and go, but an **outlaw lair** stays. Lairs are strongh
 
 **Each lair has** a name, a **chief** with a name and a trait, a **strength** (fighting men), **notoriety**, and a **hoard**:
 - *Cruel* chiefs burn more on every raid. *Cunning* ones are hard to scout and harder to storm. *Greedy* ones raid for more coin and charge more tribute. *Honourable* ones do less harm, charge less, and keep their bargains. *Savage* is for beasts.
-- **Strength** grows every day: faster in a restless realm (low stability) or one at war, slower under a lawful lord. A hoard past 2000 gold is spent on more men. A Bandit Camp tops out at 160, a Deserters' Fort at 200.
+- **Strength** is men, and the men are real (`systems/manpower.js`): out of the poor, lawless, small towns within 12 hexes (each giving at most 5% of its people above 40 to one draw; the named among them leave its roster). A lair forms only where at least 8 men would go. Its pull builds up every day (faster in a restless realm or one at war, slower under a lawful lord, faster with a fat hoard), and when it comes to a man he walks in from a town about and is paid 2 gold from the hoard to join, spent in his town. No town with men to spare, no new men. A Bandit Camp tops out at 160, a Deserters' Fort at 200. A beast den breeds its own. A band in decline (infighting, a lawful lord) loses men to home; its fallen die on their towns' rosters, and its chief is one of its own named men where his town keeps a roster.
 - **Notoriety** rises with every raid (more for a sack) and with every expedition the lair throws back, and slowly fades. It sets how often parties ride out, the price on the chief's head, and how widely the lair is known (*Whispered* → *Known* at 25 → *Feared* at 50 → *Infamous* at 80).
 
 ### What a lair does
@@ -8721,14 +9066,14 @@ Random bandit bands come and go, but an **outlaw lair** stays. Lairs are strongh
 - **Raiding parties.** Every 5–13 days (more often as notoriety grows) a lair with at least 12 men at home sends a party, about a third of its garrison (8–36 strong), at a town within 9 hexes. Villages and towns are picked before cities, and a town raided in the last month is mostly left alone. Up to three parties ride at once. Like any raider, a party **robs caravans** it meets (your trade route caravans too) and **attacks you** if you are within reach.
 - **At the town** the party burns buildings (typically +2–10% **damage**, which cuts the town's production until the realm repairs it), kills 1–3% of its **people**, burns its **food stores**, and carries off **coin from the realm's treasury**. A cultist raid also lowers the realm's **faith unity**.
 - **At your holdings.** A raider party that reaches one of your holdings raids it the way bandits always have (see *Developing Your Holdings*): your walls, watch and garrison may beat it off, and if they don't you lose people, stores and happiness, and unrest rises. A beast pack goes round the walls for the herds: people, food and unrest.
-- **Home again.** A party carries everything it took back to the lair, into the **hoard**. Laden with plunder on the way home, it avoids a fight. A party destroyed in the field (by you, a patrol, or your holding's walls) costs the lair those men.
+- **Home again.** A party carries everything it took back to the lair, into the **hoard**: what a band holds it took on the road, nothing conjured. The chests and crates at a standing lair are that hoard, and what is taken from them leaves it. Laden with plunder on the way home, it avoids a fight. A party destroyed in the field (by you, a patrol, or your holding's walls) costs the lair those men.
 - **The realm suffers.** Once a lair's notoriety reaches 20, the realm it preys on gets a regional event, **Outlaws of …**, for as long as the lair stands. It lowers that realm's **stability** (up to −8) and its **land trade income** (up to −20%), scaled by notoriety. Low stability means less tax income and, below 35, the risk of peasant rebellion. A lair in unclaimed wilderness is the problem of the nearest realm whose towns it raids.
 
 ### Realm expeditions
 
-Every 10 days, a realm troubled by a lair of notoriety 20 or more may send **wardens** after it. Lawful lords send them far more often, and so does a lair's infamy. The realm needs 300 gold in its treasury and soldiers to spare. The **Realm Wardens** (🛡️) march from the realm's nearest town, sized to what its scouts report of the lair. At the lair they storm it:
-- **Win**, and the lair is burned out. Its hoard goes into the realm's treasury and the surviving wardens go home.
-- **Lose**, and most of the wardens never come back. The lair gains notoriety and the wardens' weapons.
+Every 10 days, a realm troubled by a lair of notoriety 20 or more may send **wardens** after it. Lawful lords send them far more often, and so does a lair's infamy. The realm needs 300 gold in its treasury and soldiers to spare. The **Realm Wardens** (🛡️) march from the realm's nearest town, sized to what its scouts report of the lair; they are men of the realm's standing army, booked away while they ride, and their spare arms come out of the muster town's stores. At the lair they storm it:
+- **Win**, and the lair is burned out. Its hoard goes into the realm's treasury and the surviving wardens go home, their spare arms back to the muster town. Of the outlaws they take, the wardens hang half; the rest (and all of a band that scatters) slip home to the towns they came from.
+- **Lose**, and most of the wardens never come back. The lair gains notoriety and the arms the beaten wardens left on the field.
 
 ### Finding lairs
 
@@ -8810,15 +9155,26 @@ Some maps lie. A map with deliberate alterations, or a kingdom's wartime propaga
 - Cartographers pay for maps by how trustworthy they are: low-accuracy and doctored maps sell for less.
 - Kingdoms at war that publish propaganda maps gain +2 stability per map in circulation (up to +6).
 
+### Lost Hoards and Treasure
+
+Treasure is not made: it is what someone lost (`world/lostHoards.js`). The world keeps a ledger of what lies lost in the land, and every treasure map, every lucky find of coin in the wilds and every dead man's purse by the road is drawn from it:
+
+- **Losses in play.** Durable goods left lying in the wilds for two years are grown over and taken by the earth, a hoard at that spot. A sacked town's people hide about a quarter of their durable goods outside the walls before the soldiers come. Coin a trap scatters from a cache lies in the earth. And, by reference (never copied, so never doubled), the caches the dead buried on the street maps and the grave goods of burials, once they have lain forgotten for a year (whoever buried them dead or gone, the onlookers moved on).
+- **The old world.** The only stock not from a loss in play, and **finite**: one hoard of the long past for every 400 open hexes of land (a pirate hoard, a bandit stash, a noble's cache or a tomb), each laid once when the first map of it turns up, and a purse of the old world's loose coin (150 a hoard), set once and never refilled. Once it is spent, the land gives up only what is lost in it.
+- **Treasure maps** point to something real: first the world's losses in play, then a hoard of the old world's; with every hoard laid, a map is a copy of an old one to a cache not yet dug; with every one dug, there is none to draw.
+- **Coin in the wilds.** An encounter's coin that is a person's (a grateful traveller, a buyer for what you caught, a caravan master, the outlaws' week's take) is paid out of the nearest town's purse. Any other coin found in the wilds (a cache, a dead man's purse, old offerings) comes out of the land's lost coin, as far as there is any. What your packs won't take lies on the ground where you found it.
+- **Containers** in the wilds, ruins and caves hold what they held at your first look, never restocked; the chests at an outlaw lair hold the lair's own hoard.
+- **Relics.** Each legendary relic lies whole in the world's ruins once, ever: one found by any life or House is not there to find again. The coin buried with it is the old world's.
+
 ### Digging Up Treasure
 
-A treasure map marks a cache, and every cache has a story. What it was — a **pirate hoard** (beaches, coasts, marshes), a **bandit stash** (woods and hills), a **noble's cache** (farmland) or an **ancient tomb** (deserts, mountains, the far north) — is fixed for that hex and decides both the loot (rum and old coin, weapons and stolen goods, seals, wine and rings, artifacts, amulets and the odd cursed idol, on top of the map's gold and relic) and what waits at the dig:
+A treasure map marks a cache, and every cache has a story. What it holds is real: a cache laid from a loss in play holds what was lost; an old world's hoard has its origin's goods and coin laid in once, when it is first dug, fixed by the hex, so it is the same hoard to whoever digs it and pays only once. What it was — a **pirate hoard** (beaches, coasts, marshes), a **bandit stash** (woods and hills), a **noble's cache** (farmland) or an **ancient tomb** (deserts, mountains, the far north) — is fixed for that hex and decides both the loot (rum and old coin, weapons and stolen goods, seals, wine and rings, artifacts, amulets and the odd cursed idol, on top of the map's gold and relic) and what waits at the dig:
 
 - **A trap**: *disarm* it (Intelligence, Cartography; fail and you are hurt and part of the cache ruined), *work around it slowly* (safe, costs 3 AP) or *force it* (Strength; if it springs, half is ruined).
 - **A guardian**: *fight* (Combat, Strength, soldiers at your back), *sneak in after dark* (Stealth; spotted, it comes to a fight), *buy them off* (a quarter of the gold, paid up front) or — at a tomb, whose keeper takes no coin — *make an offering* (karma, faith). Beaten, you are driven off; the cache is still there.
 - **Rivals digging first**: *race them* (Strength, a horse), *offer to split it* (Diplomacy, Charisma — half each), *drive them off* (win and it is all yours; lose and it is all theirs) or *let them have it*.
 
-The goods go into your packs as far as they will hold; what doesn't fit **stays buried** on the hex for you to come back for. The dig takes the day; Dig for Treasure's AP is charged on your first real choice, so walking away from a guardian costs nothing. Tuning: `data/cartography.json` → `treasureDigs`.
+The goods go into your packs as far as they will hold; what doesn't fit **stays buried** on the hex for you to come back for. What a trap ruins is not gone: its coin lies scattered in the earth (the land's loose coin) and its goods are broken. Rivals who win a race or a split carry their part off and spend and sell it in the nearest town (with no town near, they bury it again elsewhere). A cache dug up for the first time may hold one thing with a name and a story, which becomes an heirloom of your House. The dig takes the day; Dig for Treasure's AP is charged on your first real choice, so walking away from a guardian costs nothing. Tuning: `data/cartography.json` → `treasureDigs`.
 
 ### Stealing Maps
 
@@ -8851,7 +9207,7 @@ Six legendary artifacts are scattered across the world as fragments. Reforging o
 | 🚩 Banner of the Iron Host | 4 (ruins, monuments) | 900g, 40 renown | −25% battle casualties, +10% morale |
 | 📖 Ledger of the Coin-Kings | 3 (ruins, caves) | 1,200g, 25 renown | +15% property income, +5% trade prices |
 
-Find all fragments by exploring POIs, then reforge the artifact at a city or large village (population 200+). Collecting a first fragment unlocks a quest to complete the relic.
+Find all fragments by exploring POIs, then reforge the artifact at a city or large village (population 200+). Collecting a first fragment unlocks a quest to complete the relic. The gold listed is the most that collectors and the faithful give when a relic is made whole. It comes out of the nearest town's purse, and no more than a tenth of it, so a poor town gives less. A relic found whole in a ruin brings its buried coin with it.
 
 ---
 
@@ -8947,7 +9303,7 @@ Rivals don't walk the map. They travel from place to place at about 6 hexes a da
 
 **Faith** lights their way in the tombs. In a tomb delve, each point of faith above 5 cuts a rival's risk of dying by 6% and adds 2% to their chance of clearing it outright, so Pious Crusaders (faith 7–10) are the ones who empty the barrows.
 
-**Gold.** Rivals earn gold from delves, bounties, commissions, contests, races and ambushes, and they spend it between ventures. They keep 60g back. With more than that, they first buy **finer arms** (+1 prowess, up to 10, for 150g + 60g × their current prowess). Once their arms are as good as they get, they **hire swords** for 40 days (120g each, up to 2). Each sword adds 1.5 to their fighting power and +4% to their manhunts. A nemesis hiring swords near you gets a warning. A rich rival grows dangerous.
+**Gold.** Rivals earn gold from delves, bounties, commissions, contests, races and ambushes, and they spend it between ventures. A delve they plunder comes out of the site's own finite stock, so a site they have picked over holds less for you (see [Delves](#delves)). They keep 60g back. With more than that, they first buy **finer arms** (+1 prowess, up to 10, for 150g + 60g × their current prowess). Once their arms are as good as they get, they **hire swords** for 40 days (120g each, up to 2). Each sword adds 1.5 to their fighting power and +4% to their manhunts. A nemesis hiring swords near you gets a warning. A rich rival grows dangerous.
 
 Notable deeds within about 14 hexes of you, and anything that touches you, arrive as end-of-day notices. Every deed goes into the **Tales of the Road** news.
 
@@ -9055,7 +9411,7 @@ Click on your character or nearby hexes to open the **contextual radial action m
 - **Army Panel**: Your military units, their levels, and total strength.
 - **Quest Log**: Active and completed quests.
 - **Minimap**: Clickable for quick navigation.
-- **Notification Toasts**: Stacked alerts for events, achievements, and quest completions.
+- **Notification Toasts**: Stacked alerts for events, achievements, and quest completions. A system with many notices in one day shows the first few as cards; the rest go straight to the **Activity Log** (kept in the save), with one roll-up card (*…and N more*) pointing there, so none is lost. Something left unpaid (a governor's wage, a property's upkeep, office pay) is told the first day and then once a week while it lasts, and the faith's day (realms' regard, tithes, temple yields) is rolled up weekly.
 - **Finance Panel**: Click your gold to see a 90-day financial breakdown.
 
 ### The Inventory & the Hotbar
@@ -9120,12 +9476,18 @@ Every day of the wait is an ordinary End Turn: the realms move, your properties 
 - a band falling on you, a choice scene, a field battle, or a menu or panel that opens by itself (a Season's Reckoning, for instance);
 - a hostile band coming within **3 hexes** (unless you are in a safe haven);
 - a new illness or wound;
-- a letter that wants an answer;
 - the death of one of your children, or the end of your marriage;
 - starvation setting in, hunger falling below **20**, energy below **12**, or health below **35%** of its maximum;
 - a crisis beginning, a nemesis sworn against you or striking home, or a House quest arriving;
+- your own trial a few days off;
 - a serious notice: any error, or a notice whose title speaks of war declared, a siege, an attack, an ambush, being waylaid, a crisis, a rebellion, an arrest, an assassin, a scheme striking, an ultimatum, a kidnapping, a capture or abduction, fire, plague or starving;
 - a day that fails to end.
+
+**Letters and court business.** By default these never stop a wait. Letters wait in your inbox, and petitioners and cases wait at your court; they may still lapse, with their usual price. The digest's **Waiting for you** card lists them: letters wanting an answer and the soonest deadline, petitions, and cases. Under **Stop the wait for** in the Wait panel you can turn either back on:
+- **Letters wanting an answer**: the wait stops when one comes, and again near its deadline.
+- **Court business**: the wait stops for a summons to answer a rival's suit, a hearing near, petitioners come to your court or a townsfolk case put before it, and again the day before they would leave unheard (unless your **Hold court** order will answer them where you stand).
+
+With a stop off, notices about it (a letter unanswered, a promise broken, petitioners leaving) don't stop the wait either.
 
 **While the Days Passed.** The notices of the wait are not shown one by one. They go to the Event Log, and at the end you get one digest. It shows the days passed, the change in your purse and health, and the beds paid for. It also shows what cut the wait short and the news (latest first; repeats are folded together with a count). Routine notices (taxes, upkeep, production, auto-saves) are folded away under *The daily round*. With the AI on, the court scribe adds a short paragraph at the top. The steward's morning brief follows. **⏳ Wait longer** opens the menu again. If a panel opened by itself, the digest waits behind a notice with a **What happened** button.
 
@@ -9139,13 +9501,18 @@ Every order is the game's own action, with its real cost in action points, energ
 |-------|--------------|----|
 | 🛌 **Rest only** | Nothing more. This is the default. | — |
 | 🔨 **Work in town** | A day's odd job, paid at a middling performance out of the town's purse at its going wage. It trains what the job trains, and adds goods to the market of a town short of hands. If you have a practised trade (Woodcutting, Smithing, Farming…), a job that uses it comes first. | 4 |
-| 📦 **Tend your holdings** | Collects the goods your properties have stored on your tile, and what your herds there have given, into your packs (as **Collect Goods** does). | 1 |
+| 📦 **Tend your holdings** | Collects the goods your properties have stored on your tile, and what your herds there have given, into your packs (as **Collect Goods** does), as much as the packs take by slot and by weight; the rest waits in store. Goods come out of a store only by hand, when you stand there. | 1 |
 | ⚔️ **Train at arms** | Spars with the town's trainer. The fee (50 g, 75 g in a capital) goes into the town's purse. There is a 15% chance of +1 combat, and your soldiers gain 8 experience. You never pay the fee if it would leave you under 20 g. | 4 |
 | 🌿 **Forage or fish** | In the wilds you forage, as the quick **Forage** does. Where there is water, you fish instead (1–2 catches into the packs, plus Fishing experience). Fishing comes first when you have fewer than 3 meals in your pack. | 3 |
 | 🪓 **Fell timber** | In the woods, fells one tree a day: an oak, a birch or a spruce, each drawn as the woods grow them. Every swing tires you and teaches Woodcutting, as felling on the map does. Your strength, Woodcutting level, best axe and a logging camp, lumber mill or sawmill of yours on the hex mean fewer swings. Such a camp also gives half as many logs again. You get the logs and what else the tree gives (firewood, resin, fruit in season), the same as felling that tree by hand. You can't do it when you are too spent (energy below 5). Each tree felled is gone from the hex until it grows back, a year (360 days) later, as on the map. A forest hex holds about 420–600 trees, and the trees you, the order and the town's woodcutters have cut all count against it. When none are left: *the woods here are cut over*, and you rest. | 4 |
 | 🏹 **Hunt** | In the wilds, the quick hunt: a few arrows (or bolts) loosed at one quarry, some recovered, the bow worn. If one strikes home you take the kill. It needs a bow and arrows or a crossbow and bolts. | 4 |
 | 🎖️ **Drill your soldiers** | Each green company gains 3 experience. A company reaching 100 experience rises a level, but drill alone takes no one past level 2: battle makes veterans. Each kit loses 0.5 condition, which a smith charges to mend. | 4 |
 | 🧘 **Pray and study** | You pray at a church or holy site and meditate elsewhere, through the devotion model: rest, health, karma within the day's cap, sometimes deeper faith, a clearer mind or an omen. | 3 |
+| 🔨 **Craft** | Makes something from the materials in your packs, two pieces a day while the makings last, at crafting's real odds, grades, tool wear and experience: the recipe you choose under **What to make**, else whatever adds most worth. The forge and workshops only in a town; the bench and the cook-fire anywhere. | 4 |
+| 📖 **Read and study** | Reads on in a book (a town's shelves, your own house, your seat's library), two sittings at most. While you can't read, a lesson in your letters at the town's school instead, the fee to the teacher. | 3 |
+| ⚖️ **Hold court** | At a seat of yours: up to 3 petitions answered and 3 townsfolk cases judged by your court's **policy** (chosen under **How your court rules**: Justice, Mercy, Severity, Piety, Generosity or Thrift). A ruling never leaves your purse under 50 g and an order sheds no blood: it only acquits, fines, puts in the stocks, jails or exiles, and acquits where the proof is thin (not under Severity). A case where the accused demands a right (an ordeal, combat, oath-helpers) waits for you. | 2 |
+| 🌾 **Tend fields and beasts** | Your fields on this hex: every ripe crop harvested, every dry one watered where water is to hand (a river, the town's wells, water beside the hex) and no rain fell; and the eggs, milk and wool your beasts here have given. | 3 |
+| 🪤 **Check traps and nets** | Your fish traps, nets and trap lines on this hex emptied, re-baited from your packs and mended where the packs hold the makings. | 2 |
 
 **When an order can't run, you rest.** The day's notice (📋 *Standing Order*) then says why, for example: *Work in town: There is no town here. You rested.* An order can't run:
 - where it doesn't fit (no town, no water and nothing to forage, no woods, no game, nothing stored, no soldiers);
@@ -9158,6 +9525,8 @@ Every order is the game's own action, with its real cost in action points, energ
 - in jail, in servitude, at a siege, below ground, under water, aboard ship or on the road.
 
 **Setting the order.** Open **Wait…** (or **⏳**, or **Pass the Time…** in the action menu). Under **Your spare hours**, every order shows what it would do where you stand on a full day, or why it can't. Click an order to set it. The order is kept in your save. Beside **Wait…** at the bottom of the screen, a small button shows the current order's icon (hover for its name and why it last fell back to rest). Clicking it opens the same list. The hand-run **Combat Training** pays its fee into the town's purse too. After a wait, the digest's **Your standing order** card shows the days it was carried out, the days you rested and why, and the coin it made or cost. Tuning: `data/standingOrders.json`.
+
+**Your evenings.** After the work, an hour or two of what is left goes on your people (1 AP each, two at most a day). The order is: your **spouse** (at home, travelling with you, or in the town they live in), your **children** when you are at home (time together through Raising, gentle pastimes only, within its few-times-a-year limit), courtships you have already begun, your **court** (at home, or wherever you are if you have no home), then **kin and friends** who live in the town you are in, whoever you have seen least lately first. Ties you keep up stop cooling and slowly grow: an acquaintance becomes a friend over about a month of evenings. Now and then an evening goes badly and costs a little regard. Evenings alone never lift a tie above 70 (close friendship takes your own deeds) and never take a courtship past flirting, so any proposal is still yours to make. They never court anyone while you are married. In a town where you know fewer than three people you sometimes get to know someone new. Under **Your evenings** in the Wait panel, choose **Keep company** (all of this), **Only those you know** (no courting, no new faces) or **Keep to yourself**. After a wait, the digest's **Your evenings** card lists who you spent them with, new faces, ties that grew a step and evenings that went sour. Tunables: `data/eveningCompany.json`.
 
 ### The AI Brain: Voiced Townsfolk and the In-Browser Model
 

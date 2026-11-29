@@ -33,6 +33,21 @@ const gradeNote = (grades) => {
     return parts.length ? ` <span style="font-size:11px;">(${parts.join(', ')}; the rest Common)</span>` : '';
 };
 
+/** The side buttons for one job: call it off (not done), have it sent (done, elsewhere), or where it is on the road. */
+function jobButtons(player, world, j, here) {
+    if (j.sent) return `<span style="${NOTE}">on the road · day ${j.sent.arriveDay}</span>`;
+    const ready = Commissions.isReady(j, world);
+    if (!ready) {
+        const cq = Commissions.cancelQuote(player, world, j);
+        const back = goods({ ...cq.made, ...Object.fromEntries(Object.entries(cq.back).map(([g, n]) => [g, n + (cq.made[g] || 0)])) });
+        return act('✖ Call off', ['cancel', j.id], BTN_PLAIN, true, '') + `<div style="${NOTE}">${cq.refund > 0 ? `+${Utils.formatGold(cq.refund)}g back` : 'no coin back'}${back ? ` · keep ${back}` : ''}</div>`;
+    }
+    if (here) return `<span style="${NOTE}">ready${j.cancelled != null ? ' (called off)' : ''}</span>`;
+    const sq = Commissions.sendQuote(player, world, j);
+    return act(`🛒 Have it sent ${Utils.formatGold(sq.cost)}g`, ['send', j.id], BTN_GOLD, (player.gold || 0) >= sq.cost, `The carrier asks ${Utils.formatGold(sq.cost)}g`)
+        + `<div style="${NOTE}">${sq.days} day${sq.days === 1 ? '' : 's'} on the road</div>`;
+}
+
 const goods = (obj) => Object.entries(obj).filter(([, n]) => n > 0).map(([g, n]) => `${+(+n).toFixed(2)} ${esc(Commissions._goodName(g).toLowerCase())}`).join(' + ');
 
 Object.assign(ActionMenu, {
@@ -48,19 +63,28 @@ Object.assign(ActionMenu, {
         html += chips([purse(player.gold || 0), { icon: '⚒️', label: 'Craftsmen', value: `<span style="color:${lb.color}">${esc(lb.name)}</span>` }]);
         html += lede('Bring your own goods and pay in gold (💰) or let them keep a share of what they make (✂️). The better the town\'s hands and your goods, the more comes back Fine.');
 
+        // Refunds for work called off that a short town still owes (paid out of its purse as coin comes in)
+        const owed = Commissions.refundsOwed(player);
+        if (owed.total > 0) html += `<div style="${NOTE} margin:4px 0 8px;">💰 Refunds owed you: <b>${Utils.formatGold(owed.total)} gold</b> (${owed.list.map(d => `${esc(d.town)} ${Utils.formatGold(d.amount)}g`).join(', ')}), paid as their purses fill.</div>`;
+
         // Work waiting here
-        const mine = Commissions.pending(player).filter(j => j.q === s.q && j.r === s.r);
+        const mine =Commissions.pending(player).filter(j => j.q === s.q && j.r === s.r);
         if (mine.length) {
             const rows = mine.map(j => {
                 const ready = Commissions.isReady(j, world);
-                return { icon: ready ? '✅' : '⏳', name: esc(j.label), desc: `${goods(j.out)} · ${esc(j.who)}`, side: ready ? 'ready' : `day ${j.readyDay}`, tone: ready ? 'good' : '' };
+                return actRow({ icon: ready ? '✅' : '⏳', name: esc(j.label), desc: `${goods(j.out)} · ${esc(j.who)}${ready ? '' : ` · ready day ${j.readyDay}`}`, side: jobButtons(player, world, j, true), tone: ready ? 'good' : '' });
             });
             const anyReady = mine.some(j => Commissions.isReady(j, world));
             rows.push({ icon: '📦', name: 'Collect what is ready', desc: 'Into your packs', act: 'commissionAct', args: ['collect'], off: !anyReady, why: 'Nothing is ready yet', side: '›', tone: 'gold' });
             html += rowList(rows, `Your work in ${esc(s.name)}`);
         }
         const away = Commissions.pending(player).filter(j => j.q !== s.q || j.r !== s.r);
-        if (away.length) html += `<div style="${NOTE} margin:4px 0;">Elsewhere: ${away.map(j => `${esc(j.label)} in ${esc(j.town)}`).join(', ')}.</div>`;
+        if (away.length) {
+            html += rowList(away.map(j => {
+                const ready = Commissions.isReady(j, world);
+                return actRow({ icon: j.sent ? '🛒' : ready ? '✅' : '⏳', name: `${esc(j.label)} — ${esc(j.town)}`, desc: `${goods(j.out)} · ${esc(j.who)}${ready ? '' : ` · ready day ${j.readyDay}`}`, side: jobButtons(player, world, j, false), tone: ready ? 'good' : '' });
+            }), 'Your work elsewhere');
+        }
 
         // What the town's tradesmen will do
         const offers = Commissions.offers(world, s);
@@ -82,7 +106,7 @@ Object.assign(ActionMenu, {
                 };
             }), `⚔️ Order arms and armour from ${esc(armsOffers[0].who)}`);
         }
-        const usable = offers.map(o => ({ o, max: Commissions.maxRuns(player, o) }));
+        const usable = offers.map(o => ({ o, max: Commissions.maxRuns(player, o, s) }));
         usable.sort((a, b) => (b.max > 0) - (a.max > 0) || a.o.label.localeCompare(b.o.label));
         const showAll = !!opts.all;
         let shown = 0;
@@ -124,6 +148,8 @@ Object.assign(ActionMenu, {
         if (op === 'hire') res = Commissions.commission(player, world, a, b, c);
         else if (op === 'order') res = Commissions.commission(player, world, a, 1, 'fee', { supply: true });
         else if (op === 'collect') res = Commissions.collect(player, world);
+        else if (op === 'cancel') res = Commissions.cancel(player, world, a);
+        else if (op === 'send') res = Commissions.send(player, world, a);
         else if (op === 'all') { ActionMenu.showCommissions(game, { all: !!a }); return; }
         if (res) {
             game.ui.showNotification('🏭 Tradesmen', res.success ? res.text : (res.reason || 'Not possible.'), res.success ? 'success' : 'error');

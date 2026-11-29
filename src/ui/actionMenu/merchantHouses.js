@@ -113,6 +113,9 @@ Object.assign(ActionMenu, {
             buyOut: (id) => run(MerchantHouses.buyOut(player, world, id), r => `Bought out for ${_g(r.cost)}; its coffers bring ${_g(r.assets)}.`),
             priceWar: (id) => run(MerchantHouses.priceWar(player, world, id, Number(_val(`mh_war_${id}`)) || 0), r => r.text),
             invest: (id) => run(MerchantHouses.invest(player, world, id, Number(_val(`mh_stake_${id}`)) || 0), r => `Staked ${_g(r.stake)}.`),
+            // Wind the company up (asked twice: the second click does it)
+            dissolveAsk: () => refresh({ html: `📕 <b>Wind up the company?</b> Open contracts are given up, every post closed and its stock sold in its town, shares in other houses sold, and what capital is left paid out. <button onclick="window._company.dissolve()" style="${BTN_RED} margin-left:6px;">Yes, wind it up</button>`, color: 'rgba(224,132,106,0.45)' }),
+            dissolve: () => run(MerchantHouses.dissolve(player, world), r => r.text),
         };
 
         game.ui.showCustomPanel('⚖️ Trading Company', html);
@@ -165,6 +168,11 @@ function _companyLedgerHtml(player, world) {
     body += `<button onclick="window._company.deposit()" style="${BTN_DARK}">⬆️ Pay in</button><button onclick="window._company.withdraw()" style="${BTN_DARK}">⬇️ Draw out</button></div>`;
     body += `<div style="font-size:11px; ${MUTED} margin-top:4px;">Purse ${_g(player.gold || 0)} · paid in ${_g(c.flows.paidIn || 0)} · drawn ${_g(c.flows.drawn || 0)} · factors keep ${_g(MerchantHouses.reserve(player))} back for wages</div>`;
     let html = card(body, { icon: '💱', title: 'The Company Purse' });
+    // Winding up (systems/merchantHouses.js dissolve)
+    const wind = MerchantHouses.canDissolve(player, world);
+    html += rowList([wind.ok
+        ? { icon: '📕', name: 'Wind up the company', desc: `Close ${wind.preview.posts} post${wind.preview.posts === 1 ? '' : 's'}, sell the stock, pay out the capital${wind.preview.contracts ? ` · ${wind.preview.contracts} open contract${wind.preview.contracts === 1 ? '' : 's'} given up` : ''}${wind.preview.outsidePct ? ` · ${wind.preview.outsidePct}% to the shareholders` : ''}`, attrs: 'onclick="window._company.dissolveAsk()"', side: '›', tone: 'bad' }
+        : { icon: '📕', name: 'Wind up the company', off: true, why: _esc(wind.reason) }]);
     html += sectionHead(`Profit &amp; Loss — net <span style="color:${pnl.net >= 0 ? GOOD : BAD};">${_g(pnl.net)}</span>`);
     html += `<div style="display:flex; gap:16px;"><div style="flex:1;"><div style="font-weight:600; color:${GOOD}; margin-bottom:2px;">Income ${_g(pnl.income)}</div>${_pnlRows(pnl.incomeBy)}</div><div style="flex:1;"><div style="font-weight:600; color:${BAD}; margin-bottom:2px;">Expenses ${_g(pnl.expenses)}</div>${_pnlRows(pnl.expensesBy)}</div></div>`;
     html += companyDiagnosisHtml(player, world);
@@ -211,7 +219,7 @@ function _companyPostsHtml(player, world, tile) {
                 return {
                     icon: '👤',
                     name: _esc(f.name),
-                    desc: `skill ${f.skill}, <span style="color:${ref.color};">${ref.label}</span>, ${Utils.formatGold(f.wage)}g/week`,
+                    desc: `${f.role ? `${_esc(f.role)}, ${f.age}${f.lettered ? ', lettered' : ''} · ` : ''}skill ${f.skill}, <span style="color:${ref.color};">${ref.label}</span>, ${Utils.formatGold(f.wage)}g/week`,
                     attrs: `onclick="window._company.openPost(${i})"`,
                     side: 'Hire &amp; open ›',
                     tone: 'gold',

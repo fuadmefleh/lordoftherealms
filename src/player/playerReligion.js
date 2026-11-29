@@ -18,6 +18,9 @@ import { TownLabour } from '../world/townLabour.js';
 import { CrownBooks } from '../world/crownBooks.js';
 import { Economy } from '../world/economy.js';
 import { Names } from '../core/names.js';
+import { Devotion } from '../systems/devotion.js';
+import { TempleKeeping } from './templeKeeping.js';
+import { FaithFollowers } from '../systems/faithFollowers.js';
 
 /** Fallback preaching tuning (data/religion.json → preaching overrides). */
 const PREACH_DEFAULTS = {
@@ -125,6 +128,8 @@ export const PlayerReligion = {
             }
         }
 
+        // (the faithful are real people: the towns' rosters' shares into presence, their heads into the total)
+        FaithFollowers.sync(world, religion);
         religion.influence = Math.floor((religion.followers || 0) / 100);
         const factor = PlayerReligion.influenceFactor(player);
 
@@ -295,16 +300,47 @@ export const PlayerReligion = {
         return { success: true, religion: player.religion, prestige };
     },
 
+    // ── Temples to a world faith (the faith the player took up: systems/devotion.js) ──
+
+    /** Tuning for temples raised to a world faith (data/religion.json worldFaithTemples). */
+    worldTemplesConfig() {
+        const d = (DataLoader._gamedata && DataLoader._gamedata.religion && DataLoader._gamedata.religion.worldFaithTemples) || {};
+        return {
+            standing: { shrine: 5, temple: 15, monastery: 12, cathedral: 30, default: 8, ...(d.standing || {}) },
+            realmType: { shrine: 'chapel', temple: 'chapel', sacred_grove: 'chapel', pilgrim_hospice: 'chapel', monastery: 'monastery_npc', cathedral: 'cathedral', reliquary_vault: 'chapel', ...(d.realmType || {}) },
+            ownOnly: Array.isArray(d.ownOnly) ? d.ownOnly : ['oracle_tower'],
+        };
+    },
+
+    /** The world faith the player has taken up ({ id, name, icon, ... }), or null. */
+    worldFaith(player) {
+        const id = player && player.devotion && player.devotion.faithId;
+        const f = id && Religion.FAITHS[id];
+        return f && !f.extinct ? { ...f, id } : null;
+    },
+
+    /** May this kind of house be raised to a world faith? (an oracle tower is a founder's) */
+    worldFaithAllows(buildingType) {
+        const def = PlayerReligion.BUILDING_TYPES[String(buildingType || '').toUpperCase()];
+        return !!def && !PlayerReligion.worldTemplesConfig().ownOnly.includes(def.id);
+    },
+
     /**
-     * Build a religious building
+     * Build a religious building: to the player's own religion, or (`opts.faithId`)
+     * to the world faith they have taken up.
      */
-    buildReligiousBuilding(player, buildingType, tile, world) {
-        if (!player.religion) {
-            return { success: false, reason: 'Must found a religion first' };
+    buildReligiousBuilding(player, buildingType, tile, world, opts = {}) {
+        const wf = opts && opts.faithId ? PlayerReligion.worldFaith(player) : null;
+        if (opts && opts.faithId && (!wf || wf.id !== opts.faithId)) {
+            return { success: false, reason: 'You have not taken up that faith' };
+        }
+        if (!wf && !player.religion) {
+            return { success: false, reason: 'Take up a faith or found a religion first' };
         }
 
         const building = PlayerReligion.BUILDING_TYPES[buildingType.toUpperCase()];
         if (!building) return { success: false, reason: 'Invalid building type' };
+        if (wf && !PlayerReligion.worldFaithAllows(building.id)) return { success: false, reason: `A ${building.name.toLowerCase()} is raised only to a faith of your own founding` };
 
         // Check gold
         if (player.gold < building.cost) {
@@ -316,7 +352,11 @@ export const PlayerReligion = {
             return { success: false, reason: 'Cannot build on this terrain' };
         }
 
-        if (tile.playerProperty || tile.religiousBuilding) {
+        // (one house of worship to a hex; in a town it stands beside your properties there)
+        if (tile.religiousBuilding) {
+            return { success: false, reason: `There is already a ${String(tile.religiousBuilding.name || 'temple').toLowerCase()} here` };
+        }
+        if (tile.playerProperty && !tile.settlement) {
             return { success: false, reason: 'Tile already has a building' };
         }
 
@@ -328,7 +368,11 @@ export const PlayerReligion = {
             type: building.id,
             name: building.name,
             icon: building.icon,
-            religion: player.religion.name,
+            // (the player's: stood on the inner map as their building — world/innerMap/lots.js)
+            builtBy: 'player',
+            religion: wf ? wf.name : player.religion.name,
+            // (a world faith's house: its faith, raised by the player — PlayerReligion.worldFaithDaily)
+            ...(wf ? { faithId: wf.id, patron: 'player' } : {}),
             faithGain: building.faithGain,
             influenceRadius: building.influenceRadius,
             karmaBonus: building.karmaBonus || 0,
@@ -342,12 +386,15 @@ export const PlayerReligion = {
             constructionDaysTotal: constructionDays,
         };
 
-        // Add to player's buildings list
-        player.religion.buildings.push({
-            q: tile.q,
-            r: tile.r,
-            type: building.id,
-        });
+        // Add to player's buildings list (a world faith's: the devotion book's)
+        if (wf) Devotion.state(player).temples.push({ q: tile.q, r: tile.r, type: building.id, faithId: wf.id });
+        else {
+            player.religion.buildings.push({
+                q: tile.q,
+                r: tile.r,
+                type: building.id,
+            });
+        }
 
         // Increase faith
         player.faith = Math.min(10, player.faith + 0.5);
@@ -419,22 +466,26 @@ export const PlayerReligion = {
             const building = PlayerReligion.ensureBuildingStats(tile.religiousBuilding);
             if (building.underConstruction) continue; // Still being built
             const hexes = Hex.hexesInRange(buildingRef.q, buildingRef.r, building.influenceRadius || 0);
-            const mult = PlayerReligion.faithMultiplier(building);
+            // (a priest keeping it spreads the faith faster: player/templeKeeping.js)
+            const mult = PlayerReligion.faithMultiplier(building) * TempleKeeping.conversionMult(building);
 
-            // Pilgrims drawn to the building itself
-            let gained = Math.floor((building.faithGain || 0) * (1 + spreadBonus));
+            // Pilgrims drawn to the building itself: they settle in the nearest town of its reach,
+            // the biggest, and become people there (systems/faithFollowers.js)
+            let gained = 0;
+            const pilgrims = Math.floor((building.faithGain || 0) * (1 + spreadBonus));
+            let pilgrimTown = null;
 
             for (const hex of hexes) {
                 const nearbyTile = world.getTile(hex.q, hex.r);
                 if (!nearbyTile || !nearbyTile.settlement) continue;
+                const town = FaithFollowers.townAt(nearbyTile);
+                if (!pilgrimTown || (town.population || 0) > (pilgrimTown.population || 0)) pilgrimTown = town;
 
-                // Convert some population to followers
+                // Convert some of the town's people to followers: real people, those left to win
                 const conversionRate = 0.01 * (1 + player.faith * 0.1) * (1 + spreadBonus) * mult * faithMult;
-                gained += Math.floor(nearbyTile.settlement.population * conversionRate);
-                // ...and the town's share of the faithful grows
-                Religion.addPresence(player.religion, nearbyTile.q != null ? nearbyTile.q : hex.q,
-                    nearbyTile.r != null ? nearbyTile.r : hex.r, presenceGain * mult);
+                gained += FaithFollowers.winHeads(world, player.religion, town, Math.floor(town.population * conversionRate));
             }
+            if (pilgrims > 0 && pilgrimTown) gained += FaithFollowers.winHeads(world, player.religion, pilgrimTown, pilgrims);
 
             building.followers += gained;
             totalFollowersGained += gained;
@@ -445,8 +496,8 @@ export const PlayerReligion = {
             }
         }
 
-        player.religion.followers += totalFollowersGained;
-        player.religion.influence = Math.floor(player.religion.followers / 100);
+        // (the total is the towns' heads: the gains above are already in their shares)
+        FaithFollowers.sync(world, player.religion, true);
 
         return totalFollowersGained;
     },
@@ -505,6 +556,74 @@ export const PlayerReligion = {
                 }
             }
         }
+        return out;
+    },
+
+    /**
+     * The day of the temples raised to a world faith. A finished one is dedicated
+     * once: the player's standing with the faith rises, and where the town's realm
+     * keeps that faith it is counted among the realm's temples (kingdom.temples:
+     * unity, Religion.templeUnity) and lifts its piety. Each day after, its pilgrims
+     * pay out of the nearby towns' purses (incomeBonus), relics win renown, a
+     * monastery's prayers karma.
+     * → { gold, renown, karma, dedicated: [{ name, faith, realm, standing }] }
+     */
+    worldFaithDaily(player, world) {
+        const out = { gold: 0, renown: 0, karma: 0, dedicated: [] };
+        const st = player && player.devotion;
+        if (!st || !Array.isArray(st.temples) || !st.temples.length || !world || typeof world.getTile !== 'function') return out;
+        const C = PlayerReligion.worldTemplesConfig();
+        const day = Number(world.day) || 0;
+        for (const ref of st.temples) {
+            const tile = world.getTile(ref.q, ref.r);
+            const b = tile && tile.religiousBuilding;
+            if (!b || b.faithId !== ref.faithId || b.patron !== 'player') continue;
+            PlayerReligion.ensureBuildingStats(b);
+            if (b.underConstruction) continue;
+            if (b.dedicated == null) {
+                b.dedicated = day;
+                const standing = Devotion._addStanding(player, ref.faithId, Number(C.standing[b.type] != null ? C.standing[b.type] : C.standing.default) || 0);
+                const s = tile.settlement;
+                const kid = (s && s.kingdom) || tile.kingdom;
+                const k = kid != null && typeof world.getKingdom === 'function' ? world.getKingdom(kid) : null;
+                let realm = null;
+                if (k && k.isAlive !== false && k.religion && k.religion.faithId === ref.faithId) {
+                    const kt = C.realmType[b.type] || 'chapel';
+                    if (!Array.isArray(k.temples)) k.temples = [];
+                    k.temples.push({ type: kt, day, at: s ? s.name : null, by: 'player', q: ref.q, r: ref.r });
+                    const def = Religion.KINGDOM_BUILDING_TYPES[kt];
+                    if (def && def.pietyBonus) k.religion.piety = Math.max(0, Math.min(100, (Number(k.religion.piety) || 0) + def.pietyBonus));
+                    b.realmTemple = k.id;
+                    realm = k.name;
+                }
+                out.dedicated.push({ name: b.name, faith: b.religion, realm, standing, at: s ? s.name : null });
+                if (Array.isArray(world.events)) {
+                    world.events.push({ category: 'religious', type: 'religious', kingdom: k ? k.id : undefined, impact: 'positive',
+                        text: `${b.icon || '⛪'} Your ${String(b.name).toLowerCase()}${s ? ` in ${s.name}` : ''} is consecrated to ${b.religion}${realm ? `, among the temples of ${realm}` : ''}.` });
+                }
+            }
+            const level = b.level || 1;
+            if (b.incomeBonus) {
+                const pilgrimMult = 1 + Math.min(2, (b.followers || 0) / 500);
+                const due = Math.floor(b.incomeBonus * 0.1 * level * pilgrimMult);
+                const towns = [];
+                for (const h of Hex.hexesInRange(ref.q, ref.r, b.influenceRadius || 0)) {
+                    const t = world.getTile(h.q, h.r);
+                    const ts = t && t.settlement;
+                    if (ts && ts.population > 0 && !towns.some(e => e.settlement === ts)) towns.push({ settlement: ts, weight: ts.population });
+                }
+                if (due > 0 && towns.length) out.gold += Economy.drawTowns(towns, due, PlayerReligion.offeringsConfig().hospiceMaxPurseShare, { init: true }).paid;
+            }
+            if (b.renownPerDay) out.renown += b.renownPerDay * level;
+            if (b.karmaBonus) out.karma += b.karmaBonus;
+        }
+        out.gold = Math.round(out.gold * 100) / 100;
+        if (out.gold) {
+            player.gold = Math.round(((player.gold || 0) + out.gold) * 100) / 100;
+            Ledger.record(player, 'faith', out.gold);
+        }
+        if (out.renown) player.renown = (player.renown || 0) + out.renown;
+        if (out.karma) player.karma = (player.karma || 0) + out.karma;
         return out;
     },
 
@@ -672,11 +791,12 @@ export const PlayerReligion = {
                 result.effect = 'Protected from harm for 3 days!';
                 break;
 
-            case 'conversion':
-                player.religion.followers += 1000;
-                player.religion.influence = Math.floor(player.religion.followers / 100);
-                result.effect = 'Gained 1000 followers!';
+            case 'conversion': {
+                // A thousand people, in the towns near: won where the most are left to win (systems/faithFollowers.js)
+                const won = PlayerReligion._winNear(player, world, 1000);
+                result.effect = won > 0 ? `${won} people took up the faith!` : 'No one near was left to win.';
                 break;
+            }
 
             case 'harvest':
                 // Read by PlayerEffects.farmProductionMultiplier
@@ -935,6 +1055,17 @@ export const PlayerReligion = {
     },
 
     /**
+     * The clergy's warnings against the player's preaching in a realm, as the
+     * ban counts them: { n, of } (n 0 when the old ones are forgotten).
+     */
+    preachStrikes(player, kingdomId, day) {
+        const H = PlayerReligion.preachConfig().hostility;
+        const s = player && player.religion && player.religion.preachStrikes && kingdomId != null ? player.religion.preachStrikes[kingdomId] : null;
+        const stale = !s || (Number.isFinite(day) && Number.isFinite(s.day) && day - s.day > H.strikeDecayDays);
+        return { n: stale ? 0 : (s.n || 0), of: H.banAfter };
+    },
+
+    /**
      * What a sermon here would do (no rolls): { effectiveness, saturation,
      * weakBonus, hostility (chance), church, cooldown, banned }.
      */
@@ -986,18 +1117,25 @@ export const PlayerReligion = {
         if (o.cooldown) return { success: false, reason: 'Your voice is spent — you have already preached today.' };
         if (o.banned) return { success: false, reason: `The clergy of ${Names.realm(o.church.kingdom.name)} have banned your preaching until day ${o.banned}.` };
 
-        const followersGained = Math.floor((settlement.population || 0) * C.baseShare * o.effectiveness);
-        religion.followers = (religion.followers || 0) + followersGained;
-        // A sermon wins over a share of the town itself
+        // A sermon wins over people of the town: those who do not follow yet, a share of its people
+        // (systems/faithFollowers.js): the heads won are the followers gained
+        if (tile) FaithFollowers.townAt(tile);
+        const pop = Math.max(0, Math.floor(settlement.population || 0));
+        const wanted = Math.floor(pop * C.baseShare * o.effectiveness);
+        let followersGained = wanted;
+        if (settlement && o.q != null) {
+            followersGained = FaithFollowers.winHeads(world, religion, settlement, wanted);
+            if (world) FaithFollowers.sync(world, religion, true);
+            else religion.followers = (religion.followers || 0) + followersGained;
+        } else religion.followers = (religion.followers || 0) + wanted;
         if (o.q != null) {
-            Religion.addPresence(religion, o.q, o.r, Religion.PLAYER_INFLUENCE.settlementGain * 5 * o.effectiveness);
             if (o.day != null) {
                 if (!religion.sermons || typeof religion.sermons !== 'object') religion.sermons = {};
                 religion.sermons[`${o.q},${o.r}`] = { sat: Math.round(Math.min(1, o.saturation + C.saturationPerSermon) * 1000) / 1000, day: o.day };
             }
         }
         if (o.day != null) religion.lastPreachDay = o.day;
-        religion.influence = Math.floor(religion.followers / 100);
+        religion.influence = Math.floor((religion.followers || 0) / 100);
 
         // Gain karma
         const karmaGained = Math.floor(followersGained / 50);
@@ -1068,7 +1206,7 @@ export const PlayerReligion = {
             kingdomId: kid, fine, reputationLoss: H.reputationLoss, strikes, bannedUntil,
             message: bannedUntil
                 ? `The priests of the ${faithName} have you banned from preaching in ${realm} until day ${bannedUntil}${fine ? `, and fined ${Utils.formatGold(fine)} gold` : ''}.`
-                : `The priests of the ${faithName} denounce you from the pulpit${fine ? ` and the magistrate fines you ${Utils.formatGold(fine)} gold` : ''}. (${realm} −${H.reputationLoss} reputation)`,
+                : `The priests of the ${faithName} denounce you from the pulpit${fine ? ` and the magistrate fines you ${Utils.formatGold(fine)} gold` : ''}. (${realm} −${H.reputationLoss} reputation) Warnings: ${strikes} of ${H.banAfter} before you are banned from preaching in ${realm}${strikes > 1 ? ' (and each one makes a ban sooner likelier)' : ''}.`,
         };
     },
 
@@ -1134,6 +1272,35 @@ export const PlayerReligion = {
     /** data/religion.json offerings: how much of a town's coin its faithful give a day. */
     offeringsConfig() {
         return Religion.offeringsConfig();
+    },
+
+    /**
+     * Win `heads` people for the faith in the towns near its buildings (else near the player), most
+     * where the most are left to win: a miracle's, a mission's. → heads won (real people, named where
+     * the town has a roster: systems/faithFollowers.js)
+     */
+    _winNear(player, world, heads) {
+        const religion = player && player.religion;
+        if (!religion || !world || typeof world.getTile !== 'function' || !(heads > 0)) return 0;
+        const towns = new Map();
+        const add = (q, r, radius) => {
+            for (const h of Hex.hexesInRange(q, r, radius)) {
+                const t = world.getTile(h.q, h.r);
+                const s = FaithFollowers.townAt(t);
+                if (s && s.population > 0 && !towns.has(s)) towns.set(s, Math.max(0, s.population * (1 - Religion.getPresence(religion, s.q, s.r))));
+            }
+        };
+        for (const ref of religion.buildings || []) {
+            const bt = world.getTile(ref.q, ref.r);
+            add(ref.q, ref.r, (bt && bt.religiousBuilding && bt.religiousBuilding.influenceRadius) || 0);
+        }
+        if (!towns.size && Number.isFinite(player.q)) add(player.q, player.r, 4);
+        const total = [...towns.values()].reduce((a, b) => a + b, 0);
+        if (!(total > 0)) return 0;
+        let won = 0;
+        for (const [s, left] of towns) won += FaithFollowers.winHeads(world, religion, s, heads * (left / total));
+        FaithFollowers.sync(world, religion, true);
+        return won;
     },
 
     /**

@@ -327,17 +327,48 @@ describe('the shipyard', () => {
         expect(ship.buildDaysLeft).toBe(st.buildDays);
     });
 
-    it('shows your ship on the slip, else now and then a hull of the town\'s own', () => {
+    it('shows your ship on the slip, else the hull the town\'s own yard is building', () => {
         const w = portWorld();
         const st = Ships.getShipType('sloop');
         const player = { ships: [sloop({ status: 'building', buildDaysLeft: Math.round(st.buildDays / 2) })] };
         const slip = Ports.slipAt(w, player, 5, 5);
         expect(slip.length).toBe(1);
         expect(slip[0].kind).toBe('yours');
-        let town = 0;
-        for (let d = 0; d < 140; d++) if (Ports.slipAt(w, { ships: [] }, 5, 5, d).length) town++;
-        expect(town).toBeGreaterThan(0);
-        expect(town).toBeLessThan(140);
+        // (a port with all its hulls: nothing of its own on the slip)
+        expect(Ports.slipAt(w, { ships: [] }, 5, 5)).toEqual([]);
+    });
+
+    it('a port short of its hulls builds one out of its market\'s timber, and she joins its fleet; with no timber the slip waits', () => {
+        const w = portWorld();
+        const s = w.getTile(5, 5).settlement;
+        w.getSettlementViews = () => [s];
+        SettlementMarket.ensure(s);
+        const goods = ['wood', 'planks', 'iron', 'resin', 'rope', 'linen'].filter(g => SettlementMarket.tracks(g));
+        const f = Ships.portFleet(w, 5, 5);
+        const target = Ships.portFleetTarget(s);
+        expect(f.n).toBe(target);
+        // rovers cut one out
+        expect(Ships._hullFromPort(w, 5, 5)).toBeTruthy();
+        // no timber: the keel is laid but the work waits
+        for (const g of goods) s.market.stock[g] = 0;
+        Ports.townYards(w);
+        expect(f.slip).toBeTruthy();
+        expect(f.slip.waiting).toBeTruthy();
+        expect(f.slip.left).toBe(f.slip.days);
+        expect(Ports.slipAt(w, { ships: [] }, 5, 5)[0].kind).toBe('town');
+        // timber in: built day by day out of the stock, launched into the fleet
+        for (const g of goods) s.market.stock[g] = 500;
+        let launched = 0;
+        for (let d = 0; d < 200 && !launched; d++) { w.day++; launched = Ports.townYards(w); }
+        expect(launched).toBe(1);
+        expect(f.n).toBe(target);
+        expect(f.slip).toBeNull();
+        expect(f.hulls[f.hulls.length - 1].built).toBe(true);
+        expect(s.market.stock.wood).toBeLessThan(500);
+        // at its fleet again: no new keel
+        w.day += 500;
+        Ports.townYards(w);
+        expect(f.slip).toBeNull();
     });
 });
 

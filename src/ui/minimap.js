@@ -67,7 +67,9 @@ export class Minimap {
         this._syncResolution();
 
         // Click on minimap to navigate
-        this.canvas.addEventListener('click', (e) => this.handleClick(e));
+        // (left looks; on the street map only a right click walks you there)
+        this.canvas.addEventListener('click', (e) => this.handleClick(e, 'left'));
+        this.canvas.addEventListener('contextmenu', (e) => { e.preventDefault(); this.handleClick(e, 'right'); });
 
         // Hover: what's under the pointer (a building, a person, a town)
         this._markers = [];
@@ -641,14 +643,15 @@ export class Minimap {
     /**
      * Handle click on minimap to navigate
      */
-    handleClick(e) {
+    handleClick(e, button = 'left') {
         const rect = this.canvas.getBoundingClientRect();
         const mx = (e.clientX - rect.left) * (this.w / rect.width);
         const my = (e.clientY - rect.top) * (this.h / rect.height);
 
-        // Inner map mode: the camera is locked to the player, so a click
-        // walks the player to that spot instead of panning.
+        // Inner map mode: the camera is locked to the player, so a right
+        // click walks the player to that spot instead of panning.
         if (this.game.innerMapMode && InnerMap.active) {
+            if (button !== 'right') return;
             const view = this._lastInnerView;
             if (!view) return;
             const q = Math.floor(mx / view.scale + view.originQ);

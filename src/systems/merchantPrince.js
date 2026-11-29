@@ -789,9 +789,20 @@ export const MerchantPrince = {
                 const lost = qty * rate;
                 st.stats.spoiled += lost * _num((MerchantPrince._good(id) || {}).basePrice);
                 MerchantPrince._take(w, id, lost);
+                // (tallied for the week's notice: player._storeSpoiled, transient)
+                const sp = (player._storeSpoiled || (player._storeSpoiled = {}));
+                const key = `${w.q},${w.r}`;
+                const rec = sp[key] || (sp[key] = {});
+                rec[id] = _num(rec[id]) + lost;
             }
-            // Rent, weekly
+            // Rent, weekly — and the week's spoilage told with it
             if (day >= _num(w.nextRent)) {
+                const sp = player._storeSpoiled && player._storeSpoiled[`${w.q},${w.r}`];
+                if (sp) {
+                    const lines = Object.entries(sp).filter(([, v]) => v >= 0.5).map(([gid, v]) => `${Math.round(v)} ${((MerchantPrince._good(gid) || {}).name || gid.replace(/_/g, ' ')).toLowerCase()}`);
+                    if (lines.length) out.notices.push({ icon: '🪰', title: `Store-room in ${w.town}`, text: `Spoiled in store this week: ${lines.join(', ')}.`, type: 'info' });
+                    delete player._storeSpoiled[`${w.q},${w.r}`];
+                }
                 w.nextRent = day + 7;
                 const rent = _num((MerchantPrince.sizes()[w.size] || {}).rent);
                 if (_num(player.gold) >= rent + _num(w.arrears)) {

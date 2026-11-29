@@ -1,6 +1,11 @@
 {
     "_doc": "What each kind of townsperson knows of the realm and the town (systems/npcKnowledge.js). `topics` in the order they speak of them; the first `sure` they know for certain, the rest is hearsay (a band may be off by one, said with a hedge). `places` = how much they know of the land about the town.",
     "expertise": {
+        "scribe":         { "topics": ["fiscal", "ruler", "tariffs", "stability"], "sure": 2, "places": 1 },
+        "carter":         { "topics": ["tariffs", "wars", "harvest"], "sure": 1, "places": 3 },
+        "innkeeper":      { "topics": ["wars", "ruler", "tariffs", "stability"], "sure": 1, "places": 2 },
+        "miller":         { "topics": ["harvest", "fiscal", "ruler"], "sure": 2, "places": 1 },
+        "healer":         { "topics": ["religion", "harvest", "ruler"], "sure": 1, "places": 2 },
         "noble":          { "topics": ["ruler", "wars", "stability", "fiscal", "army"], "sure": 4, "places": 1 },
         "guard":          { "topics": ["army", "wars", "stability", "ruler"], "sure": 3, "places": 3 },
         "merchant":       { "topics": ["tariffs", "fiscal", "harvest", "wars"], "sure": 3, "places": 1 },

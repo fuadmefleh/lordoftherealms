@@ -193,6 +193,8 @@ describe('a net set across a river', () => {
         const net = RiverNets.lay(world, p, w1.q, w1.r, { water: 'river', frac: 0.5 }, 0).net;
         RiverDrift.snare(world, { itemId: 'sticks', name: 'Sticks', qty: 3 }, net, 5);
         RiverDrift.snare(world, { itemId: 'leather_goods', name: 'Purse', qty: 1, coins: 7 }, net, 5);
+        // (a purse's coin is coin the waters were given: some lost here)
+        world.money = { sea: 50 };
         // the save keeps it
         const copy = { getTile: world.getTile };
         RiverDrift.restore(RiverDrift.serialize(world), copy);

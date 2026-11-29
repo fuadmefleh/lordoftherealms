@@ -123,12 +123,12 @@ describe('the same place, the same day: never sell above the buy price', () => {
                 const good = PlayerEconomy.GOODS[key];
                 if (!good || !SettlementMarket.tracks(id)) continue;
                 const old = s.market.stock[id];
-                s.market.stock[id] = 1;
+                s.market.stock[id] = 0.5;   // (under a whole unit: off the stalls)
                 if (Economy.marketAsk(world, tile, id) == null) {
                     vi.spyOn(PlayerEffects, 'tradeBonus').mockReturnValue(1.5);
                     const sell = Trading.saleUnitPrice(player, good, s, world, 1, 1);
                     // ...it fetches less than the market would charge for it once the sale stocks it
-                    s.market.stock[id] = 2;
+                    s.market.stock[id] = 1.5;
                     const entry = Trading._marketEntry(good, s, tile, world, null, 0);
                     const buyBack = Trading.buyCost(player, entry, 1, s);
                     vi.restoreAllMocks();

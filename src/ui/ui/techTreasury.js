@@ -307,7 +307,7 @@ Object.assign(UI.prototype, {
         };
 
         window.cancelResearch = () => {
-            const result = Technology.cancelResearch(player);
+            const result = Technology.cancelResearch(player, world);
             if (result.success) {
                 this.showNotification('Research Cancelled', `${result.tech.name} cancelled. Refund: ${Utils.formatGold(result.refund)} gold (materials lost)`, 'default');
                 this.showTechnologyPanel(player, world);
@@ -316,7 +316,7 @@ Object.assign(UI.prototype, {
         };
 
         window.cancelCrafting = () => {
-            const result = Technology.cancelCrafting(player);
+            const result = Technology.cancelCrafting(player, world);
             if (result.success) {
                 this.showNotification('Crafting Cancelled', `Refund: ${Utils.formatGold(result.refund)} gold (materials lost)`, 'default');
                 this.showTechnologyPanel(player, world);

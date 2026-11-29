@@ -631,6 +631,8 @@ export const Romance = {
         const to = towns.length ? towns[Math.floor(rng() * towns.length)] : 'parts unknown';
         Townsfolk._wed(folk, A, B, day, true);
         for (const [p, o] of [[A, B], [B, A]]) {
+            // (an away one's purse is in no count — systems/coinCensus.js: their heir's or their town's now)
+            Townsfolk.leavePurse(folk, p, world, day);
             p.away = { d: day, to, eloped: true };
             Townsfolk._log(p, day, 'eloped', o.id, to);
             for (const pid of p.parents || []) { const par = Townsfolk.get(folk, pid); if (par && par.died == null) Townsfolk._log(par, day, 'kidEloped', p.id, to); }

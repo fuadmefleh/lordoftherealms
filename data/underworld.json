@@ -87,7 +87,8 @@
         "guildmasterCut": { "base": 150, "perRacket": 25, "perRank": 0 },
         "bribeDiscountPerRank": 0.05,
         "fenceRateBase": 0.5,
-        "fenceRatePerRank": 0.04
+        "fenceRatePerRank": 0.04,
+        "leave": { "feeBase": 40, "feePerRank": 60, "heatBase": 5, "heatPerRank": 6, "heatPerUnpaidGold": 0.1, "heatMax": 45, "knownDays": 120, "rejoinDays": 180 }
     },
     "jobs": {
         "pickpocket": {

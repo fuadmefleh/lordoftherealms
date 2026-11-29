@@ -39,6 +39,7 @@ import { Rivers } from '../world/rivers.js';
 import { PublicWorks } from './publicWorks.js';
 import { MoneySupply } from '../world/moneySupply.js';
 import { Estates } from '../world/estates.js';
+import { TownHousing } from '../world/townHousing.js';
 import { TownJobs } from './townJobs.js';
 import { Illness } from './illness.js';
 import { Climate } from '../world/climate.js';
@@ -54,7 +55,7 @@ const PROFILE_DAYS = 20;
 /** Days the trade links hold before they are drawn again (towns founded meanwhile join then). */
 const LINK_DAYS = 30;
 /** Markets worked per step of updatePricesSteps (the day turn run across frames). */
-const MARKETS_PER_STEP = 8;
+const MARKETS_PER_STEP = 4;
 const _num = (v, d = 0) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
 
 /** Per-world caches rebuilt from world state (land around towns, trade links). */
@@ -139,12 +140,14 @@ export const MarketDynamics = {
             // (...and when its estates' holders change its fields: world/estates.js)
             const esVer = Estates.townVersion(world, s.q, s.r);
             if (!Array.isArray(m.prod) || m.prodAt !== bucket || _num(m.prodHv) !== harvestVer || _num(m.prodEs) !== esVer || m.prod.length !== SettlementMarket.config().goodIds.length) {
-                if (!spill) spill = this._propertySpill(world, views);
+                if (!spill) { spill = this._propertySpill(world, views); yield; }
                 const prod = this._profile(world, cache, live, tile, day, spill.get(_key(s.q, s.r)) || null);
                 m.prod = SettlementMarket.productionList(prod);
                 m.prodAt = bucket;
                 if (harvestVer) m.prodHv = harvestVer;
                 if (esVer) m.prodEs = esVer;
+                // (a town's production worked out afresh is a market's worth of work: a step of its own)
+                worked = MARKETS_PER_STEP - 1;
             }
             SettlementMarket.processSettlement(live, m.prod, {
                 day,
@@ -168,7 +171,7 @@ export const MarketDynamics = {
         yield;
         // Each good's anchor learns, month by month, what it trades for across the world, and
         // every market is bound to the anchors and the craftsmen's floor (world/priceAnchors.js)
-        PriceAnchors.update(world, lives, day);
+        yield* PriceAnchors.updateSteps(world, lives, day);
         yield;
         const links = this._links(world, cache, lives, day);
         for (const live of lives) if (live.market && live.market.trade) live.market.trade.cut = 0;
@@ -475,6 +478,12 @@ export const MarketDynamics = {
         }
     },
 
+    /** Is one of the two a quarter of the other (founded by systems/townSprawl.js on the next hex: suburbOf)? */
+    _quarterPair(a, b) {
+        const at = (s, t) => !!(s && s.suburbOf && typeof s.suburbOf === 'object' && t && s.suburbOf.q === t.q && s.suburbOf.r === t.r);
+        return at(a, b) || at(b, a);
+    },
+
     _frontierPairs(world, lives, tiles, port, pairs, pairKey, T) {
         const range = _num(T.frontierRange);
         if (!(range > 0)) return;
@@ -520,10 +529,15 @@ export const MarketDynamics = {
         // By water a river at least part of the way (world/rivers.js tradeByWater: one river or
         // lake, or down a river to the sea and a port): cheaper by riverFactor (a sea link has seaFactor)
         const portOf = (s) => KingdomNavy.isPortTile(world, s.q, s.r);
+        // (a quarter on the next hex and its town are one market: world/townLand.js parentOf —
+        // its merchants cross in an hour, so the haul costs next to nothing and carries much)
+        const SQ = TownHousing.config().suburb;
+        const quarter = (a, b) => MarketDynamics._quarterPair(a, b);
         const make = (a, b, d, sea, road, nRoutes, river = undefined) => {
             if (river === undefined) river = !sea && _num(T.riverFactor, 1) !== 1 ? !!Rivers.tradeByWater(world, a, b, portOf) : false;
-            const friction = T.perHex * Math.max(1, d) * (road ? T.roadFactor : 1) * (sea ? T.seaFactor : 1) * (river ? _num(T.riverFactor, 1) : 1);
-            const base = T.capacity + T.perRoute * Math.min(nRoutes, T.maxRoutes);
+            const one = quarter(a, b);
+            const friction = T.perHex * Math.max(1, d) * (road ? T.roadFactor : 1) * (sea ? T.seaFactor : 1) * (river ? _num(T.riverFactor, 1) : 1) * (one ? _num(SQ.marketFriction, 0.15) : 1);
+            const base = (T.capacity + T.perRoute * Math.min(nRoutes, T.maxRoutes)) * (one ? Math.max(1, _num(SQ.marketCapacity, 3)) : 1);
             return {
                 // fr0: the distance's friction; the roads' state sets the day's (world/transport.js applyLink)
                 a, b, dist: d, sea, road, river, routes: nRoutes, friction, fr0: friction, base, capacity: base, factor: 1,
@@ -608,6 +622,15 @@ export const MarketDynamics = {
         this._granaryPairs(lives, cands, pairs, pairKey, T);
         this._orePairs(world, lives, tiles, port, cands, pairs, pairKey, T);
         this._frontierPairs(world, lives, tiles, port, pairs, pairKey, T);
+        // A quarter always trades with its town, whatever its other partners (one market)
+        for (let i = 0; i < n; i++) {
+            const so = lives[i].suburbOf;
+            if (!so || typeof so !== 'object') continue;
+            const j = lives.findIndex(t => t.q === so.q && t.r === so.r);
+            if (j < 0 || j === i) continue;
+            const k = pairKey(i, j);
+            if (!pairs.has(k)) pairs.set(k, { i: Math.min(i, j), j: Math.max(i, j), d: Math.max(1, Hex.wrappingDistance(lives[i].q, lives[i].r, lives[j].q, lives[j].r, world.width)), sea: false });
+        }
         // A road the whole way (towns on one network share its flood; the
         // floods are kept for a month — new roads are rare)
         const month = Math.floor(_num(day) / 30);

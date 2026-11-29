@@ -101,6 +101,18 @@ Object.assign(InnerMap, {
             // …and where a road now comes down to the water, the shore beside it is a dirt bank
             this._dirtBankShores(this.tiles);
         }
+        // ── A neighbouring town's faubourg on this open hex (world/townGrowth.js layFaubourg): its
+        // plots' houses stand as the town's own lots' do, from the town's lot book ──
+        this._faubourgOf = null;
+        if (!hasSettlement && this.tiles._faubourg && game.world && typeof game.world.getTile === 'function') {
+            const ft = game.world.getTile(this.tiles._faubourg.q, this.tiles._faubourg.r);
+            if (ft && ft.settlement) {
+                this._faubourgOf = ft.settlement;
+                if (this._raiseLotBuildings) this._raiseLotBuildings(ft.settlement, game.world.day || 0);
+                // (in sight from the road, as a town is: its lanes and houses not lost in the dark)
+                for (const l of this.townLots ? this.townLots() : []) this._revealAround(this.tiles, Math.round((l.q0 + l.q1) / 2), Math.round((l.r0 + l.r1) / 2), 6);
+            }
+        }
 
         // ── The town's fields grown to the day (world/townProps.js) ──
         // (and the fields of the player's farms out in the country: world/innerMap/propertySites.js)
@@ -676,6 +688,23 @@ Object.assign(InnerMap, {
                 { type: 'pew', icon: '💺', name: 'Pew', q: 2, r: 6, passable: false },
                 { type: 'pew', icon: '💺', name: 'Pew', q: 5, r: 6, passable: false },
                 { type: 'statue', icon: '🗿', name: 'Saint\'s Statue', q: 6, r: 2, passable: false },
+            ]
+        },
+        // The almshouse a town's poor box became (world/townAlmshouse.js): a long hall of cots, a table for the dole
+        almshouse: {
+            width: 12, height: 8, floor: 'wood_floor', wall: 'plaster', wallColor: '#6a5a4a',
+            furniture: [
+                { type: 'bed', icon: '🛌', name: 'Cot', q: 1, r: 1, passable: false },
+                { type: 'bed', icon: '🛌', name: 'Cot', q: 3, r: 1, passable: false },
+                { type: 'bed', icon: '🛌', name: 'Cot', q: 5, r: 1, passable: false },
+                { type: 'bed', icon: '🛌', name: 'Cot', q: 7, r: 1, passable: false },
+                { type: 'table', icon: '🥣', name: 'Dole Table', q: 4, r: 4, passable: false },
+                { type: 'table', icon: '🥣', name: 'Dole Table', q: 5, r: 4, passable: false },
+                { type: 'chair', icon: '🪑', name: 'Bench', q: 4, r: 5, passable: true },
+                { type: 'chair', icon: '🪑', name: 'Bench', q: 5, r: 5, passable: true },
+                { type: 'barrel', icon: '🛢️', name: 'Water Barrel', q: 10, r: 1, passable: false },
+                { type: 'chest', icon: '🥣', name: 'The Poor Box', q: 9, r: 1, passable: false },
+                { type: 'candle', icon: '🕯️', name: 'Candle', q: 10, r: 5, passable: true },
             ]
         },
     },

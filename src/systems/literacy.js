@@ -51,6 +51,7 @@
 // processDay(world, player) from ui/game/endDay.js (and the interregnum's
 // world tick, player null). Data: data/literacy.json.
 
+import { BuildStores } from './buildStores.js';
 import { DataLoader } from '../core/dataLoader.js';
 import { Utils } from '../core/utils.js';
 import { PlayerInventory } from '../core/inventory.js';
@@ -65,6 +66,7 @@ import { Ledger } from './ledger.js';
 import { Gossip } from './gossip.js';
 import { Whispers } from './whispers.js';
 import { MaimMarks } from './maimMarks.js';
+import { FarHire } from './farHire.js';
 
 const DEFAULTS = {
     enabled: true, readAt: 40, writeAt: 50, refreshDays: 30, minKnown: 6, histCap: 200,
@@ -98,6 +100,8 @@ function _h(...parts) { return ((Utils.hashStr(parts.join('|')) >>> 0) % 1000003
 function _between(range, u) { const [a, b] = Array.isArray(range) ? range : [0, 0]; return Math.round(_num(a) + (_num(b) - _num(a)) * u); }
 function _Y() { return Math.max(1, _num(Townsfolk.config().daysPerYear, 120)); }
 function _tile(world, q, r) { return world && typeof world.getTile === 'function' && Number.isFinite(q) ? world.getTile(q, r) : null; }
+/** A pupil's letters for the page: a whole number, else one decimal. */
+function _fmtLit(v) { const n = Math.round(_num(v) * 10) / 10; return Number.isInteger(n) ? String(n) : n.toFixed(1); }
 function _views(world) { return world && typeof world.getSettlementViews === 'function' ? world.getSettlementViews() : []; }
 
 export const Literacy = {
@@ -431,6 +435,17 @@ export const Literacy = {
         return '(You cannot read it: someone you trust read it out to you, and knows what it says.)';
     },
 
+    /** The town's roster, reckoned now if no one has walked through it yet (Townsfolk.seed). → folk or null */
+    _seedFolk(world, settlement) {
+        if (!settlement) return null;
+        const f = settlement.folk;
+        if (_obj(f) && Array.isArray(f.people)) return f;
+        if (!world) return null;
+        const at = TownSchool._where(settlement);
+        try { Townsfolk.seed(settlement, world, at || {}); } catch (e) { /* no roster */ }
+        return _obj(settlement.folk) && Array.isArray(settlement.folk.people) ? settlement.folk : null;
+    },
+
     /** The town's teacher for a grown pupil: the schoolmaster, else the priest. */
     teacher(world, settlement, day = _day(world)) {
         const folk = settlement && settlement.folk;
@@ -438,14 +453,43 @@ export const Literacy = {
         return TownSchool.master(world, folk, day) || TownSchool.priest(folk);
     },
 
+    /**
+     * The nearest other town with someone to teach a grown pupil (its
+     * schoolmaster or priest): { town, q, r, dist, teacher } or null. The
+     * nearest few towns not yet walked through have their people reckoned
+     * (systems/farHire.js towns).
+     */
+    nearestTeacher(world, settlement) {
+        const at = TownSchool._where(settlement);
+        if (!world || !at) return null;
+        const C = Literacy.config();
+        const N = _obj(C.elsewhere) || {};
+        for (const { at: o, d } of FarHire.towns(world, at.q, at.r, { towns: _num(N.towns, 8) })) {
+            const t = Literacy.teacher(world, o.s);
+            if (t) return { town: o.s.name, q: o.tile.q, r: o.tile.r, dist: d, teacher: Townsfolk.name(t) };
+        }
+        return null;
+    },
+
     lessonTerms(player, world, settlement) {
         const C = Literacy.config();
         const L = C.player.lessons;
+        // (a town not yet walked through has its people reckoned: there may be a teacher among them)
+        Literacy._seedFolk(world, settlement);
         const t = Literacy.teacher(world, settlement);
         const lv = Literacy.level(player);
         const fee = Math.round(_num(L.fee, 6));
         const out = { ok: false, fee, teacher: t ? Townsfolk.name(t) : null, lv };
-        if (!t) return { ...out, reason: 'No one here keeps a school to teach you.' };
+        if (!t) {
+            // (a recourse: the nearest town that keeps a teacher, or a schoolmaster sent for)
+            const el = settlement ? Literacy.nearestTeacher(world, settlement) : null;
+            const coming = settlement ? TownSchool.farComing(player, settlement) : null;
+            let reason = 'No one here keeps a school to teach you.';
+            if (coming) reason += ` ${coming.name}, the schoolmaster you sent for, is on the way.`;
+            else if (el) reason += ` The nearest teacher is ${el.teacher} at ${el.town}, ${el.dist} hex${el.dist === 1 ? '' : 'es'} away — or send for a schoolmaster to come here.`;
+            else reason += ' Send for a schoolmaster to come here.';
+            return { ...out, reason, elsewhere: el, coming };
+        }
         if (lv == null) return { ...out, reason: 'Your letters have not been reckoned yet (a day passes first).' };
         if (lv >= _num(L.cap, 95)) return { ...out, reason: 'There is nothing more a schoolmaster can teach you.' };
         const r = Literacy.record(player);
@@ -477,6 +521,184 @@ export const Literacy = {
         if (before < C.readAt && r.lv >= C.readAt) text += ' The marks are words now: you can read.';
         else if (before < C.writeAt && r.lv >= C.writeAt) text += ' You can write a fair letter in your own hand: no more scribes.';
         return { success: true, text };
+    },
+
+    // ──────────── TEACHING (the player keeps a class) ────────────
+
+    /**
+     * May the player teach the town's children today? Lettered enough (TownSchool
+     * player.minLit), a school day, one class a day. → { ok, reason?, hours, lv, taught, kind }
+     * (`kind`: 'yours' where the town has no priest and no town school — your class is its
+     * only school — else 'help': you help at its school and more children are sent.)
+     */
+    teachTerms(player, world, settlement, which = 'day') {
+        const P = TownSchool.config().player;
+        const day = _day(world);
+        const lv = Literacy.level(player);
+        // (the night school: the evening's hours for the grown folk — TownSchool adult.hours)
+        const night = which === 'night';
+        const AH = TownSchool.config().adult && TownSchool.config().adult.hours;
+        const hours = night ? Math.max(1, Array.isArray(AH) ? _num(AH[1], 20) - _num(AH[0], 18) : 2) : _num(P.hours, 4);
+        // (a town not yet walked through has its people reckoned now: there are children to teach)
+        const folk = Literacy._seedFolk(world, settlement);
+        const book = folk && folk.school ? (night ? folk.school.nightTaught : folk.school.taught) : null;
+        const grammar = (TownSchool.config().kinds.grammar.towns || []).includes(settlement && settlement.type) || !!(folk && folk.school && folk.school.founded);
+        const kind = folk && !TownSchool.priest(folk) && !grammar ? 'yours' : 'help';
+        const out = { ok: false, hours, lv, kind, which, taught: folk ? TownSchool.playerTaught(folk, day, which) : 0, days: book && book.yr === TownSchool._year(day) ? _num(book.days) : 0 };
+        if (!folk) return { ...out, reason: 'There are no townsfolk here to teach.' };
+        if (!MaimMarks.canWrite(player)) return { ...out, reason: 'You cannot set letters on a slate any more.' };
+        if (lv == null) return { ...out, reason: 'Your letters have not been reckoned yet (a day passes first).' };
+        if (lv < _num(P.minLit, 60)) return { ...out, reason: `You need letters of ${_num(P.minLit, 60)} to teach (yours are ${Math.floor(lv)}): take lessons first.` };
+        if (!TownSchool.schoolDay(day)) return { ...out, reason: night ? 'No night school today: it is the day of rest.' : 'No school today: the children have their day of rest.' };
+        if (book && book.last === day) return { ...out, reason: night ? 'You have kept the night school tonight.' : 'You have kept your class today.' };
+        return { ...out, ok: true };
+    },
+
+    /**
+     * A morning's class: counted toward the year's teaching (TownSchool.playerTaught:
+     * more of the town's children sent to school, and in a town with no school they
+     * come to yours and learn their letters), paid a little a pupil out of the
+     * school's fund, else the town's purse; the pupils' parents think the better
+     * of you. → { success, text|reason, hours, pupils, wage }
+     */
+    teach(player, world, settlement, which = 'day') {
+        const can = Literacy.teachTerms(player, world, settlement, which);
+        if (!can.ok) return { success: false, reason: can.reason };
+        const C = TownSchool.config();
+        const P = C.player;
+        const folk = settlement.folk;
+        const day = _day(world);
+        const night = which === 'night';
+        const days = TownSchool.notePlayerClass(folk, day, which);
+        // The children at your class, or at the night school the grown folk at their
+        // letters (your own where it's the only school; else the town school's or the
+        // parish's, which you help keep)
+        const pupils = Townsfolk.residents(folk).filter(p => {
+            const k = night ? TownSchool.adultKindFor(world, settlement, folk, p, day) : TownSchool.kindFor(world, settlement, folk, p, day);
+            return can.kind === 'yours' ? k === 'yours' : (k === 'parish' || k === 'grammar');
+        });
+        const st = TownSchool.state(folk);
+        let wage = Math.min(_num(P.wageMax, 6), Math.round(pupils.length * _num(P.perPupil, 0.5) * 100) / 100);
+        if (wage > 0) {
+            const fromFund = Math.min(wage, Math.max(0, _num(st.fund)));
+            st.fund = _num(st.fund) - fromFund;
+            const fromTown = fromFund < wage ? Economy.drawTown(settlement, wage - fromFund) : 0;
+            wage = Math.round((fromFund + _num(fromTown)) * 100) / 100;
+        }
+        if (wage > 0) {
+            player.gold = _num(player.gold) + wage;
+            Ledger.record(player, 'schools', wage);
+        }
+        // (the children's parents think the better of you; at the night school, the pupils themselves)
+        const parents = new Set();
+        for (const p of pupils) {
+            if (night) parents.add(p);
+            else for (const k of TownSchool._keepers(folk, p)) parents.add(k);
+        }
+        for (const k of parents) TownSchool._regard(k, _num(P.regard, 1));
+        // The lesson itself: each pupil at the class comes on by what you teach in a sitting
+        // (more the better your own letters; helping at another's school, a share of it;
+        // tired grown folk at night a little less) — never past your own letters
+        const taughtUp = Literacy._lessonGains(player, world, folk, pupils, can, day);
+        // (teaching keeps your own letters sharp)
+        Literacy.practice(player, _num(Literacy.config().player.practicePerSitting, 0.4));
+        const n = pupils.length;
+        const line = TownSchool.line(can.kind === 'yours' ? 'grammar' : 'parish', `${settlement.name}|${day}`);
+        let text = night
+            ? (n
+                ? `You keep the night school by candlelight: ${n} grown ${n === 1 ? 'pupil' : 'pupils'}, tired from the day's work, at their letters.`
+                : 'You keep the schoolroom lit all evening, but no one comes yet: word of a night school takes a while to go round.')
+            : (n
+                ? `You keep the morning's class: ${n} child${n === 1 ? '' : 'ren'} at their slates${line ? ` ("${line}")` : ''}.`
+                : 'You keep the schoolroom open all morning, but no child comes yet: word of a class takes a while to go round.');
+        text += ` ${days} ${night ? 'night' : 'class'}${days === 1 ? '' : (night ? 's' : 'es')} this year.`;
+        if (taughtUp.count) {
+            const best = taughtUp.rows.slice().sort((a, b) => b.to - a.to).slice(0, 3)
+                .map(r => `${r.name} ${_fmtLit(r.from)} → ${_fmtLit(r.to)}`).join(', ');
+            text += ` Your pupils come on by about ${_fmtLit(taughtUp.avg)} letters each (${best}${taughtUp.count > 3 ? '…' : ''}).`;
+            if (taughtUp.lettered.length) text += ` ${taughtUp.lettered.slice(0, 3).join(', ')} can write now!`;
+        }
+        if (taughtUp.capped) text += ` ${taughtUp.capped === 1 ? 'One pupil knows' : `${taughtUp.capped} pupils know`} as much as you do: you have nothing more to teach them.`;
+        if (wage > 0) text += ` You are paid ${Utils.formatGold(wage)}g.`;
+        else if (n) text += ' There is no coin to pay you: you teach for nothing.';
+        return { success: true, text, hours: can.hours, pupils: n, wage, gains: taughtUp };
+    },
+
+    /**
+     * What a class teaches the pupils at it: { count, avg, rows: [{ id, name, from, to }], lettered: [name], capped }.
+     * Children's letters are their schooling (p.school.lit, settled for life at 16); a grown
+     * pupil's are their own (p.literacy). Tuning: data/townSchool.json player.lesson.
+     */
+    _lessonGains(player, world, folk, pupils, can, day) {
+        const C = TownSchool.config();
+        const L = { base: 0.4, perLetter: 0.008, help: 0.5, night: 0.8, ...(_obj(C.player.lesson) || {}) };
+        const lv = _num(Literacy.level(player));
+        const night = can.which === 'night';
+        let per = _num(L.base) + Math.max(0, lv - _num(C.player.minLit, 60)) * _num(L.perLetter);
+        if (can.kind !== 'yours') per *= _num(L.help, 0.5);
+        if (night) per *= _num(L.night, 0.8);
+        const out = { count: 0, avg: 0, rows: [], lettered: [], capped: 0 };
+        const writeAt = _num(C.writeAt, 50);
+        let sum = 0;
+        for (const p of pupils) {
+            let from;
+            let put;
+            if (night) {
+                if (typeof p.literacy !== 'number') continue;
+                if (!p.adultSchool) p.adultSchool = { yrs: 0, kind: can.kind === 'yours' ? 'yours' : 'parish', from: p.literacy };
+                from = p.literacy;
+                put = v => { p.literacy = v; };
+            } else {
+                const sc = p.school || (p.school = { yrs: 0, lit: 0, kind: can.kind === 'yours' ? 'yours' : 'parish' });
+                from = _num(sc.lit);
+                put = v => { sc.lit = v; };
+            }
+            if (from >= lv || from >= 100) { out.capped++; continue; }
+            const to = Math.min(100, lv, Math.round((from + per) * 100) / 100);
+            put(to);
+            sum += to - from;
+            out.count++;
+            const name = Townsfolk.name(p);
+            out.rows.push({ id: p.id, name, from, to });
+            if (from < writeAt && to >= writeAt) {
+                out.lettered.push(name);
+                if (night) Townsfolk._log(p, day, 'lettered', null, can.kind === 'yours' ? 'yours' : 'parish');
+            }
+        }
+        out.avg = out.count ? Math.round((sum / out.count) * 100) / 100 : 0;
+        return out;
+    },
+
+    /**
+     * The town's pupils and how far each has got: the children at school and the
+     * grown folk at the evening class this year, and the grown folk who learned
+     * to write there. → { children: [row], adults: [row], lettered: [row] },
+     * row = { id, name, age, kind, lit, yrs, writes, yours }
+     */
+    pupils(world, settlement) {
+        const out = { children: [], adults: [], lettered: [] };
+        const folk = settlement && settlement.folk;
+        if (!_obj(folk) || !Array.isArray(folk.people)) return out;
+        const day = _day(world);
+        const writeAt = TownSchool.config().writeAt;
+        for (const p of Townsfolk.residents(folk)) {
+            if (!Townsfolk.isHere(p)) continue;
+            const age = Math.floor(Townsfolk.age(p, day));
+            const ck = TownSchool.kindFor(world, settlement, folk, p, day);
+            if (ck && ck !== 'tutor' && ck !== 'cloister') {
+                const lit = p.school ? _num(p.school.lit) : 0;
+                out.children.push({ id: p.id, name: Townsfolk.name(p), age, kind: ck, lit: Math.round(lit * 10) / 10, yrs: p.school ? _num(p.school.yrs) : 0, writes: lit >= writeAt, yours: ck === 'yours' });
+                continue;
+            }
+            const ak = TownSchool.adultKindFor(world, settlement, folk, p, day);
+            const as = p.adultSchool;
+            const row = { id: p.id, name: Townsfolk.name(p), age, kind: ak || (as && as.kind) || null, lit: Math.round(_num(p.literacy) * 10) / 10, yrs: as ? _num(as.yrs) : 0, writes: _num(p.literacy) >= writeAt, yours: (ak || (as && as.kind)) === 'yours' };
+            if (ak) out.adults.push(row);
+            else if (as && row.writes) out.lettered.push(row);
+        }
+        const by = (a, b) => b.lit - a.lit || a.id - b.id;
+        out.children.sort(by); out.adults.sort(by); out.lettered.sort(by);
+        return out;
     },
 
     // ──────────── THE HEIRS ────────────
@@ -594,17 +816,21 @@ export const Literacy = {
     _materials(player, settlement) {
         const E = Literacy.config().endow;
         const need = _obj(E.materials) || {};
-        const fromPacks = {}, toBuy = {};
+        const fromPacks = {}, toBuy = {}, fromStore = {};
         let cost = 0, short = null, shortInfo = null;
+        // (the player's own store-room in the town first, then the packs: systems/buildStores.js)
+        const stored = BuildStores.cover(player, settlement, need);
         for (const [id, n] of Object.entries(need)) {
+            const mine = Math.min(n, _num(stored[id]));
+            if (mine > 0) fromStore[id] = mine;
             const have = Math.max(0, Math.floor(_num(player && player.inventory && player.inventory[id])));
-            const take = Math.min(have, n);
+            const take = Math.min(have, n - mine);
             if (take > 0) fromPacks[id] = take;
-            const buy = n - take;
+            const buy = n - mine - take;
             if (buy > 0) {
                 const market = Math.max(0, Math.floor(SettlementMarket.stock(settlement, id) + 1e-9));
                 if (market < buy) {
-                    if (!short) { short = id; shortInfo = { id, need: n, have, market }; }
+                    if (!short) { short = id; shortInfo = { id, need: n, have: have + mine, market }; }
                     continue;
                 }
                 let k = 1;
@@ -613,7 +839,7 @@ export const Literacy = {
                 toBuy[id] = buy;
             }
         }
-        return { fromPacks, toBuy, cost: Math.ceil(cost), short, shortInfo };
+        return { fromStore, fromPacks, toBuy, cost: Math.ceil(cost), short, shortInfo };
     },
 
     /** May the player endow a school here? → { ok, reason?, cost, goodsCost, total, materials, candidates, wage, fund } */
@@ -658,6 +884,7 @@ export const Literacy = {
         const pick = can.candidates.find(c => String(c.id) === String(masterId)) || can.candidates[0];
         const m = Townsfolk.get(folk, pick.id);
         // The materials
+        BuildStores.draw(player, settlement, can.materials.fromStore);
         for (const [id, n] of Object.entries(can.materials.fromPacks)) {
             player.inventory[id] = Math.max(0, _num(player.inventory[id]) - n);
             if (!player.inventory[id]) delete player.inventory[id];

@@ -315,6 +315,8 @@ export const Heirs = {
         for (const id of p.parents) Townsfolk._log(Townsfolk.get(folk, id), day, 'kidLeft', p.id, houseName);
         Townsfolk._annal(folk, world, day, { k: 'wedHouse', a: p.id, b: null, x: houseName }, []);
         p.wedHouse = true;
+        // (an away one's purse is in no count — systems/coinCensus.js: their heir's or their town's now)
+        Townsfolk.leavePurse(folk, p, world, day);
         p.away = { d: day, to: `wed into ${houseName}`, withPlayer: 'house' };
         up.spouse = {
             kind: 'local', folkUid: `${folk.q},${folk.r}#${p.id}`, townName: match.town, role: match.role,

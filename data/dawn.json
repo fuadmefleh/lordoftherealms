@@ -216,6 +216,8 @@
         "everyDays": 120,
         "minPopulation": 400,
         "chance": 0.25,
+        "_share": "a budding (or sea-crossing) clan takes this share of its village's people (at least clanSize, at most half); the village it founds is every one of them (world/dawn.js budSize)",
+        "share": 0.25,
         "clanSize": 40,
         "settlementsPerLandHexes": 40
     },

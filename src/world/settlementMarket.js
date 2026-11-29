@@ -536,11 +536,20 @@ export const SettlementMarket = {
     /** Burn or carry off `share` of every store (a sack, a raid, a conquest). */
     loot(settlement, share) {
         const m = SettlementMarket.ensure(settlement);
-        if (!m) return;
+        if (!m) return {};
         const keep = 1 - _clamp(_num(share), 0, 1);
-        for (const id in m.stock) m.stock[id] = _round2(Math.max(0, _num(m.stock[id])) * keep);
+        // (what went out of the stalls, { good: units }: the caller says where it went — systems/sieges.js
+        // hides a share of a sacked town's durables in the land's lost hoards, world/lostHoards.js)
+        const taken = {};
+        for (const id in m.stock) {
+            const was = Math.max(0, _num(m.stock[id]));
+            m.stock[id] = _round2(was * keep);
+            const gone = _round2(was - m.stock[id]);
+            if (gone > 0) taken[id] = gone;
+        }
         // ...and the mills and workshops in town take their share of the damage
         SettlementMarket.damageWorks(settlement, _clamp(_num(share), 0, 1) * SettlementMarket.config().works.lootDamage);
+        return taken;
     },
 
     // ── Works (industry the player built or funded) ───────

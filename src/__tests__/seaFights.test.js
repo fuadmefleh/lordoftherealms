@@ -237,7 +237,8 @@ describe('afterwards', () => {
 
     it('a pirate beaten under sail goes on to the pirates\' own aftermath; a defeat ends it', () => {
         const flag = { id: 's1', typeId: 'caravel', name: 'Gull', q: 5, r: 5, status: 'at_sea', condition: 100, crew: 10, morale: 70, customizations: [], cargo: {} };
-        const p = { q: 5, r: 5, boardedShip: 's1', ships: [flag], army: [], skills: {}, gold: 100, renown: 0, karma: 0, health: 100, reputation: {} };
+        // (the nameless rovers' takings: their strongbox is what they have put by, nothing from nowhere)
+        const p = { q: 5, r: 5, boardedShip: 's1', ships: [flag], army: [], skills: {}, gold: 100, renown: 0, karma: 0, health: 100, reputation: {}, seaRoving: { rovers: { crew: 20, ships: 1, hold: {}, loot: 500, havenId: null } } };
         Technology.initPlayer(p);
         const world = { width: 40, height: 30, day: 10, getTile: () => ({ terrain: { id: 'ocean' } }), kingdoms: [] };
         const state = { shipId: 's1', kind: 'hunt', phase: 'battle', log: [], enemy: { type: 'pirate', captainId: null, name: 'a nameless rover', shipName: 'an unmarked sloop', shipType: 'sloop', temperament: 'greedy', strength: 10, str0: 10, speed: 5 } };
@@ -246,6 +247,7 @@ describe('afterwards', () => {
         const out = SeaFights.settlePirates(p, world, state, won);
         expect(out.state && out.state.phase).toBe('aftermath_crew');
         expect(p.gold).toBeGreaterThan(100);
+        expect(p.gold - 100).toBe(500 - p.seaRoving.rovers.loot);
 
         const lost = SeaFights.create(SeaFights.playerSide(p, world), SeaFights.enemyFromPirates(state.enemy), { seed: 2 });
         lost.outcome = { kind: 'defeat', how: 'beaten' };

@@ -883,7 +883,8 @@ export const TradePolicy = {
             const give = Math.floor(Math.min(g.grain, want));
             if (!(give > 0)) continue;
             g.grain = _r3(g.grain - give);
-            SettlementMarket.add(s, 'grain', give);
+            // Into the town's granary, once: not also onto its market's stalls, which
+            // fed the town the same grain twice (as Kingship's dole, 2026-11)
             if (!s.economy) Economy.initSettlement(s);
             s.economy.food = _num(s.economy.food) + give;
             released += give;

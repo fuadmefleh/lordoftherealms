@@ -78,9 +78,13 @@ function riverTown(type = 'town', pop = 1500) {
 function setup(type = 'village', pop = 220) {
     const settlement = { name: `Camp-${type}`, type, population: pop, q: 5, r: 6, kingdom: 'k1', economy: { gold: 500 } };
     const worldTile = { q: 5, r: 6, terrain: { id: 'grassland' }, elevation: 0.5, temperature: 0.5, moisture: 0.5, settlement };
+    // (the town the newcomers come from: a real one, whose people they are — systems/arrivalCamps.js _realCampers)
+    const brindle = { name: 'Brindle', type: 'town', population: 900, q: 9, r: 6, kingdom: 'k1' };
+    const fromTile = { q: 9, r: 6, terrain: { id: 'grassland' }, elevation: 0.5, temperature: 0.5, moisture: 0.5, settlement: brindle };
     const world = {
         day: 10, season: 'Spring', baseYear: 853, generationParams: { seed: 31 }, activeEvents: [], events: [],
-        getTile: (q, r) => (q === 5 && r === 6 ? worldTile : null), getSettlementViews: () => [{ q: 5, r: 6 }], getKingdom: () => null,
+        getTile: (q, r) => (q === 5 && r === 6 ? worldTile : q === 9 && r === 6 ? fromTile : null),
+        getSettlementViews: () => [{ q: 5, r: 6, name: settlement.name }, { q: 9, r: 6, name: 'Brindle' }], getKingdom: () => null,
     };
     SettlementMarket.ensure(settlement);
     for (const g of ['wood', 'planks', 'stone']) SettlementMarket.add(settlement, g, 200);

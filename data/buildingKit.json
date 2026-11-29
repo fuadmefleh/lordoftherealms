@@ -2164,6 +2164,412 @@
       ]
     },
     {
+      "id": "almshouse_stone",
+      "name": "Almshouse",
+      "buildingType": "almshouse",
+      "tags": [
+        "almshouse"
+      ],
+      "width": 9,
+      "wallRows": 3,
+      "wall": "stone_beige",
+      "roof": "slate",
+      "door": "oak",
+      "roofRows": 2,
+      "porch": "slate",
+      "windows": [
+        {
+          "q": -3,
+          "r": -1,
+          "style": "small_lit"
+        },
+        {
+          "q": -2,
+          "r": -1,
+          "style": "small"
+        },
+        {
+          "q": 2,
+          "r": -1,
+          "style": "small"
+        },
+        {
+          "q": 3,
+          "r": -1,
+          "style": "small_lit"
+        }
+      ],
+      "signs": [
+        {
+          "q": -3,
+          "r": -2,
+          "emblem": "bell",
+          "plaque": "stone"
+        }
+      ],
+      "chimneys": [
+        {
+          "q": 3,
+          "style": "grey"
+        }
+      ]
+    },
+    {
+      "id": "almshouse_brick",
+      "name": "Almshouse",
+      "buildingType": "almshouse",
+      "tags": [
+        "almshouse"
+      ],
+      "width": 9,
+      "wallRows": 3,
+      "wall": "brick_red",
+      "roof": "clay",
+      "door": "walnut",
+      "roofRows": 2,
+      "porch": "orange",
+      "windows": [
+        {
+          "q": -3,
+          "r": -1,
+          "style": "small"
+        },
+        {
+          "q": -2,
+          "r": -1,
+          "style": "small_lit"
+        },
+        {
+          "q": 2,
+          "r": -1,
+          "style": "small_lit"
+        },
+        {
+          "q": 3,
+          "r": -1,
+          "style": "small"
+        }
+      ],
+      "signs": [
+        {
+          "q": 3,
+          "r": -2,
+          "emblem": "bell",
+          "plaque": "oak"
+        }
+      ],
+      "chimneys": [
+        {
+          "q": -3,
+          "style": "red"
+        }
+      ]
+    },
+    {
+      "id": "almshouse_timber",
+      "name": "Almshouse",
+      "buildingType": "almshouse",
+      "tags": [
+        "almshouse"
+      ],
+      "width": 9,
+      "wallRows": 3,
+      "wall": "timber",
+      "roof": "thatch",
+      "door": "oak",
+      "roofRows": 2,
+      "porch": "green",
+      "windows": [
+        {
+          "q": -3,
+          "r": -1,
+          "style": "small_lit"
+        },
+        {
+          "q": -2,
+          "r": -1,
+          "style": "small"
+        },
+        {
+          "q": 2,
+          "r": -1,
+          "style": "small"
+        },
+        {
+          "q": 3,
+          "r": -1,
+          "style": "small_lit"
+        }
+      ],
+      "signs": [
+        {
+          "q": -3,
+          "r": -2,
+          "emblem": "bell",
+          "plaque": "oak"
+        }
+      ],
+      "chimneys": [
+        {
+          "q": 2,
+          "style": "dark"
+        }
+      ]
+    },
+    {
+      "id": "almshouse_stone_short",
+      "name": "Almshouse",
+      "buildingType": "almshouse",
+      "tags": [
+        "almshouse"
+      ],
+      "width": 7,
+      "wallRows": 3,
+      "wall": "stone_beige",
+      "roof": "slate",
+      "door": "oak",
+      "roofRows": 2,
+      "porch": "slate",
+      "windows": [
+        {
+          "q": -2,
+          "r": -1,
+          "style": "small_lit"
+        },
+        {
+          "q": 2,
+          "r": -1,
+          "style": "small"
+        }
+      ],
+      "signs": [
+        {
+          "q": 2,
+          "r": -2,
+          "emblem": "bell",
+          "plaque": "stone"
+        }
+      ],
+      "chimneys": [
+        {
+          "q": -2,
+          "style": "grey"
+        }
+      ]
+    },
+    {
+      "id": "almshouse_brick_short",
+      "name": "Almshouse",
+      "buildingType": "almshouse",
+      "tags": [
+        "almshouse"
+      ],
+      "width": 7,
+      "wallRows": 3,
+      "wall": "brick_red",
+      "roof": "clay",
+      "door": "walnut",
+      "roofRows": 2,
+      "porch": "orange",
+      "windows": [
+        {
+          "q": -2,
+          "r": -1,
+          "style": "small"
+        },
+        {
+          "q": 2,
+          "r": -1,
+          "style": "small_lit"
+        }
+      ],
+      "signs": [
+        {
+          "q": -2,
+          "r": -2,
+          "emblem": "bell",
+          "plaque": "oak"
+        }
+      ],
+      "chimneys": [
+        {
+          "q": 2,
+          "style": "red"
+        }
+      ]
+    },
+    {
+      "id": "almshouse_timber_short",
+      "name": "Almshouse",
+      "buildingType": "almshouse",
+      "tags": [
+        "almshouse"
+      ],
+      "width": 7,
+      "wallRows": 3,
+      "wall": "timber",
+      "roof": "thatch",
+      "door": "oak",
+      "roofRows": 2,
+      "porch": "green",
+      "windows": [
+        {
+          "q": -2,
+          "r": -1,
+          "style": "small_lit"
+        },
+        {
+          "q": 2,
+          "r": -1,
+          "style": "small"
+        }
+      ],
+      "signs": [
+        {
+          "q": 2,
+          "r": -2,
+          "emblem": "bell",
+          "plaque": "oak"
+        }
+      ],
+      "chimneys": [
+        {
+          "q": -2,
+          "style": "dark"
+        }
+      ]
+    },
+    {
+      "id": "leanto_planks",
+      "name": "Lean-to",
+      "buildingType": "house",
+      "style": "leanto",
+      "tags": [
+        "leanto",
+        "shack"
+      ],
+      "width": 3,
+      "wallRows": 2,
+      "wall": "planks",
+      "roof": "thatch",
+      "door": "dark",
+      "roofRows": 1
+    },
+    {
+      "id": "leanto_wattle",
+      "name": "Lean-to",
+      "buildingType": "house",
+      "style": "leanto",
+      "tags": [
+        "leanto",
+        "shack"
+      ],
+      "width": 3,
+      "wallRows": 2,
+      "wall": "wattle",
+      "roof": "turf",
+      "door": "walnut",
+      "roofRows": 1
+    },
+    {
+      "id": "leanto_logs",
+      "name": "Lean-to",
+      "buildingType": "house",
+      "style": "leanto",
+      "tags": [
+        "leanto",
+        "shack"
+      ],
+      "width": 3,
+      "wallRows": 2,
+      "wall": "logs",
+      "roof": "thatch_dark",
+      "door": "dark",
+      "roofRows": 1
+    },
+    {
+      "id": "leanto_stone",
+      "name": "Lean-to",
+      "buildingType": "house",
+      "style": "leanto",
+      "tags": [
+        "leanto",
+        "shack"
+      ],
+      "width": 3,
+      "wallRows": 2,
+      "wall": "fieldstone",
+      "roof": "shingle_dark",
+      "door": "oak",
+      "roofRows": 1
+    },
+    {
+      "id": "shack_planks",
+      "name": "Shack",
+      "buildingType": "house",
+      "style": "shack",
+      "tags": [
+        "shack"
+      ],
+      "width": 3,
+      "wallRows": 2,
+      "wall": "planks",
+      "roof": "turf",
+      "door": "dark",
+      "roofRows": 2,
+      "windows": [
+        {
+          "q": -1,
+          "r": -1,
+          "style": "poor_shut"
+        }
+      ]
+    },
+    {
+      "id": "shack_wattle",
+      "name": "Shack",
+      "buildingType": "house",
+      "style": "shack",
+      "tags": [
+        "shack"
+      ],
+      "width": 3,
+      "wallRows": 2,
+      "wall": "wattle",
+      "roof": "thatch",
+      "door": "walnut",
+      "roofRows": 2,
+      "windows": [
+        {
+          "q": 1,
+          "r": -1,
+          "style": "poor_cloth"
+        }
+      ]
+    },
+    {
+      "id": "shack_mud",
+      "name": "Shack",
+      "buildingType": "house",
+      "style": "shack",
+      "tags": [
+        "shack"
+      ],
+      "width": 3,
+      "wallRows": 2,
+      "wall": "mudbrick",
+      "roof": "thatch_dark",
+      "door": "oak",
+      "roofRows": 2,
+      "windows": [
+        {
+          "q": -1,
+          "r": -1,
+          "style": "poor_open"
+        }
+      ]
+    },
+    {
       "id": "temple_stone",
       "name": "Temple",
       "buildingType": "temple",

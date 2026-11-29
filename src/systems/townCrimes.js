@@ -69,6 +69,7 @@ import { Underworld } from './underworld.js';
 import { House } from './house.js';
 import { Engrossing } from './engrossing.js';
 import { Crises } from './crises.js';
+import { Ledger } from './ledger.js';
 
 const ACTS = ['well', 'scare', 'granary'];
 const STRANGERS = ['a washerwoman', 'a carter', 'a night-soil man', 'a beggar child', 'an alewife', 'a watchman off duty'];
@@ -857,14 +858,33 @@ export const TownCrimes = {
                 continue;
             }
             // Rot
+            const before = h.grain;
             h.grain = _r1(h.grain * (1 - _num(H.spoil, 0.01)));
-            // The loft's rent, to the town; unpaid, the loft-keeper sells grain to cover it
+            const rotted = _r1(before - h.grain);
+            const rot = rotted >= 1 ? ` ${rotted} measure${rotted === 1 ? '' : 's'} of grain rotted in the loft this week.` : '';
+            // The loft's rent, to the town; unpaid, the loft-keeper sells grain at the cross
+            // to cover it: the town's purse pays for it, the rent is kept, the rest is yours
             const fee = _num(H.loftFee, 2);
-            if (_num(player.gold) >= fee) { player.gold -= fee; Economy.payTown(s, fee); } else {
+            if (_num(player.gold) >= fee) {
+                player.gold -= fee;
+                Economy.payTown(s, fee);
+                Ledger.record(player, 'warehouseRent', -fee);
+                if (rot) out.notices.push({ icon: '🐀', title: `Your Loft in ${s.name}`, text: `${rot.trim()} ${Math.floor(h.grain)} left.`, type: 'info' });
+            } else {
                 const unit = Math.max(1, TownCrimes.grainPrice(world, s));
-                const sell = Math.min(h.grain, Math.ceil(fee / unit));
+                const sell = Math.min(Math.floor(h.grain), Math.max(1, Math.ceil(fee / unit)));
+                const proceeds = sell > 0 ? Economy.drawTown(s, unit * sell) : 0;
+                const rent = Math.min(fee, proceeds);
+                if (rent > 0) Economy.payTown(s, rent);
+                const net = Math.round((proceeds - rent) * 100) / 100;
                 h.grain = _r1(h.grain - sell);
-                SettlementMarket.add(s, 'grain', sell);
+                if (sell > 0) SettlementMarket.add(s, 'grain', sell);
+                if (proceeds > 0) Ledger.record(player, 'goodsSold', proceeds);
+                if (rent > 0) Ledger.record(player, 'warehouseRent', -rent);
+                if (net > 0) player.gold = _num(player.gold) + net;
+                out.notices.push({ icon: '🌾', title: `Your Loft in ${s.name}`, text: sell > 0
+                    ? `You could not pay the loft's ${Utils.formatGold(fee)}g rent: the loft-keeper sold ${sell} measure${sell === 1 ? '' : 's'} of your grain at the cross for ${Utils.formatGold(proceeds)}g, kept ${Utils.formatGold(rent)}g${net > 0 ? ` and passed you the other ${Utils.formatGold(net)}g` : ''}.${rot}`
+                    : `You could not pay the loft's ${Utils.formatGold(fee)}g rent, and there is too little grain left to sell for it.${rot}`, type: 'warning' });
             }
             // A loft full of grain in a hungry town is noticed (once a season)
             if (h.grain >= 10 && TownCrimes.hungry(world, s) && day - _num(h.noticed, -1e9) >= 30) {

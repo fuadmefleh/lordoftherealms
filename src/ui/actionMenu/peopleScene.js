@@ -250,7 +250,7 @@ function _act(game, npcId, actionId, court) {
     const before = Relationships.getRelationship(player, npcId).score || 0;
     const result = court
         ? Relationships.performCourtAction(player, npcId, actionId, { world: game.world })
-        : Relationships.performSocialAction(player, npcId, actionId);
+        : Relationships.performSocialAction(player, npcId, actionId, { world: game.world });
     const npc = Relationships.getNPC(npcId);
     if (npc) npc.lastInteraction = game.world?.day || 0;
     const seed = (game.world?.day || 0) + actionId.length;

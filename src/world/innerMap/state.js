@@ -177,6 +177,8 @@ Object.assign(InnerMap, {
         jail:         { name: 'Gaol',          icon: '⛓️', sprite: 'buildings/barracks00.png',        actions: ['report_crime', 'view_notices', 'talk_guard'] },
         mint:         { name: 'Mint',          icon: '💰', sprite: 'buildings/barracks00.png',        actions: ['mint', 'treasury'] },
         chapel:       { name: 'Chapel',        icon: '⛪', sprite: 'buildings/church00.png',          actions: ['pray', 'donate', 'talk_priest'] },
+        // The almshouse a town's poor box became (systems/townPoor.js, world/townAlmshouse.js): give to its box
+        almshouse:    { name: 'Almshouse',     icon: '🥣', sprite: 'buildings/church00.png',          actions: ['give_alms', 'talk_locals'] },
     },
 
     // ══════════════════════════════════════════════
@@ -202,6 +204,15 @@ Object.assign(InnerMap, {
     // PROPERTY BUILDING DEFS — label/action definitions for player properties
     // ══════════════════════════════════════════════
     PROPERTY_BUILDING_DEFS: {
+        // The player's houses of worship (tile.religiousBuilding: player/playerReligion.js, player/templeKeeping.js)
+        shrine:          { name: 'Shrine',          icon: '🕯️', actions: ['manage_temple', 'pray', 'meditate'] },
+        temple:          { name: 'Temple',          icon: '⛩️', actions: ['manage_temple', 'pray', 'meditate'] },
+        monastery:       { name: 'Monastery',       icon: '🏛️', actions: ['manage_temple', 'pray', 'meditate'] },
+        cathedral:       { name: 'Cathedral',       icon: '⛪', actions: ['manage_temple', 'pray', 'meditate'] },
+        sacred_grove:    { name: 'Sacred Grove',    icon: '🌳', actions: ['manage_temple', 'pray', 'meditate'] },
+        pilgrim_hospice: { name: 'Pilgrim Hospice', icon: '🏨', actions: ['manage_temple', 'pray'] },
+        reliquary_vault: { name: 'Reliquary Vault', icon: '💎', actions: ['manage_temple', 'pray'] },
+        oracle_tower:    { name: 'Oracle Tower',    icon: '🔮', actions: ['manage_temple', 'meditate'] },
         farm:          { name: 'Farm',          icon: '🌾', actions: ['manage_property', 'collect_goods'] },
         pasture:       { name: 'Pasture',       icon: '🐑', actions: ['manage_property', 'collect_goods'] },
         logging_camp:  { name: 'Logging Camp',  icon: '🌲', actions: ['manage_property', 'collect_goods'] },

@@ -5,6 +5,7 @@ import { describe, it, expect, beforeAll, beforeEach } from 'vitest';
 import { DataLoader } from '../core/dataLoader.js';
 import { Utils } from '../core/utils.js';
 import { Rivals } from '../systems/rivals.js';
+import { Townsfolk } from '../systems/townsfolk.js';
 import { Delves } from '../systems/delves.js';
 import { SaveLoad } from '../systems/saveLoad.js';
 import { Player } from '../player/player.js';
@@ -138,9 +139,20 @@ describe('the cast', () => {
         Rivals.processDay(world, player);
         const before = Rivals.alive(player).length;
         for (const r of Rivals.alive(player)) r.dead = { day: world.day, cause: 'test' };
+        // No town keeps a roster: no one to take up the trade, so no one comes
+        runDays(world, player, 25);
+        expect(Rivals.alive(player).length).toBe(0);
+        // The towns' people reckoned: a real townsman of them takes it up
+        for (const [q, r] of [[5, 5], [12, 6], [8, 14]]) Townsfolk.seed(world.getTile(q, r).settlement, world, { q, r });
         runDays(world, player, 25);
         expect(Rivals.alive(player).length).toBeGreaterThan(0);
         expect(Rivals.state(player).list.length).toBeGreaterThan(before);
+        const fresh = Rivals.alive(player)[0];
+        expect(fresh.person).toBeTruthy();
+        const folk = world.getTile(fresh.person.q, fresh.person.r).settlement.folk;
+        const p = Townsfolk.get(folk, fresh.person.pid);
+        expect(`${p.first} ${p.last}`).toBe(fresh.name);
+        expect(p.away && p.away.band).toBe(fresh.id);
     });
 });
 

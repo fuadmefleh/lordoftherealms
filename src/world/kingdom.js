@@ -5,6 +5,7 @@
 import { Utils } from '../core/utils.js';
 import { Hex } from '../core/hex.js';
 import { TownSiting } from './townSiting.js';
+import { RealmMuster } from './realmMuster.js';
 
 export const Kingdom = {
     // Default starting kingdoms
@@ -298,19 +299,26 @@ export const Kingdom = {
      */
     initializeKingdomStats(kingdom, tiles, mapWidth, mapHeight) {
         let totalPop = 0;
+        const towns = [];
         for (let r = 0; r < mapHeight; r++) {
             for (let q = 0; q < mapWidth; q++) {
                 const tile = tiles[r][q];
                 if (tile.settlement && tile.kingdom === kingdom.id) {
                     totalPop += tile.settlement.population;
+                    towns.push(tile.settlement);
                 }
             }
         }
-        kingdom.population = totalPop;
 
-        // Military: 5-8% of population — kingdoms maintain standing armies
+        // Military: 5-8% of population — kingdoms maintain standing armies.
+        // The men come out of the realm's towns (world/realmMuster.js, never
+        // below a town's floor); men it already has (a host's guard) stay.
         const militaryPercent = Utils.randFloat(0.05, 0.08);
-        kingdom.military = Math.floor(totalPop * militaryPercent);
+        const have = Math.max(0, Math.floor(Number(kingdom.military) || 0));
+        const want = Math.floor(totalPop * militaryPercent);
+        const drawn = want > have ? RealmMuster.drawFrom(towns, want - have).men : 0;
+        kingdom.military = have + drawn;
+        kingdom.population = Math.max(0, totalPop - drawn);
     },
 
     /**
@@ -366,17 +374,35 @@ export const Kingdom = {
      * the realm can support, set daily by KingdomAI.updateMilitary). With no
      * cap computed yet, all of them join. Never shrinks an over-cap army —
      * KingdomAI demobilises the excess over time.
+     * With `world`, the recruits come out of the realm's towns' people
+     * (world/realmMuster.js: weighted by what each can spare, never below its
+     * floor) — no more than they can give. Without one (old callers), the men
+     * are taken as given (a company changing sides, the caller's own men).
      * @returns {number} troops actually added
      */
-    recruitTroops(kingdom, amount) {
+    recruitTroops(kingdom, amount, world = null) {
         if (!kingdom || !(amount > 0)) return 0;
         const cur = kingdom.military || 0;
         let added = Math.floor(amount);
         if (typeof kingdom.militaryCap === 'number') {
             added = Math.max(0, Math.min(added, kingdom.militaryCap - cur));
         }
+        if (world && added > 0) added = RealmMuster.draw(kingdom, world, added).men;
         kingdom.military = cur + added;
         return added;
+    },
+
+    /**
+     * Send `men` of the realm's army home to its towns (demobilised, a host
+     * disbanded): kingdom.military falls, the towns' people rise. → men sent
+     */
+    demobilise(kingdom, world, men) {
+        if (!kingdom) return 0;
+        const n = Math.max(0, Math.min(Math.floor(men), Math.floor(kingdom.military || 0)));
+        if (!n) return 0;
+        kingdom.military = (kingdom.military || 0) - n;
+        if (world) RealmMuster.release(kingdom, world, n);
+        return n;
     },
 
     /**

@@ -64,6 +64,9 @@ import { PriceKnowledge } from './priceKnowledge.js';
 import { Ledger } from './ledger.js';
 import { CrownBooks } from '../world/crownBooks.js';
 import { MoneySupply } from '../world/moneySupply.js';
+// (the guildmaster and the challenger are masters of the trade in the town: systems/townsfolk.js, townJobs.js; run time only)
+import { Townsfolk } from './townsfolk.js';
+import { TownJobs } from './townJobs.js';
 
 const _num = (v, d = 0) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
 const _clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -133,6 +136,8 @@ export const Guilds = {
                 recipes: Array.isArray(d.recipes) ? d.recipes : [], goods: Array.isArray(d.goods) ? d.goods : [],
                 inputs: Array.isArray(d.inputs) ? d.inputs : [], minRuns: _num(d.minRuns, 1),
                 minType: d.minType || null, minPop: _num(d.minPop), masterpiece: _obj(d.masterpiece) || {},
+                // the townsfolk trades (person.job.id) whose masters sit in it: listed, else its recipes' (systems/townJobs.js)
+                jobs: Array.isArray(d.jobs) ? d.jobs : null,
             };
         }
         // Which guild guards which good (the first listed wins), and works which recipe
@@ -257,6 +262,67 @@ export const Guilds = {
         return `${f[h % f.length]} ${l[Math.floor(h / f.length) % l.length]}`;
     },
 
+    /** The townsfolk trades a guild's masters work (person.job.id). */
+    trades(def) {
+        if (!def) return [];
+        if (Array.isArray(def.jobs) && def.jobs.length) return def.jobs;
+        const out = [];
+        for (const r of def.recipes || []) {
+            const o = TownJobs.occOfRecipe(r);
+            if (o && !out.includes(o)) out.push(o);
+        }
+        return out.length ? out : ['merchant'];
+    },
+
+    /**
+     * A real master of the guild's trade in the town (a townsperson): the most
+     * senior master of it, a journeyman else, else a grown townsperson of a
+     * role the trade takes. `key` orders the near-equal (a hash); `exclude` a
+     * set of person ids passed over. → { name, player: false, folk: uid } or
+     * null (the town keeps no roster, or no one fits).
+     */
+    _townMaster(s, def, key, day, exclude = null) {
+        const folk = s && s.folk;
+        if (!_obj(folk) || !Array.isArray(folk.people) || !def) return null;
+        const C = Guilds.config().masters || {};
+        const Y = Math.max(1, _num(Townsfolk.config().daysPerYear, 120));
+        const jobs = Guilds.trades(def);
+        const roles = new Set();
+        for (const j of jobs) for (const r of ((TownJobs.occ(j) || {}).roles || [])) roles.add(r);
+        const minAge = _num(C.minAge, 25);
+        let best = null;
+        for (const p of Townsfolk.residents(folk)) {
+            if (p.role === 'child' || p.role === 'beggar' || (exclude && exclude.has(p.id))) continue;
+            const age = Townsfolk.age(p, day);
+            if (age < minAge) continue;
+            let score;
+            if (p.job && jobs.includes(p.job.id)) {
+                const rank = p.job.rank === 'master' ? 2 : p.job.rank === 'journeyman' ? 1 : 0;
+                score = 1000 * (rank + 1) + Math.min(60, (day - _num(p.job.since, day)) / Y) * 4 + age * 0.1;
+            } else if (roles.has(p.retired ? null : p.role) && age >= _num(C.fallbackMinAge, 30)) {
+                score = age * 0.5;
+            } else continue;
+            score += _roll(`${key}:${p.id}`) * _num(C.jitter, 6);
+            if (!best || score > best.score) best = { p, score };
+        }
+        if (!best) return null;
+        return { name: Townsfolk.name(best.p), player: false, folk: `${folk.q},${folk.r}#${best.p.id}` };
+    },
+
+    /** A new (non-player) guildmaster: a real master of the trade here, else a name of the town's sort. */
+    _newMaster(s, def, key, day, exclude = null) {
+        return Guilds._townMaster(s, def, key, day, exclude) || { name: Guilds._name(key), player: false };
+    },
+
+    /** The person behind a master record (alive and at home) or null. */
+    masterPerson(s, master) {
+        const m = master && master.folk ? /#(\d+)$/.exec(master.folk) : null;
+        const folk = s && s.folk;
+        if (!m || !_obj(folk)) return null;
+        const p = Townsfolk.get(folk, Number(m[1]));
+        return p && Townsfolk.isHere(p) ? p : null;
+    },
+
     slot(q, r) {
         const k = Math.max(1, Math.floor(_num(Guilds.config().tickDays, 7)));
         return (Math.abs(Math.floor(q)) * 3 + Math.abs(Math.floor(r)) * 5) % k;
@@ -272,7 +338,7 @@ export const Guilds = {
         const members = Guilds._members(s, def);
         const g = {
             id: gid, name: `${def.name} of ${s.name || 'the town'}`, founded: day,
-            master: { name: Guilds._name(`${seed}:m0`), player: false },
+            master: Guilds._newMaster(s, def, `${seed}:m0`, day),
             // (one founded by a ruler's charter starts with an empty hall — no charter/abolish money loop;
             // the founders' first weeks of dues come out of the town's purse below)
             members, treasury: 0,
@@ -668,7 +734,7 @@ export const Guilds = {
         if (st.loans.some(l => l.key === key)) return { success: false, reason: 'Repay the guild\'s loan before you leave.' };
         delete st.memberships[key];
         const g = Guilds.guild(s, gid);
-        if (g && g.master && g.master.player) g.master = { name: Guilds._name(`${key}:m${_day(world)}`), player: false };
+        if (g && g.master && g.master.player) g.master = Guilds._newMaster(s, Guilds.def(gid), `${key}:m${_day(world)}`, _day(world));
         st.contracts = st.contracts.filter(c => c.key !== key);
         Guilds._log(st, world, `Left the ${g ? g.name : 'guild'}.`);
         return { success: true };
@@ -749,11 +815,23 @@ export const Guilds = {
         return { success: true };
     },
 
-    /** The election's two names: the sitting guildmaster and a challenger. */
+    /**
+     * The election's two names: the sitting guildmaster and a challenger — a
+     * master of the trade in the town other than the incumbent (a hashed name
+     * only where the town keeps no roster). challengerFolk: the challenger's uid.
+     */
     candidates(s, g) {
         const key = Guilds._key(s, g.id);
-        const challenger = Guilds._name(`${key}:c${_num(g.nextElection)}`);
-        return { incumbent: g.master ? g.master.name : '—', challenger };
+        const day = _num(g.nextElection);
+        const ex = new Set();
+        const inc = g.master && g.master.folk ? /#(\d+)$/.exec(g.master.folk) : null;
+        if (inc) ex.add(Number(inc[1]));
+        const real = Guilds._townMaster(s, Guilds.def(g.id), `${key}:c${day}`, day, ex);
+        return {
+            incumbent: g.master ? g.master.name : '—',
+            challenger: real ? real.name : Guilds._name(`${key}:c${day}`),
+            challengerFolk: real ? real.folk : null,
+        };
     },
 
     // ── Contracts ─────────────────────────────────────────
@@ -1350,6 +1428,8 @@ export const Guilds = {
         let incumbent = _num(E.npcBase) + _roll(`elect:i:${key}:${day}`) * _num(E.npcSpread);
         let challenger = _num(E.npcBase) + _roll(`elect:c:${key}:${day}`) * _num(E.npcSpread);
         if (g.master && g.master.player) incumbent = -1; // the player's seat is contested below
+        // (a sitting master who has died or left town keeps no seat: the challenger has it)
+        else if (g.master && g.master.folk && !Guilds.masterPerson(s, g.master)) incumbent = -1;
         if (me && Guilds.rankDef(me.rank).votes && me.vote) {
             if (me.vote === 'incumbent' && incumbent >= 0) incumbent += _num(E.backedBonus);
             if (me.vote === 'challenger') challenger += _num(E.backedBonus);
@@ -1371,7 +1451,7 @@ export const Guilds = {
             st.stats.bestRank = Math.max(_num(st.stats.bestRank, -1), RANK.guildmaster);
             if (!wasPlayer) out.notices.push({ icon: '👑', title: 'Elected Guildmaster', text: `The masters of the ${g.name} have elected you guildmaster.`, type: 'success' });
         } else {
-            if (winner === 'challenger' || wasPlayer) g.master = { name: cand.challenger, player: false };
+            if (winner === 'challenger' || wasPlayer) g.master = { name: cand.challenger, player: false, ...(cand.challengerFolk ? { folk: cand.challengerFolk } : {}) };
             if (wasPlayer && me) {
                 me.rank = RANK.master;
                 me.rankSince = day;
@@ -1496,7 +1576,7 @@ export const Guilds = {
                 if (m.unpaid >= _num(S.expelAfter, 3)) {
                     delete st.memberships[m.key];
                     st.stats.expelled++;
-                    if (g.master && g.master.player) g.master = { name: Guilds._name(`${m.key}:m${day}`), player: false };
+                    if (g.master && g.master.player) g.master = Guilds._newMaster(s, Guilds.def(g.id), `${m.key}:m${day}`, day);
                     Guilds._log(st, world, `The ${g.name} struck you from its rolls for unpaid dues.`);
                     out.notices.push({ icon: '📛', title: 'Expelled', text: `The ${g.name} has struck you from its rolls: ${m.unpaid} weeks of dues unpaid.`, type: 'error' });
                     return;

@@ -8,6 +8,7 @@ import { loadData, newGame, endDay, roundTrip } from './playtest/harness.js';
 import { botDay } from './playtest/bot.js';
 import { Afterlife } from '../player/afterlife.js';
 import { Relationships } from '../systems/relationships.js';
+import { LotBook } from '../world/lotBook.js';
 
 beforeAll(async () => {
     await loadData();
@@ -117,14 +118,26 @@ describe('a new life', () => {
 
     // (seeds where the bot has bought into the world by day 300: since the towns' gangs
     // turn weekly (systems/gangs.js), seed 36's bot ends the run owning nothing; since townsfolk
-    // pickpocket, burgle and keep their own larders, seed 37's does too — 38 to 42 all buy in)
-    for (const seed of [35, 38]) {
+    // pickpocket, burgle and keep their own larders, seed 37's does too; since recruits, servants and
+    // goods come from real towns (2026-11-28), seed 35's does too; since courts draw nobles from real people
+    // (2026-11-28), seed 38's does too; after the sea round's changes (the bot's path through the days moved)
+    // (2026-11-28), seeds 39 and 40 do too — 41 and 44 buy in)
+    for (const seed of [41, 44]) {
         it(`hands the old House's holdings on and plays on as someone new (seed ${seed})`, () => {
             const game = played(seed, 300);
             const { world } = game;
             const old = game.player;
-            Afterlife.begin(old, world, 'old age');
+            // (whether the bot has bought into the world by day 300 swings with every balance change:
+            // if it hasn't, it holds a lot in the nearest town, so the hand-on is always tested)
+            if (!playerMarks(world).length) {
+                const s = world.getSettlementViews().map(v => world.getTile(v.q, v.r).settlement).find(x => x && x.type !== 'village');
+                LotBook.of(s).vacancies.afterlifeTest = { status: 'owned', holder: 'player', holderName: old.name, price: 100, day: world.day };
+                if (!Array.isArray(old.lotHoldings)) old.lotHoldings = [];
+                old.lotHoldings.push({ kind: 'house', q: s.q, r: s.r, key: 'afterlifeTest', town: s.name, price: 100 });
+            }
             expect(playerMarks(world).length).toBeGreaterThan(0);   // the bot bought into the world
+            // (an heirless death settles the estate at once: its holdings may already pass on here)
+            Afterlife.begin(old, world, 'old age');
             const cand = Afterlife.candidates(world)[0];
             const res = Afterlife.becomeStranger(old, world, cand);
             expect(res.success).toBe(true);

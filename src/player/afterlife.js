@@ -103,6 +103,8 @@ import { Executions } from '../systems/executions.js';
 import { Gibbets } from '../systems/gibbets.js';
 import { PrisonerFates } from './prisonerFates.js';
 import { PenalLabour } from '../systems/penalLabour.js';
+import { NavyHands } from '../systems/navyHands.js';
+import { Ports } from '../systems/ports.js';
 import { Flaying } from '../systems/flaying.js';
 import { Immurement } from '../systems/immurement.js';
 import { Decimation } from './decimation.js';
@@ -111,6 +113,9 @@ import { Inquisition } from '../systems/inquisition.js';
 import { NamedLegacy } from '../systems/namedLegacy.js';
 import { LandMarket } from '../systems/landMarket.js';
 import { PuttingOut } from '../systems/puttingOut.js';
+// An ended House's buildings work on for their new holders; coin left to towns is spent on them
+import { HeldProperties } from './heldProperties.js';
+import { Bequests } from '../systems/bequests.js';
 import { TradePolicy } from '../systems/tradePolicy.js';
 import { PublicWorks } from '../systems/publicWorks.js';
 import { GreatWorks } from '../systems/greatWorks.js';
@@ -150,6 +155,8 @@ import { Climate } from '../world/climate.js';
 import { RealmTimeline } from '../systems/realmTimeline.js';
 import { MaimMarks } from '../systems/maimMarks.js';
 import { PitFights } from '../systems/pitFights.js';
+import { RivalHouses } from '../systems/rivalHouses.js';
+import { Passage } from '../systems/passage.js';
 
 const DEFAULTS = {
     candidates: 4,
@@ -188,7 +195,9 @@ function _num(v, d = 0) { return typeof v === 'number' && isFinite(v) ? v : d; }
  * fails on a system that is in neither, so a new daily system is classified
  * here when it is added there. The steps marked "waits" keep their state on
  * the player and return at once with none: they stay listed so a world-side
- * half added to one later runs here.
+ * half added to one later runs here. A step is run(world, estate): the estate
+ * (the dead ruler's record) for the few that live on the House's record without
+ * acting on the player (RivalHouses).
  */
 const WORLD_DAY = [
     { sys: 'Townsfolk', run: (w) => Townsfolk.processDay(w, null) },
@@ -255,6 +264,10 @@ const WORLD_DAY = [
     { sys: 'PrisonerFates', run: (w) => PrisonerFates.processDay(w, null) },
     // The realms' courts flog, brand and send their convicts to the mines and the oars; the crown's gangs work (the House's own wait: systems/penalLabour.js)
     { sys: 'PenalLabour', run: (w) => PenalLabour.processDay(w, null) },
+    // The realms' fleets sign on and pay off their men, sea prisoners are let go (systems/navyHands.js)
+    { sys: 'NavyHands', run: (w) => NavyHands.processDay(w) },
+    // The ports' own yards build their merchants' hulls out of their markets' timber (the player's ships in harbour wait: systems/ports.js townYards)
+    { sys: 'Ports', run: (w) => Ports.processDay(w, null) },
     // The realms flay their crooked officials, wall up their traitors, decimate their broken companies; the hauntings fade (systems/flaying.js, immurement.js, player/decimation.js)
     { sys: 'Flaying', run: (w) => Flaying.processDay(w, null) },
     { sys: 'Immurement', run: (w) => Immurement.processDay(w, null) },
@@ -268,6 +281,9 @@ const WORLD_DAY = [
     { sys: 'PuttingOut', run: (w) => PuttingOut.processDay(w, null) },
     { sys: 'TradePolicy', run: (w) => TradePolicy.processDay(w, null) },
     { sys: 'PublicWorks', run: (w) => PublicWorks.processDay(w, null) },
+    // An ended House's buildings worked by their new holders; the towns' bequests spent (player/heldProperties.js, systems/bequests.js)
+    { sys: 'HeldProperties', run: (w) => HeldProperties.processDay(w, null) },
+    { sys: 'Bequests', run: (w) => Bequests.processDay(w, null) },
     // Works of the Ages rise (or fall to ruin) with no one living: the House's pledges wait (systems/greatWorks.js)
     { sys: 'GreatWorks', run: (w) => GreatWorks.processDay(w, null) },
     // The towns' letters reckoned (systems/literacy.js)
@@ -290,6 +306,10 @@ const WORLD_DAY = [
     { sys: 'Climate', run: (w) => Climate.processDay(w, null) },
     // Age-defining crises: invasions, great plagues, schisms, famines, gold rushes (systems/crises.js)
     { sys: 'Crises', run: (w) => Crises.processDay(w, null) },
+    // The rival Houses live on beside the empty seat — their purses, land, courts and trade, the
+    // year's matches, births and burials — on the House's record (the estate); nothing is done to or
+    // with the dead ruler: no plots, waylaying, suits or dealings (systems/rivalHouses.js opts.estate)
+    { sys: 'RivalHouses', run: (w, estate) => RivalHouses.processDay(null, w, { estate }) },
     // Townsfolk families feud on, kill and settle with no one alive; the House's own feuds wait for the heir (systems/bloodFeuds.js)
     { sys: 'BloodFeuds', run: (w) => BloodFeuds.processDay(w, null) },
     // The AI realms' bowstrings and harems; the player's brothers wait for the heir (systems/fratricide.js)
@@ -330,8 +350,8 @@ const WORLD_DAY_SKIPPED = {
     Housing: "the player's houses' upkeep",
     Household: "the player's household: wages, larder, guests",
     Ships: "the player's ships and crews",
+    Passage: "the player's own passage on a barge or ship (it ends with a death aboard: Passage.onSuccession)",
     ShipOfficers: "the officers of the player's ships: pay, loyalty, desertion",
-    Ports: "the player's ships in harbour: dues, careening, the slip (the town's fishing fleet runs in the market turn)",
     TradeLines: "the player's standing trade lines",
     PlayerWorks: "the player's building works",
     Relationships: "the player's marriage, courtship and own aging (the House's children age in passDay)",
@@ -348,10 +368,10 @@ const WORLD_DAY_SKIPPED = {
     PeopleCrimes: "player-held: the player's crimes against people",
     NightStreets: "player-held: the player's night landings and grudges",
     House: "player-held: the House's Prestige and ambitions wait in trust",
-    RivalHouses: 'player-held: the rival Houses live on the House record; their retinues wait',
     Schemes: 'player-held: rival schemes against the player',
+    PlayerSchemes: "player-held: the player's own schemes against rival Houses (no one to pay or answer them in the wait)",
     Petitions: "player-held: petitions to the player's court",
-    Rivals: "player-held: the player's rival adventurers",
+    Rivals: "player-held: the player's rival adventurers (their errands race, hire and slander the player; they do not age)",
     Nemesis: "player-held: the player's nemeses (they watch the succession on return)",
     Wanted: 'player-held: the charge sheet (it dies with the criminal on succession; blood debts cool a generation)',
     Ordeals: "player-held: a kinsman's case, champions wanted and perjury waiting to come out are the player's",
@@ -440,6 +460,8 @@ export const Afterlife = {
         player.travelDestination = null;
         player.isMoving = false;
         player.boardedShip = null;
+        // (a passage booked or under way ends with the one who took it: systems/passage.js)
+        Passage.onSuccession(player, world);
         player.interregnum = { since: day, cause: cause || 'old age', name: player.name };
         return { disbanded, companions, estate };
     },
@@ -470,7 +492,7 @@ export const Afterlife = {
         try {
             const result = world.advanceDay(null, {});
             if (result && Array.isArray(result.events)) out.events.push(...result.events);
-            for (const step of WORLD_DAY) step.run(world);
+            for (const step of WORLD_DAY) step.run(world, estate);
             if (estate) {
                 const Y = Relationships._getHeirSettings().daysPerYear;
                 if (Y > 0 && world.day % Y === 0) Relationships.ageChildren(estate, world);
@@ -900,7 +922,10 @@ export const Afterlife = {
      * Hand the late player's holdings in the world to crowns and towns: their
      * estates escheat to the crown, leases go back, tax farms end, town works
      * and toll works, inns, courier houses and theatres pass to their towns
-     * and realms, colonies stand alone, buildings on the map are lost.
+     * and realms, colonies stand alone. The buildings on the map passed on
+     * with the estate (player/estateSettlement.js); any still marked as the
+     * player's stand on for the crown of their realm, else their town
+     * (player/heldProperties.js) — none is pulled down.
      * Anything else still marked as the player's is swept the same way.
      * @returns {{ estates, leases, farms, works, properties, colonies, swept }}
      */
@@ -944,9 +969,16 @@ export const Afterlife = {
             for (const tile of row || []) {
                 if (!tile) continue;
                 if (tile.playerProperty || (Array.isArray(tile.playerProperties) && tile.playerProperties.length)) {
-                    out.properties += Array.isArray(tile.playerProperties) ? tile.playerProperties.length : 1;
-                    tile.playerProperty = null;
-                    tile.playerProperties = null;
+                    const props = Array.isArray(tile.playerProperties) && tile.playerProperties.length ? [...tile.playerProperties] : [tile.playerProperty];
+                    for (const prop of props) {
+                        if (!prop) continue;
+                        const town = HeldProperties.tradeTown(world, tile, prop);
+                        const k = town && town.kingdom != null && typeof world.getKingdom === 'function' ? world.getKingdom(town.kingdom) : null;
+                        const holder = (k && k.isAlive !== false ? HeldProperties.crown(world, k) : null) || (town ? HeldProperties.town(town) : null);
+                        if (holder) HeldProperties.pass(world, tile, prop, holder, { from: old && old.house ? old.house.name : (old && old.name) || null });
+                        out.properties++;
+                    }
+                    if (!tile.playerProperties || !tile.playerProperties.length) { tile.playerProperty = null; tile.playerProperties = null; }
                 }
                 const s = tile.settlement;
                 if (!s) continue;
@@ -1140,7 +1172,13 @@ export const Afterlife = {
                 nu.initialized = true;
             }
         }
-        if (estate) player.origin.estate = { from: estate.name, paid: Math.round(estate.paid), unpaid: Math.round(estate.unpaid), toCrown: Math.round(estate.toCrown), toTown: Math.round(estate.toTown), line: estate.line };
+        if (estate) {
+            player.origin.estate = {
+                from: estate.name, house: estate.house || null, paid: Math.round(estate.paid), unpaid: Math.round(estate.unpaid), toCrown: Math.round(estate.toCrown), toTown: Math.round(estate.toTown), line: estate.line,
+                // (where each building went, and what the towns build with the coin: the new life's welcome reads it)
+                properties: (estate.properties || []).slice(0, 24), shares: (estate.shares || []).slice(), grant: estate.grant || null, bequests: (estate.bequests || []).slice(),
+            };
+        }
 
         // Set up as a new game does (ui/game/gameSetup.js), the world kept as it is
         Quests.initialize(player);

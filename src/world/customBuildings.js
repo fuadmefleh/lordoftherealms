@@ -29,6 +29,7 @@ const _byCulture = new Map();  // 'Culture|buildingType' → [def, ...] (a cultu
 const _tiers    = new Map();   // 'baseId|tier' → the building as that tier builds it (kept out of every pool)
 const _imgCache = new Map();   // sheetPath → HTMLImageElement | null (pending)
 let   _loaded   = false;
+let   _defsFrom = null;    // the gamedata the defs were registered from (loadDefs / loadAll), or null
 
 // Which building types are eligible for each settlement type.
 const SETTLEMENT_TYPES = {
@@ -207,8 +208,54 @@ function loadFile(url) {
         });
 }
 
+/** Register every building of the gamedata (once per gamedata). → whether any gamedata was there */
+function registerAll() {
+    const gd = typeof DataLoader !== 'undefined' ? DataLoader._gamedata : null;
+    if (!gd) return false;
+    if (_defsFrom === gd) return true;
+    // (registered from older gamedata since replaced: those designs go first)
+    if (_defsFrom) { _defs.clear(); _byType.clear(); _byCulture.clear(); _tiers.clear(); }
+    _defsFrom = gd;
+    // ── New flat format: gamedata.buildings = [...]  ─────────
+    const arr = gd.buildings;
+    if (Array.isArray(arr)) {
+        for (const b of arr) registerBuilding(b);
+    }
+    // ── Legacy nested format (custom_buildings.manifest/files) ──
+    if (!arr && gd.custom_buildings) {
+        const cb = gd.custom_buildings;
+        const manifest = cb.manifest || {};
+        const files = cb.files || {};
+        for (const filename of (manifest.files || Object.keys(files))) {
+            const data = files[filename];
+            if (!data) continue;
+            const buildings = data.buildings || (Array.isArray(data) ? data : []);
+            for (const b of buildings) registerBuilding(b);
+        }
+    }
+    return true;
+}
+
 export const CustomBuildings = {
+    /** Designs and their images in hand (the street map can be drawn). */
     isLoaded() { return _loaded; },
+
+    /**
+     * The designs in hand (their images or not): enough to lay a town out — a
+     * survey of its room (world/innerMap/arrivalCamp.js surveyGrowth), the soak
+     * harness, a town's map before its first visit. loadDefs makes them so.
+     */
+    defsReady() { return _loaded || _defsFrom != null; },
+
+    /**
+     * Register the designs from the loaded gamedata now, without their images
+     * (synchronous; node or the browser alike). loadAll later loads only the images.
+     * → defsReady()
+     */
+    loadDefs() {
+        if (!_loaded) registerAll();
+        return CustomBuildings.defsReady();
+    },
     hasAny()   { return _defs.size > 0; },
 
     /** Clear all registered defs and images so loadAll() can rebuild from fresh gamedata. */
@@ -219,6 +266,7 @@ export const CustomBuildings = {
         _tiers.clear();
         _imgCache.clear();
         _loaded = false;
+        _defsFrom = null;
     },
 
     getBuilding(id) { return _defs.get(id) || null; },
@@ -239,6 +287,12 @@ export const CustomBuildings = {
         return m && m.walkBehind ? { anchorQ: q, anchorR: r, over: true } : { anchorQ: q, anchorR: r };
     },
     getByType(type) { return _byType.get(type) || []; },
+    /**
+     * Is it a lean-to or a shack (style 'leanto' / 'shack': the poorest suburb dwellings,
+     * world/innerMap/lots.js)? Only a suburb's plot asks for one by style; every other pick
+     * of a house leaves them out.
+     */
+    isShack(d) { return !!d && (d.style === 'leanto' || d.style === 'shack'); },
     /** A culture's own buildings of a type (data/architecture.json), [] when it has none */
     getByCulture(culture, type) { return _byCulture.get(`${culture}|${type}`) || []; },
     getImg(path)    { return _imgCache.get(path) || null; },
@@ -263,7 +317,8 @@ export const CustomBuildings = {
         const pool = [];
         for (const t of eligible) {
             const arr = _byType.get(t);
-            if (arr) pool.push(...arr);
+            // (a suburb's lean-tos and shacks are not the town's houses)
+            if (arr) pool.push(...arr.filter(d => !CustomBuildings.isShack(d)));
         }
         // Fisher-Yates shuffle
         for (let i = pool.length - 1; i > 0; i--) {
@@ -289,24 +344,8 @@ export const CustomBuildings = {
         }
 
         if (typeof DataLoader !== 'undefined' && DataLoader._gamedata) {
-            // ── New flat format: gamedata.buildings = [...]  ─────────
-            const arr = DataLoader._gamedata.buildings;
-            if (Array.isArray(arr)) {
-                for (const b of arr) registerBuilding(b);
-            }
-
-            // ── Legacy nested format (custom_buildings.manifest/files) ──
-            if (!arr && DataLoader._gamedata.custom_buildings) {
-                const cb = DataLoader._gamedata.custom_buildings;
-                const manifest = cb.manifest || {};
-                const files = cb.files || {};
-                for (const filename of (manifest.files || Object.keys(files))) {
-                    const data = files[filename];
-                    if (!data) continue;
-                    const buildings = data.buildings || (Array.isArray(data) ? data : []);
-                    for (const b of buildings) registerBuilding(b);
-                }
-            }
+            // (the designs, unless loadDefs registered them already from this gamedata)
+            registerAll();
 
             const pending = [];
             for (const [path, cached] of _imgCache) {

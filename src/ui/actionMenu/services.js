@@ -204,8 +204,10 @@ Object.assign(ActionMenu, {
         const player = game.player;
         const settlement = tile.settlement;
         const cfg = SERVICE_CONFIG.mount;
-        const cost = SettlementServices.mountPrice(settlement);
+        const cost = SettlementServices.mountPrice(settlement, game.world);
+        const noHorse = SettlementServices.mountShortage(settlement, game.world);
         const tamed = (player.inventory && player.inventory.horse) || 0;
+        const tamedEach = SettlementServices.tamedHorsePrice(settlement, game.world, Math.max(1, tamed));
         const reopen = () => ActionMenu.showStableMenu(game, tile);
 
         let html = '<div>';
@@ -221,14 +223,14 @@ Object.assign(ActionMenu, {
             rows.push(_row({ icon: '💰', name: `Sell ${player.mount.name}`, side: `+${Utils.formatGold(resale)}g`, tone: 'good' }, 'sellMount'));
         } else {
             const desc = `A mount carries you +${cfg.movementBonus} hexes further every day. You can ride one horse at a time.`;
-            rows.push(_row({ icon: '🐎', name: 'Buy a riding horse', desc, why: `${desc} Your purse is short.`, side: price(cost, player.gold >= cost) }, 'buy', player.gold >= cost));
+            rows.push(_row({ icon: '🐎', name: 'Buy a riding horse', desc, why: noHorse || `${desc} Your purse is short.`, side: price(cost, player.gold >= cost) }, 'buy', !noHorse && player.gold >= cost));
             if (tamed > 0) rows.push(_row({ icon: '🏇', name: 'Saddle a tamed horse', desc: `${Utils.formatGold(cfg.saddleCost)}g tack`, why: `${Utils.formatGold(cfg.saddleCost)}g tack — your purse is short`, side: price(cfg.saddleCost, player.gold >= cfg.saddleCost) }, 'saddle', player.gold >= cfg.saddleCost));
         }
         if (tamed > 0) {
             rows.push(_row({
                 icon: '🐎', name: `Sell ${tamed} tamed horse${tamed > 1 ? 's' : ''}`,
-                desc: `The stable master will buy tamed horses for ${Utils.formatGold(cfg.tamedHorseSale)}g each.`,
-                side: `+${Utils.formatGold(tamed * cfg.tamedHorseSale)}g`, tone: 'good',
+                desc: `The stable master will buy tamed horses for ~${Utils.formatGold(tamedEach)}g each, as far as the town's purse goes.`,
+                side: `+${Utils.formatGold(tamed * tamedEach)}g`, tone: 'good',
             }, 'sellTamed'));
         }
         html += rowList(rows, player.mount ? 'Your mount' : 'Riding Horse');
@@ -237,10 +239,10 @@ Object.assign(ActionMenu, {
         game.ui.showCustomPanel('🐴 Stable', html);
         const day = game.world ? game.world.day : 0;
         window._svc = {
-            buy: () => ActionMenu._serviceResult(game, '🐴 Stable', SettlementServices.buyMount(player, settlement, day), reopen),
+            buy: () => ActionMenu._serviceResult(game, '🐴 Stable', SettlementServices.buyMount(player, settlement, day, game.world), reopen),
             saddle: () => ActionMenu._serviceResult(game, '🐴 Stable', SettlementServices.saddleTamedHorse(player, day, settlement), reopen),
             sellMount: () => ActionMenu._serviceResult(game, '🐴 Stable', SettlementServices.sellMount(player, settlement), reopen),
-            sellTamed: () => ActionMenu._serviceResult(game, '🐴 Stable', SettlementServices.sellTamedHorses(player, settlement), reopen),
+            sellTamed: () => ActionMenu._serviceResult(game, '🐴 Stable', SettlementServices.sellTamedHorses(player, settlement, game.world), reopen),
         };
     },
 

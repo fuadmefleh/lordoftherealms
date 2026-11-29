@@ -26,6 +26,8 @@ import { WaterSources } from './waterSources.js';
 import { TownSiting } from './townSiting.js';
 import { WarStakes } from './warStakes.js';
 import { Revanche } from './revanche.js';
+import { TownLand } from './townLand.js';
+import { RealmMuster } from './realmMuster.js';
 
 const _fy = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
 /** The distant years' survey of each realm's recruiting ground (updateMilitary): kingdom → { world, day, … }. */
@@ -1234,8 +1236,9 @@ export const KingdomAI = {
         Revanche.regained(world, fallen, sq, sr);
         tile.settlement.kingdom = fallen.id;
         delete tile.settlement.formerKingdom;
+        // The rising's men are the town's own: taken out of its people (world/realmMuster.js)
+        fallen.military = RealmMuster.drawFrom([tile.settlement], Math.floor((tile.settlement.population || 0) * 0.08)).men;
         fallen.population = tile.settlement.population || 0;
-        fallen.military = Math.floor(fallen.population * 0.08);
         fallen._militaryInit = true;
         fallen.stability = 55;
         // The rising's war chest: what the old crown kept (none: its chests went to the
@@ -1310,7 +1313,13 @@ export const KingdomAI = {
         // (`days`: the distant years — the ranks refill or thin a day at a time on one survey)
         for (let d = 0; d < n; d++) {
         if (!kingdom._militaryInit) {
-            kingdom.military = cap;
+            // (the standing army it opens with: the men it raised at its founding
+            // (Kingdom.initializeKingdomStats, drawn out of its towns) brought to
+            // the cap — the rest drawn from its towns' people, the excess sent home;
+            // world/realmMuster.js — never men from nowhere)
+            const had = Math.max(0, Math.floor(kingdom.military || 0));
+            if (cap > had) kingdom.military = had + RealmMuster.draw(kingdom, world, cap - had).men;
+            else if (had > cap) Kingdom.demobilise(kingdom, world, had - cap);
             kingdom._militaryInit = true;
         } else {
             const cur = Math.floor(kingdom.military || 0);
@@ -1327,9 +1336,12 @@ export const KingdomAI = {
                 // under 1/regen men — 25 at the usual pace — floored to none, so every army
                 // stood that far short of its cap for good: a tenth of a small realm's, seed
                 // 202's home army 324 of 373 for years)
-                Kingdom.recruitTroops(kingdom, Math.max(1, (target - cur) * regen));
+                // (the recruits come out of the realm's towns' people, never below a town's
+                // floor: world/realmMuster.js — a realm bled of men refills only as its towns can)
+                Kingdom.recruitTroops(kingdom, Math.max(1, (target - cur) * regen), world);
             } else {
-                kingdom.military = Math.floor(cur + (target - cur) * KingdomAI.WAR.demob);
+                // Demobilised men go home to the realm's towns
+                Kingdom.demobilise(kingdom, world, cur - Math.floor(cur + (target - cur) * KingdomAI.WAR.demob));
             }
             if (attrition > 0 && kingdom.military > target) kingdom.military = target;
         }
@@ -1653,9 +1665,15 @@ export const KingdomAI = {
         const same = ws.front && ws.front.q === best.q && ws.front.r === best.r;
         const f = same ? ws.front : { q: best.q, r: best.r, name: best.name, since: day, last: day, siege: false };
         f.last = day;
+        const wasSiege = !!f.siege;
         if (routed) f.siege = false;
         else if (bd === 0 || (won && bd <= 2)) f.siege = true;
         ws.front = f;
+        // (the host comes up to the walls: the quarters outside them are raided first, world/townLand.js)
+        if (f.siege && !wasSiege) {
+            const t = world.getTile(f.q, f.r);
+            if (t && t.settlement) TownLand.raidQuarters(world, t.settlement, day, attacker.name);
+        }
         return f;
     },
 

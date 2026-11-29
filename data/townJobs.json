@@ -13,6 +13,8 @@
     "capRatio": 1.3,
     "skillYears": 12,
     "vacancy": { "takeUpChance": 0.6, "widowChance": 0.7, "arrivalChance": 0.3, "arrivalAfterDays": 60, "quitChance": 0.04 },
+    "_far": "A master (or journeyman) of an empty or short-handed trade sent for from another town (systems/townJobs.js farCandidates / sendForHand): the nearest towns' hands of that trade, masters first (flagged when they are their town's only one), up to perTown a town and candidates in all. The player pays the journey (data/farHire.json) and settle by rank, an inducement to leave their shop, into their purse; they arrive with their household and take up the trade at their rank (the vacancy cleared).",
+    "far": { "enabled": true, "settle": { "master": 25, "journeyman": 12 }, "ranks": ["master", "journeyman"], "minAge": 18, "maxAge": 65, "candidates": 8, "perTown": 2 },
     "living": { "_doc": "coin a day each grown person spends on bread, board and the rest, back into the town's purse (poor folk eat plainer: poorBelow; the well-off spend a share of what's over richAbove a season). In a dearth the poorest (purse under hungryBelow) skip meals: hungry (work weight × hungryWork, a bark of it).", "perDay": 0.32, "child": 0.12, "poorBelow": 6, "richAbove": 45, "richSpend": 0.35, "hungryBelow": 4, "hungryWork": 0.8, "tavernShare": 0.5, "alms": 0.15 },
     "tired": { "_doc": "kept from sleep: a babe in the house under babyDays old (work × baby). A fight (systems/brawls.js: person.brawled) leaves them sore the day of it and the next (work × brawl), and one fought late at night (from lateFrom, or before lateTo) up late besides (× late).", "babyDays": 90, "baby": 0.92, "brawlDays": 1, "brawl": 0.9, "late": 0.88, "lateFrom": 21, "lateTo": 5 },
     "hours": {
@@ -345,6 +347,7 @@
         "tookUp": "{a} took up the trade of {trade} {when}.",
         "widow": "{a} kept on {b}'s {trade} shop after {b} died, {when}.",
         "arrived": "{a}, a {trade}, came to settle {when}, there being none in town.",
+        "sentFor": "{a}, a {trade}, was sent for from afar and came to settle {when}.",
         "jobless": "{a} lost work as a {trade} {when}.",
         "hiredPlayer": "{a} took service with {x} {when}.",
         "leftPlayer": "{a} left {x}'s service {when}."

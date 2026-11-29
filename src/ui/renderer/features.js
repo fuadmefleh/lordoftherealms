@@ -361,7 +361,7 @@ Object.assign(Renderer.prototype, {
             if (p.x < -pad || p.x > cw + pad || p.y < -pad || p.y > ch + pad) return null;
             const x = p.x, y = p.y;
             const tile = world.getTile(q, r);
-            if (!tile || !tile.explored || tile.settlement || tile.playerProperty || tile.religiousBuilding) return null;
+            if (!tile || !tile.explored || tile.settlement || tile.playerProperty || tile.heldProperties || tile.heldRuin || tile.religiousBuilding) return null;
             return { x, y };
         };
         for (const site of Hinterland.sites(world)) {
@@ -768,7 +768,11 @@ Object.assign(Renderer.prototype, {
         // (only the hexes in view: a scan of every tile of the world, each frame, cost milliseconds)
         this.forEachTileInView(100, (tile, q, r) => {
             if (!tile.explored) return;
-            const structure = tile.playerProperty || tile.religiousBuilding;
+            // (an ended House's building stands for its new holder: player/heldProperties.js)
+            const built = tile.playerProperty || (tile.heldProperties && tile.heldProperties[0]) || null;
+            // (one its holder let go to ruin: only the ruin is left)
+            const ruin = !built && !tile.religiousBuilding && !tile.settlement ? tile.heldRuin : null;
+            const structure = built || tile.religiousBuilding || ruin;
             if (!structure) return;
 
             const pos = this.getHexPixelPos(q, r);
@@ -784,8 +788,8 @@ Object.assign(Renderer.prototype, {
             // Instead, maybe we could draw a small indicator badge, but for now just skip the sprite
             if (tile.settlement) {
                 // Do nothing, let the settlement sprite be the main visual
-            } else if (tile.playerProperty) {
-                switch (tile.playerProperty.type) {
+            } else if (built) {
+                switch (built.type) {
                     case 'farm':
                         const farmVars = ['farm00.png', 'farm01.png', 'farm02.png', 'farm03.png'];
                         imageName = farmVars[(q + r) % farmVars.length];
@@ -805,7 +809,8 @@ Object.assign(Renderer.prototype, {
                     case 'windmill_building':
                     case 'water_mill_building': imageName = 'buildings/windmill00.png'; break;
                     case 'cattle_ranch': imageName = 'buildings/corral00_cows.png'; break;
-                    case 'horse_ranch': imageName = 'buildings/corral01.png'; break;
+                    case 'horse_ranch':
+                    case 'stable': imageName = 'buildings/corral01.png'; break;
                     case 'hunting_lodge':
                     case 'forager_hut': imageName = `buildings/foresterHut0${(q + r) % 3}.png`; break;
                     case 'clay_pit': imageName = 'buildings/clayPit00.png'; break;
@@ -820,6 +825,8 @@ Object.assign(Renderer.prototype, {
                     case 'brewery':
                     case 'tavern': imageName = 'inn.png'; break;
                 }
+            } else if (ruin) {
+                imageName = tile.terrain && tile.terrain.id === 'forest' ? 'castleRuinForest.png' : tile.terrain && tile.terrain.id === 'swamp' ? 'castleRuinMarsh.png' : 'castleRuinDirt.png';
             } else if (tile.religiousBuilding) {
                 switch (tile.religiousBuilding.type) {
                     case 'shrine': imageName = 'standingStones.png'; break;
@@ -829,9 +836,12 @@ Object.assign(Renderer.prototype, {
             }
 
             const sprite = this.tileSprites.get(imageName);
+            // (a held building gone to disrepair stands faded: player/heldProperties.js repair)
+            const worn = built && built.held && Number.isFinite(built.held.repair) && built.held.repair < 0.5;
             if (sprite) {
-                ctx.globalAlpha = 1.0;
+                ctx.globalAlpha = worn ? 0.6 : 1.0;
                 this.drawPlaceSprite(ctx, sprite, screen.x, screen.y, renderSize);
+                ctx.globalAlpha = 1.0;
             } else {
                 // Fallback glyph marker
                 this.drawMapMarker(ctx, structure.icon || 'house', screen.x, screen.y + renderSize * HEX_FACE_DY, Math.max(10, renderSize * 0.36));
@@ -844,7 +854,7 @@ Object.assign(Renderer.prototype, {
                 
                 // Add to label queue with low priority
                 this.addLabel(
-                    structure.name,
+                    ruin ? `Ruins of the ${structure.name}` : worn ? `${structure.name} (in disrepair)` : structure.name,
                     screen.x,
                     screen.y + renderSize * 0.4,
                     3, // Built structures have priority 3

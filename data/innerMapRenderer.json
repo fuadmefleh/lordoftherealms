@@ -547,6 +547,7 @@
         "pray":                 { "label": "Pray",                "icon": "🙏", "desc": "Pray at the altar" },
         "meditate":             { "label": "Meditate",            "icon": "🧘", "desc": "Quiet contemplation" },
         "donate":               { "label": "Donate (10g)",        "icon": "💰", "desc": "Give a donation" },
+        "give_alms":            { "label": "The Poor Box",        "icon": "🥣", "desc": "Give to the almshouse's box; how the poor get by" },
         "recruit":              { "label": "Recruit",             "icon": "⚔️", "desc": "Recruit soldiers" },
         "train_combat":         { "label": "Train Combat",        "icon": "🗡️", "desc": "Train your combat skills" },
         "repair":               { "label": "Hone Arms",           "icon": "⚔️", "desc": "Sharpen your army's weapons" },

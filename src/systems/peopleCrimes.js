@@ -467,15 +467,18 @@ export const PeopleCrimes = {
         if (!p || p.died != null) return { ok: false, text: 'There is no one to sell.' };
         const s = PeopleCrimes.settlementAt(world, o.q, o.r);
         const day = _day(world);
-        const price = PeopleCrimes.bondagePrice(world, o.q, o.r, p);
-        // (out of the harbour town's purse; a harbour that keeps none: the galley's coin comes from over the sea)
-        const drawn = Economy.townPurse(s) != null ? Economy.drawTown(s, price) : 0;
-        if (drawn < price) MoneySupply.leak(world, Math.round((price - drawn) * 100) / 100, 'galleys');
+        // (out of the harbour town's purse, only what it holds: the galley masters buy with the
+        // harbour's coin — a harbour with no coin to spare buys no one)
+        const offer = Math.min(PeopleCrimes.bondagePrice(world, o.q, o.r, p), Math.floor(_num(Economy.townPurse(s))));
+        if (!(offer > 0)) return { ok: false, text: 'The galley masters here have no coin to buy with.' };
+        const price = Economy.drawTown(s, offer);
         player.gold = _num(player.gold) + price;
         Ledger.record(player, 'theft', price);
         if (o.captiveId != null) st.captives = st.captives.filter(c => c.id !== o.captiveId);
         const name = Townsfolk.name(p);
         const town = PeopleCrimes._town(hs);
+        // (an away one's purse is in no count — systems/coinCensus.js: their heir's or their town's now)
+        Townsfolk.leavePurse(folk, p, world, day);
         p.away = { d: day, to: 'no one knows where' };
         Townsfolk.note(p, day, 'left', null, 'no one knows where');
         const Y = PeopleCrimes.config().daysPerYear;
@@ -534,6 +537,8 @@ export const PeopleCrimes = {
         if (!s || !p || p.died != null) return { ok: false, text: 'There is no one to lock away.' };
         const day = _day(world);
         const name = Townsfolk.name(p);
+        // (an away one's purse is in no count — systems/coinCensus.js: their heir's or their town's now)
+        Townsfolk.leavePurse(folk, p, world, day);
         p.away = { d: day, to: 'no one knows where' };
         const c = {
             id: st.nextId++, q: o.q, r: o.r, pid: p.id, name, town: s.name || null, kingdom: s.kingdom != null ? s.kingdom : null,

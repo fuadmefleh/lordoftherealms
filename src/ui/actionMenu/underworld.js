@@ -282,6 +282,10 @@ function guildTab(game, tile) {
         html += lede(`<strong style="color:#ffcf6a;">${sum.rank.icon} ${sum.rank.name}</strong> of ${sum.guildName}<span style="color:#9d937c;">${next}</span>`);
         if (sum.known) html += '<div style="font-size:11px; color:#f0b35a; margin:2px 0;">Known as a guild man: guards and priests are cool to you, honorable lords frown, cunning ones smile.</div>';
         if (Underworld.isGuildmaster(player)) html += '<div style="font-size:11px; color:#8fd18a; margin:2px 0;">As Guildmaster the gangs of the realms pay you a weekly tithe out of their purses.</div>';
+        // Walking out: the buy-out, the heat, the talk (Underworld.leaveGuild)
+        const lq = Underworld.leaveQuote(player);
+        const lqWhy = `Buy-out ${Utils.formatGold(lq.fee)}g to the guild (what you cannot pay, they repay in heat); +${lq.heat} heat here; rackets go back to the guild; fence and black market closed${lq.known ? `; known as a guild man for ${lq.known} days yet` : ''}; no oath again for ${lq.rejoin} days.`;
+        html += rowList([actRow({ icon: '🚪', name: 'Walk out on the guild', desc: lqWhy, side: `${Utils.formatGold(lq.fee)}g`, tone: 'bad', attrs: 'onclick="window._uw.leave()"' })]);
     } else if (sum.contactMet) {
         const fee = Underworld.cfg('guild').joinFee;
         html += lede(`You have a contact in ${sum.guildName}, but you are not one of them.`);
@@ -522,6 +526,7 @@ Object.assign(ActionMenu, {
         window._uw = {
             tab: (k) => ActionMenu.showUnderworldPanel(game, tile, k),
             join: () => after('🗝️ The Guild', Underworld.joinGuild(player, world, tile)),
+            leave: () => after('🚪 The Guild', Underworld.leaveGuild(player, world, tile)),
             job: (id) => after('🗝️ Job', Underworld.doJob(player, world, tile, id)),
             heist: (id) => after('💎 Heist', Underworld.startHeist(player, world, tile, id)),
             step: (id) => after('💎 Planning', Underworld.planStep(player, world, tile, id)),

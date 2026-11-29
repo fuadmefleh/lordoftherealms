@@ -102,7 +102,8 @@ Object.assign(ActionMenu, {
             html += rowList(raising.map(p => ({
                 icon: '🌱', name: esc(p.pr.name), desc: `${p.age != null ? `age ${p.age}, ` : ''}in ${esc(p.pr.town)} · learning ${esc(p.pr.skillName)} · ${p.pr.taught} days taught${p.here ? ' · <span style="color:#9fd89f;">you are here: a lesson today</span>' : ''}`,
                 side: p.left ? `${p.left} days to go` : 'nearly grown', tone: p.here ? 'good' : '',
-            })), 'Your protégés');
+                act: 'bondsAct', args: ['releaseAsk', p.pr.uid],
+            })), 'Your protégés (choose one to let them go)');
         }
         if (v.candidates.length) {
             const P = Bonds.config().protege;
@@ -140,9 +141,20 @@ Object.assign(ActionMenu, {
             game.ui.showCustomPanel('🤝 Friends & Bonds', html);
             return;
         }
+        if (action === 'releaseAsk') {
+            const pr = (Bonds.state(player).proteges || []).find(x => x.uid === id && !x.grown);
+            if (!pr) return;
+            let html = lede(`<span style="color:#e0846a;">🌱 Let ${esc(pr.name)} go?</span> The lessons end and the place is free for another youth. ${esc(pr.name)} and their family in ${esc(pr.town || 'their town')} will remember being cast off, and your name in their realm suffers a little. The keep you paid stays with the town.`);
+            html += rowList([
+                { icon: '🍂', name: 'Let them go', desc: `${pr.taught || 0} days of lessons left unfinished`, act: 'bondsAct', args: ['releaseProtege', id], tone: 'bad' },
+                { icon: '←', name: 'No — keep teaching them', act: 'showBondsPanel' },
+            ]);
+            game.ui.showCustomPanel('🤝 Friends & Bonds', html);
+            return;
+        }
         const fns = {
             drink: Bonds.drinkWith, gift: Bonds.giveGift, oath: Bonds.swearOath, mentor: Bonds.askMentor, vouch: Bonds.askVouch,
-            repay: Bonds.repay, service: Bonds.takeIntoService, betray: Bonds.betray, protege: Bonds.takeProtege,
+            repay: Bonds.repay, service: Bonds.takeIntoService, betray: Bonds.betray, protege: Bonds.takeProtege, releaseProtege: Bonds.releaseProtege,
         };
         const fn = fns[action];
         if (!fn) return;
@@ -152,7 +164,7 @@ Object.assign(ActionMenu, {
             return;
         }
         game.ui.updateStats(player, world);
-        const tone = action === 'betray' || res.sworn === false ? 'bad' : 'good';
+        const tone = action === 'betray' || action === 'releaseProtege' || res.sworn === false ? 'bad' : 'good';
         ActionMenu.showBondsPanel(game, { html: esc(res.text || 'Done.'), tone });
     },
 });

@@ -1,5 +1,5 @@
 {
-    "_note": "The player's own house, lived in (player/household.js, world/innerMap/household.js, ui/actionMenu/household.js). Rooms are corners of a home the player marks while standing in it; each room's furniture (by type, valued by data/furniture.json price) sets its quality 0..1, and quality drives its effect. Servants are hired from the town's own people, paid daily from the purse into their own pockets (and spent in the home town's market). The larder holds food goods (player/core/needs.js MEAL_HUNGER values) eaten by every mouth in the house.",
+    "_note": "The player's own house, lived in (player/household.js, world/innerMap/household.js, ui/actionMenu/household.js). Rooms are corners of a home the player marks while standing in it; each room's furniture (by type, valued by data/furniture.json price) sets its quality 0..1, and quality drives its effect. Servants are hired from the town's own people; when too few there would serve, people of the nearest towns are sent for (systems/farHire.js: hire.farPerTown from each town, within hire.farHexes, 0 = any distance; their journey into their purse, in service on arrival). Paid daily from the purse into their own purse on the town's roll (a share spent in the home town's market each day); a servant of an old save with no record there has the wage spent straight into the town's purse. `names` is no longer used: nobody is made up. The larder holds food goods (player/core/needs.js MEAL_HUNGER values) eaten by every mouth in the house.",
     "roomRadius": 3,
     "maxRooms": 8,
     "rooms": {
@@ -294,7 +294,9 @@
             1,
             5
         ],
-        "wagePerSkill": 0.25
+        "wagePerSkill": 0.25,
+        "farPerTown": 2,
+        "farHexes": 0
     },
     "mood": {
         "start": 70,

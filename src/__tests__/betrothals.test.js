@@ -44,13 +44,33 @@ function makeWorld(day = 40) {
             { id: 'k3', name: 'Carrow', ruler: 'King Bran', isAlive: true, wars: [], allies: [], relations: {}, culture: 'Imperial', military: 150, territory: [], treasury: 2000,
                 characterData: { ruler: { id: 'r3', firstName: 'Bran' }, children: [] }, lord: lord('King Bran', 'k3') },
         ],
-        getTile: () => null,
+        getTile: (q, r) => { const s = towns.find(t => t.q === q && t.r === r); return s ? { q, r, settlement: s } : null; },
         getKingdom: (id) => world.kingdoms.find(k => k.id === id) || null,
-        getSettlementViews: () => [],
+        getSettlementViews: () => towns,
         getAllSettlements: () => [],
     };
+    // The realms' real people (systems/townsfolk.js rosters): a noble family of
+    // Belmarch, and the lords' families of Carrow (vassals are townsfolk)
+    const Y = 120;
+    const person = (id, first, last, gender, age, role = 'noble', extra = {}) => ({
+        id, first, last, gender, born: day - age * Y, died: null, cause: null, role, traits: [], spouse: null, parents: [], kids: [], away: null, log: [], ...extra,
+    });
+    const towns = [
+        { q: 5, r: 5, name: 'Belford', kingdom: 'k2', type: 'town', population: 900, folk: { q: 5, r: 5, n: 3, people: [
+            person(0, 'Aldo', 'Brisk', 'male', 2), person(1, 'Mira', 'Brisk', 'female', 3), person(2, 'Bertram', 'Brisk', 'male', 40),
+        ] } },
+        { q: 8, r: 8, name: 'Holtby', kingdom: 'k3', type: 'town', population: 700, folk: { q: 8, r: 8, n: 4, people: [
+            person(0, 'Odo', 'Marr', 'male', 40, 'noble', { kids: [1] }), person(1, 'Wenna', 'Marr', 'female', 7, 'child', { parents: [0] }),
+            person(2, 'Ida', 'Fenn', 'female', 38, 'noble', { kids: [3] }), person(3, 'Piers', 'Fenn', 'male', 8, 'child', { parents: [2] }),
+        ] } },
+    ];
     return world;
 }
+
+/** A lord of Carrow, as Kingship seats one: a townsperson of Holtby. */
+const lordOf = (id, first, dynasty, gender, age, pid) => ({
+    id, firstName: first, dynasty, gender, age, culture: 'Imperial', traits: [], goals: [], favour: 0, grudge: 0, kin: false, opinion: 10, folk: { q: 8, r: 8, pid },
+});
 
 function rival(kid, name, kids, extra = {}) {
     return {
@@ -365,7 +385,7 @@ describe('a promise to a lord of your realm', () => {
         const player = makePlayer(world);
         player.throne = { ruling: { kingdomId: 'k3', since: 1 }, claims: {}, exile: {} };
         const court = Kingship.court(player);
-        court.vassals.push({ id: 'vassal_9', firstName: 'Odo', dynasty: 'Marr', gender: 'male', age: 40, culture: 'Imperial', traits: [], goals: [], favour: 0, grudge: 0, kin: false, opinion: 10 });
+        court.vassals.push(lordOf('vassal_9', 'Odo', 'Marr', 'male', 40, 0));
         const c = addChild(player, { gender: 'male', age: 6 });
         const s = Betrothals.suitors(player, world, c.id).find(x => x.kind === 'vassal');
         expect(s).toBeTruthy();
@@ -376,6 +396,10 @@ describe('a promise to a lord of your realm', () => {
         Betrothals.processDay(player, world);
         expect(court.vassals[0].kin).toBe(true);
         expect(c.upbringing.spouse.kind).toBe('vassal');
+        // (the lord's own daughter, a real person, marked wed into the House)
+        expect(s.name).toBe('Wenna Marr');
+        expect(c.upbringing.spouse.folkUid).toBe('8,8#1');
+        expect(world.getTile(8, 8).settlement.folk.people[1].wedHouse).toBe(true);
     });
 });
 
@@ -386,8 +410,8 @@ describe('a vassal match takes a ward', () => {
         player.house.prestige = 400;
         player.throne = { ruling: { kingdomId: 'k3', since: 1 }, claims: {}, exile: {} };
         const court = Kingship.court(player);
-        court.vassals.push({ id: 'vassal_7', firstName: 'Odo', dynasty: 'Marr', gender: 'male', age: 40, culture: 'Imperial', traits: [], goals: [], favour: 0, grudge: 0, kin: false, opinion: 10 });
-        court.vassals.push({ id: 'vassal_8', firstName: 'Ida', dynasty: 'Fenn', gender: 'female', age: 38, culture: 'Imperial', traits: [], goals: [], favour: 0, grudge: 0, kin: false, opinion: 10 });
+        court.vassals.push(lordOf('vassal_7', 'Odo', 'Marr', 'male', 40, 0));
+        court.vassals.push(lordOf('vassal_8', 'Ida', 'Fenn', 'female', 38, 2));
         const c = addChild(player, { gender: 'male', age: 8 });
         const res = Betrothals.propose(player, world, c.id, 'vassal:vassal_7', { ward: 'oursThere' });
         expect(res.success).toBe(true);

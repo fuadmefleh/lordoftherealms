@@ -301,6 +301,9 @@ describe('mercenary contracts keep their promises', () => {
         const world = makeWorld();
         const player = makePlayer({ army: Array.from({ length: 12 }, (_, i) => ({ type: 'pikeman', name: `p${i}`, strength: 20, level: 1, experience: 0 })) });
         tweak(DataLoader._gamedata.mercenaryContracts.contracts.pirate_raid, 'spoilsChance', 1);
+        // (the spoils are the beaten foe's real plunder: an outlaws' hoard near the contract's ground)
+        const hoard = { spices: 9, luxuries: 9, gems: 9, liquor: 9 };
+        player.outlawLairs = { lairs: [{ status: 'active', q: 5, r: 6, hoard: { gold: 0, goods: hoard } }] };
         const acc = MercContracts.accept(player, pirate, world.getTile(5, 5).settlement, 240);
         expect(acc.success).toBe(true);
         player.activeContract.opposition = 5;
@@ -315,6 +318,7 @@ describe('mercenary contracts keep their promises', () => {
         const got = Object.keys(res.items || {});
         expect(got.length + (res.loot > 0 ? 1 : 0)).toBeGreaterThan(0);
         expect(got.every(id => ids.includes(id))).toBe(true);
+        for (const id of got) expect((hoard[id] || 0) + res.items[id]).toBe(9);
         expect(res.message).toMatch(/On the march|strongbox/);
         expect(res.log.length).toBeGreaterThan(0);
     });

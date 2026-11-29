@@ -123,7 +123,10 @@ describe('an heirless estate', () => {
         expect(rec.unpaid).toBe(0);
         expect(rec.paid).toBe(2120);
         expect(rec.toCrown).toBe(10000 - 2120);
-        expect(crown.treasury).toBeCloseTo(tBefore + rec.toCrown, 1);
+        // (less the crown's grant in the House's memory, spent in the town it lived in: systems/bequests.js)
+        const grant = rec.grant ? rec.grant.amount : 0;
+        expect(grant).toBeCloseTo(rec.toCrown * EstateSettlement.config().grant.share, 1);
+        expect(crown.treasury).toBeCloseTo(tBefore + rec.toCrown - grant, 1);
         expect(crown.fisc.day.escheat).toBeCloseTo(rec.toCrown, 1);
         expect(npc.purse).toBe(purseBefore + 120);
         expect(npc.companion.wageDue).toBe(0);
@@ -134,7 +137,7 @@ describe('an heirless estate', () => {
         // Exactly once
         const again = EstateSettlement.settle(player, world);
         expect(again).toBe(rec);
-        expect(crown.treasury).toBeCloseTo(tBefore + rec.toCrown, 1);
+        expect(crown.treasury).toBeCloseTo(tBefore + rec.toCrown - grant, 1);
     }, 120000);
 
     it('a House with an heir is untouched at death: the heir inherits the debts', () => {
@@ -234,7 +237,10 @@ describe('the heir\'s share and where the rest goes', () => {
         expect(crown.fisc.day.heriot).toBeCloseTo(inh.heriot, 1);
         // (a disputed succession may then skim a tenth to the rival claimant, systems/house.js)
         const skim = ((res.house && res.house.fragmented) || []).filter(l => l.type === 'gold').reduce((a, l) => a + l.amount, 0);
-        expect(player.gold).toBeCloseTo(inh.kept - skim, 2);
+        // (and the heir buys their travel food at the town's stalls out of the kept purse on taking
+        // up the mantle — player/heirArrival.js provision: the coin to the town, the census still closes)
+        const food = res.arrival ? res.arrival.spent || 0 : 0;
+        expect(player.gold).toBeCloseTo(inh.kept - skim - food, 2);
         expect(inh.line).toMatch(/the heir keeps/);
         expect(inh.line).toMatch(new RegExp(`the crown of (the )?${crown.name} as heriot`));
         expect(player.house.history.some(h => h.text === inh.line)).toBe(true);

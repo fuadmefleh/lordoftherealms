@@ -160,6 +160,11 @@ const DEFAULTS = {
         enabled: true, maxActive: 1, worldGap: 360, reserveDays: 5, keepPurse: 500, prestigeKeep: 60,
         // (the target's answer: fight with the odds its might over the members' gives, between fightLo and fightHi, x its personality's war; else the cheapest concession it can bear)
         answer: { fightLo: 0.5, fightHi: 1.3, yieldMinTowns: 3, yieldBack: true },
+        // A realm the player rules sits in these leagues as any crown does (Coalitions._realmInvite,
+        // joinRealmLeague, callRealmLeague): invited when its own regard (the threat terms) passes
+        // inviteShare of joinAt; may call one against a crown at callShare of formAt, its envoys
+        // (callCost gold) swaying realms at callJoinShare of joinAt; favour won and lost with the members
+        player: { inviteShare: 0.6, callShare: 0.75, callJoinShare: 0.7, callCost: 250, callGapShare: 0.5, joinFavour: 5, targetFavour: -20, declineFavour: -3, leaveFavour: -15 },
     },
     threat: {
         fear: 0.55, envy: 0.35, ambitionEnvy: 0.5, fearShare: 0.6, envyShare: 0.5,
@@ -1392,7 +1397,9 @@ export const Coalitions = {
                 .filter(a => a.hostility >= _num(C.joinAt))
                 .sort((a, b) => b.hostility - a.hostility);
             if (hostile.length < _num(C.minMembers, 2)) continue;
-            Coalitions._realmForm(world, t, power, hostile, out);
+            const L = Coalitions._realmForm(world, t, power, hostile, out);
+            // (a realm the player rules is asked to swear too, when its regard runs that way)
+            if (L) Coalitions._realmInvite(world, player, L, power, points, out);
         }
     },
 
@@ -1625,7 +1632,8 @@ export const Coalitions = {
         }
         // The target buys the mightiest member it can afford out of the league (the bot's way with the player's)
         const B = C.buyoff;
-        const left = Coalitions._realmMembers(L).map(m => ({ m, k: world.getKingdom(m.kingdomId) })).filter(x => x.k && x.k.isAlive)
+        // (the player's crown is not bought out behind its back)
+        const left = Coalitions._realmMembers(L).map(m => ({ m, k: world.getKingdom(m.kingdomId) })).filter(x => x.k && x.k.isAlive && !x.m.player)
             .sort((a, b) => _num(b.k.military) - _num(a.k.military));
         for (const { m, k } of left) {
             const price = Math.round((_num(B.goldBase) + _num(k.military) * _num(B.perMilitary) + _num(m.hostility) * _num(B.perThreat)) * (m.leader ? 1.5 : 1));
@@ -1683,6 +1691,209 @@ export const Coalitions = {
         const text = how === 'appeased' ? `🕊️ ${L.name} stands down: ${why}.` : how === 'humbled' ? `🕊️ ${L.name} disbands: ${why}.` : `${L.name} breaks apart: ${why}.`;
         if (Array.isArray(world.events)) world.events.push({ text, type: 'diplomatic', category: 'POLITICAL', kingdom: L.targetId });
         if (out) out.push({ icon: '🕊️', title: `${L.name} Ends`, text, type: 'info' });
+    },
+
+    // ──────────── THE PLAYER'S CROWN IN A LEAGUE AGAINST AN AI REALM ────────────
+    // (2026-11-28) A realm the player rules was left out of every league
+    // against an overmighty AI crown (_playerHeld). Now it is asked to swear
+    // when its own regard for the quarry (assessRealm) runs high enough, may
+    // swear (joinRealmLeague), refuse, or call one itself (callRealmLeague) —
+    // and once sworn it is a member like any other: its share of what the
+    // quarry pays, war with the quarry when the league marches
+    // (_realmActivate), its relations held at the floor, and it leaves when
+    // that war is over. Walking out (leaveRealmLeague) ends the war it brought
+    // and costs it the members' regard. Members marked m.player.
+
+    _playerCfg() {
+        return _obj((Coalitions.config().realms || {}).player) || {};
+    },
+
+    _playerRealm(world) {
+        return KingdomAI.playerRealm(world);
+    },
+
+    /** Ask the player's crown to swear to a league just formed, when its regard for the quarry runs that way. */
+    _realmInvite(world, player, L, power, points, out) {
+        const pr = Coalitions._playerRealm(world);
+        const t = world.getKingdom(L.targetId);
+        if (!player || !pr || !t || pr === t || (L.members && L.members[pr.id]) || KingdomAI.unionPartner(pr, world) === t) return null;
+        const C = Coalitions.config();
+        const P = Coalitions._playerCfg();
+        const a = Coalitions.assessRealm(world, pr, t, power, points);
+        if (a.hostility < _num(C.joinAt) * _num(P.inviteShare, 0.6)) return null;
+        L.invite = { kingdomId: pr.id, hostility: a.hostility, day: _day(world), untilDay: _num(L.dueDay, _day(world) + 14) };
+        Coalitions._log(L, _day(world), `${L.leaderName} asks ${pr.name} to swear to ${L.name}.`);
+        out.push({ icon: '⚜️', title: 'A League Asks Your Crown', text: `${Names.realm(L.leaderName)} asks ${pr.name} to swear to ${L.name} against ${Names.realm(L.targetName)}. Answer from Dynasty → Threats before day ${L.invite.untilDay}.`, type: 'info' });
+        return L.invite;
+    },
+
+    _leagueById(world, id) {
+        const st = world && _obj(world.realmLeagues);
+        return st && Array.isArray(st.active) ? st.active.find(l => l && String(l.id) === String(id)) || null : null;
+    },
+
+    _bend(k, ids, delta) {
+        if (!k) return;
+        if (!k.relations) k.relations = {};
+        for (const id of ids) k.relations[id] = _clamp(_num(k.relations[id]) + delta, -100, 100);
+    },
+
+    /** The members (not the player's crown) of a league, as kingdoms. */
+    _aiMembers(world, L) {
+        return Coalitions._realmMembers(L).filter(m => !m.player).map(m => world.getKingdom(m.kingdomId)).filter(k => k && k.isAlive);
+    },
+
+    /** Put the player's crown into the league: a member like any other. A league already marching: war now. */
+    _swear(world, L, pr, hostility, caller = false) {
+        const P = Coalitions._playerCfg();
+        const t = world.getKingdom(L.targetId);
+        const day = _day(world);
+        L.members[pr.id] = { kingdomId: pr.id, name: pr.name, joined: day, hostility, leader: false, war: false, prior: (pr.wars || []).includes(L.targetId), left: false, why: null, player: true, caller };
+        L.resolve = Math.min(_num(Coalitions.config().resolve.max, 100), _r1(_num(L.resolve) + _num(Coalitions.config().resolve.perMember) * Coalitions.warWill(pr)));
+        for (const k of Coalitions._aiMembers(world, L)) Coalitions._bend(k, [pr.id], _num(P.joinFavour, 5));
+        if (t) Coalitions._bend(t, [pr.id], _num(P.targetFavour, -20));
+        delete L.invite;
+        const m = L.members[pr.id];
+        if (L.stage === 'active' && t && t.isAlive) {
+            if (m.prior) m.war = true;
+            else if (KingdomAI.mayOpenWar(pr, t, world, { rested: false, founding: false, beset: false, maxOn: KingdomAI.WAR.maxWarsOn + 1 })) {
+                Utils.withRng(Utils.seededRandom((Utils.hashStr(`realm-league-war:${_seed(world)}:${pr.id}:${t.id}:${day}`) >>> 0) % 233279 + 1), () => KingdomAI.startWar(pr, t, world));
+                if ((pr.wars || []).includes(t.id)) { m.war = true; m.warDay = day; }
+            }
+        }
+        Coalitions._log(L, day, `${pr.name} swears to ${L.name}.`);
+        return m;
+    },
+
+    /** Swear the player's crown to a league it was asked to join. → { success, text } */
+    joinRealmLeague(world, player, leagueId) {
+        const L = Coalitions._leagueById(world, leagueId);
+        const pr = Coalitions._playerRealm(world);
+        if (!L || !pr) return { success: false, reason: 'There is no such league, or no crown of yours to swear.' };
+        if (!L.invite || String(L.invite.kingdomId) !== String(pr.id)) return { success: false, reason: 'Your crown was not asked.' };
+        if (L.members[pr.id] && !L.members[pr.id].left) return { success: false, reason: 'Your crown is already sworn.' };
+        const m = Coalitions._swear(world, L, pr, _num(L.invite.hostility));
+        const text = `${pr.name} swears to ${L.name} against ${Names.realm(L.targetName)}.${L.stage === 'active' ? (m.war ? ' Your realm is at war with it now.' : ' Your realm cannot open a war on it yet (a truce, or too many wars).') : ` If ${L.targetName} will not meet the terms by day ${L.dueDay}, your realm marches with the rest.`}`;
+        if (player && player.house) House._chronicle(player.house, world, text, ['coalition', 'realm']);
+        return { success: true, text };
+    },
+
+    /** Refuse a league's invitation (its members think a little less of your crown). */
+    declineRealmLeague(world, player, leagueId) {
+        const L = Coalitions._leagueById(world, leagueId);
+        const pr = Coalitions._playerRealm(world);
+        if (!L || !pr || !L.invite || String(L.invite.kingdomId) !== String(pr.id)) return { success: false, reason: 'There is nothing to refuse.' };
+        for (const k of Coalitions._aiMembers(world, L)) Coalitions._bend(k, [pr.id], _num(Coalitions._playerCfg().declineFavour, -3));
+        delete L.invite;
+        Coalitions._log(L, _day(world), `${pr.name} declines to swear.`);
+        return { success: true, text: `${pr.name} will not swear to ${L.name}. Its members note it.` };
+    },
+
+    /** Walk the player's crown out of a league: the war it brought ends, the members remember. */
+    leaveRealmLeague(world, player, leagueId) {
+        const L = Coalitions._leagueById(world, leagueId);
+        const pr = Coalitions._playerRealm(world);
+        const m = L && pr ? L.members[pr.id] : null;
+        if (!m || m.left || !m.player) return { success: false, reason: 'Your crown is not sworn to it.' };
+        Coalitions._realmLeave(world, L, m, 'its crown, yours, withdrew', { endWar: true });
+        L.resolve = _r1(_num(L.resolve) + _num(Coalitions.config().resolve.memberLost));
+        for (const k of Coalitions._aiMembers(world, L)) Coalitions._bend(k, [pr.id], _num(Coalitions._playerCfg().leaveFavour, -15));
+        const out = [];
+        if (Coalitions._realmMembers(L).length < _num(Coalitions.config().minMembers, 2)) Coalitions._realmEnd(world, L, 'broken', `${pr.name} walked out of it`, out);
+        const text = `${pr.name} withdraws from ${L.name}. Its members call it oath-breaking.${L.stage === 'ended' ? ' The league breaks apart.' : ''}`;
+        if (player && player.house) House._chronicle(player.house, world, text, ['coalition', 'realm']);
+        return { success: true, text, notices: out };
+    },
+
+    /**
+     * Why the player's crown cannot call a league against `targetId` now (null when it can):
+     * { why, pool } — pool the AI realms its envoys would sway.
+     */
+    callCheck(world, player, targetId) {
+        const C = Coalitions.config();
+        const RC = _obj(C.realms) || {};
+        const P = Coalitions._playerCfg();
+        const pr = Coalitions._playerRealm(world);
+        const t = world && world.getKingdom ? world.getKingdom(targetId) : null;
+        const res = { why: null, pool: [], power: 0 };
+        if (C.enabled === false || RC.enabled === false) { res.why = 'Not in this world.'; return res; }
+        if (!pr) { res.why = 'You rule no realm to call a league.'; return res; }
+        if (!t || !t.isAlive || t === pr || Coalitions._playerHeld(world, player, t)) { res.why = 'Not a crown you can league against.'; return res; }
+        if (KingdomAI.unionPartner(pr, world) === t) { res.why = 'Your realms are joined in union.'; return res; }
+        const st = Coalitions.realmsState(world);
+        const day = _day(world);
+        if (Coalitions.leagueAgainst(world, t.id)) { res.why = 'A league already stands against it.'; return res; }
+        if (st.active.length >= _num(RC.maxActive, 1)) { res.why = 'The courts are taken up with another league.'; return res; }
+        if (day - _num(st.lastEnd, -1e9) < _num(RC.worldGap, 360) * _num(P.callGapShare, 0.5)) { res.why = 'The last league is too fresh in the courts\' minds.'; return res; }
+        if (day < _num(st.cooldown[t.id])) { res.why = `None will league against it again before day ${st.cooldown[t.id]}.`; return res; }
+        const power = Coalitions.realmPower(world, t);
+        res.power = power.score;
+        if (power.score < _num(C.formAt, 140) * _num(P.callShare, 0.75)) { res.why = `${t.name} does not tower over the others enough to frighten them (${Math.round(power.score)} of ${Math.round(_num(C.formAt, 140) * _num(P.callShare, 0.75))}).`; return res; }
+        const points = Coalitions._realmPoints(world, t);
+        res.pool = world.kingdoms.filter(k => k && k.isAlive && k !== t && k !== pr && !Coalitions._playerHeld(world, player, k) && !Coalitions.leagueAgainst(world, k.id) && KingdomAI.unionPartner(k, world) !== t)
+            .map(k => Coalitions.assessRealm(world, k, t, power, points))
+            .filter(a => a.hostility >= _num(C.joinAt) * _num(P.callJoinShare, 0.7))
+            .sort((a, b) => b.hostility - a.hostility);
+        if (res.pool.length < Math.max(1, _num(C.minMembers, 2) - 1)) { res.why = `No crown fears ${t.name} enough to answer your call.`; return res; }
+        const cost = _num(P.callCost, 250);
+        if (_num(player && player.gold) < cost) { res.why = `Your envoys need ${Utils.formatGold(cost)} gold.`; return res; }
+        res.cost = cost;
+        res.t = t;
+        res.pr = pr;
+        res.powerObj = power;
+        return res;
+    },
+
+    /** The player's crown calls a league against an overmighty AI realm, and leads it. → { success, text, league } */
+    callRealmLeague(world, player, targetId) {
+        const chk = Coalitions.callCheck(world, player, targetId);
+        if (chk.why) return { success: false, reason: chk.why };
+        const { t, pr, cost } = chk;
+        player.gold = _num(player.gold) - cost;
+        Ledger.record(player, 'coalitionTerms', -cost);
+        // (the envoys' journeys and gifts are spent at the courts they ride to)
+        const at = pr.capital || player;
+        if (!(at && Economy.payNearest(world, at.q, at.r, cost))) MoneySupply.leak(world, -cost, 'coalitions');
+        const C = Coalitions.config();
+        const mine = { kingdomId: pr.id, name: pr.name, hostility: Math.max(_num(C.joinAt), 50), fear: 0, envy: 0, grudge: 0, prox: 1 };
+        const out = [];
+        const pool = [mine, ...chk.pool].slice(0, Math.max(_num(C.minMembers, 2), _num(C.maxMembers, 4)));
+        const L = Coalitions._realmForm(world, t, chk.powerObj, pool, out);
+        if (!L) return { success: false, reason: 'The league could not be sworn.' };
+        const m = L.members[pr.id];
+        if (m) { m.player = true; m.caller = true; }
+        L.calledBy = 'player';
+        for (const k of Coalitions._aiMembers(world, L)) Coalitions._bend(k, [pr.id], _num(Coalitions._playerCfg().joinFavour, 5));
+        Coalitions._bend(t, [pr.id], _num(Coalitions._playerCfg().targetFavour, -20));
+        const text = `At your call, ${L.name} is sworn against ${Names.realm(t.name)}: ${Object.values(L.members).map(x => x.name).join(', ')}. Their terms: ${Utils.formatGold(L.terms.gold)} gold by day ${L.dueDay}, or war.`;
+        if (player.house) House._chronicle(player.house, world, text, ['coalition', 'realm']);
+        return { success: true, text, league: L, notices: out };
+    },
+
+    /**
+     * The leagues against AI realms as the player's crown sees them:
+     * { ruled, leagues: [{ id, name, target, stage, dueDay, resolve, members, invited, sworn, terms, log }], callable: [{ kingdomId, name, power, why, pool }] }.
+     */
+    realmLeaguesView(world, player) {
+        const pr = Coalitions._playerRealm(world);
+        const st = world && _obj(world.realmLeagues) ? Coalitions.realmsState(world) : null;
+        const leagues = (st ? st.active : []).map(L => {
+            const m = pr ? L.members[pr.id] : null;
+            return {
+                id: L.id, name: L.name, target: L.targetName, targetId: L.targetId, leader: L.leaderName, stage: L.stage, dueDay: L.dueDay,
+                resolve: Math.round(_num(L.resolve)), terms: L.terms, members: Coalitions._realmMembers(L).map(x => ({ name: x.name, war: !!x.war, player: !!x.player })),
+                invited: !!(pr && L.invite && String(L.invite.kingdomId) === String(pr.id)), sworn: !!(m && !m.left), atWar: !!(m && !m.left && m.war), log: (L.log || []).slice(-3),
+            };
+        });
+        const callable = [];
+        if (pr) {
+            for (const k of (world.kingdoms || []).filter(x => x && x.isAlive && x !== pr && !KingdomAI.isPlayerRuled(x))) {
+                const chk = Coalitions.callCheck(world, player, k.id);
+                callable.push({ kingdomId: k.id, name: k.name, power: Math.round(chk.power), why: chk.why, pool: chk.pool.map(a => a.name), cost: _num(Coalitions._playerCfg().callCost, 250) });
+            }
+            callable.sort((a, b) => b.power - a.power);
+        }
+        return { ruled: pr ? pr.name : null, leagues, callable: callable.slice(0, 4) };
     },
 
     /**

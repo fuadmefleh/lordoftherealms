@@ -9,7 +9,7 @@
       "guidedStart": true,
       "gold": 250,
       "suggestedVictory": "none",
-      "welcome": "You are a wanderer in a {mapDesc} world of {kingdoms} kingdoms. Click on the map to move, explore settlements, and forge your destiny."
+      "welcome": "You are a wanderer in a {mapDesc} world of {kingdoms} kingdoms. Right-click the map to move, left-click a hex to look at it, explore settlements, and forge your destiny."
     },
     "born": {
       "name": "Born to a Family",

@@ -57,6 +57,7 @@ import { Names } from '../core/names.js';
 import { Interrupts } from '../core/interrupts.js';
 import { WorldUnit } from '../world/units.js';
 import { Economy } from '../world/economy.js';
+import { RealmMuster } from '../world/realmMuster.js';
 import { Estates } from '../world/estates.js';
 import { Revanche } from '../world/revanche.js';
 import { Coinage } from '../world/coinage.js';
@@ -144,6 +145,15 @@ function _list(items) {
     const a = items.filter(Boolean);
     if (a.length <= 1) return a[0] || '';
     return `${a.slice(0, -1).join(', ')} and ${a[a.length - 1]}`;
+}
+
+/** A war galley (domain "sea"), as Ships.isNavalUnit: it does not march with a rising. */
+function _isNaval(unit) {
+    if (!unit) return false;
+    if (unit.domain) return unit.domain === 'sea';
+    const defs = (DataLoader.military && DataLoader.military.unitTypes) || {};
+    const def = Object.values(defs).find(d => d && d.id === unit.type);
+    return !!(def && def.domain === 'sea');
 }
 
 function _note(out, icon, title, text, type = 'info') {
@@ -420,6 +430,10 @@ export const PeasantRevolts = {
             for (const rv of st.revolts.slice()) PeasantRevolts._revoltDay(world, player, st, rv, ctx, day, out);
         }
         if (player) PeasantRevolts._playerDay(world, player, day, out);
+        // Soldiers back from a rising that ended while no one reigned: to the new lord's army
+        if (player && Array.isArray(st.lentHome) && st.lentHome.length) {
+            for (const res of st.lentHome.splice(0)) PeasantRevolts._lentArrive(player, res, out);
+        }
         if (day % Math.max(1, _num(C.cadence, 7)) === 0) PeasantRevolts._week(world, player, st, day, out);
         return out;
     },
@@ -509,9 +523,13 @@ export const PeasantRevolts = {
         const strength = Math.round(_clamp(_num(H.base, 10) + _num(s.population) * _num(H.perHead, 0.06) * t.g / 100, _num(H.min, 15), _num(H.max, 260)));
         const lord = PeasantRevolts._lordOf(ctx, s);
         const [r0, r1] = Array.isArray(C.ai.reactDays) ? C.ai.reactDays : [10, 30];
+        // (the rising's men are the town's own people, out of its head count while under arms)
+        const under = {};
+        const raised = PeasantRevolts._draw(world, s, key, strength, under);
         const rv = {
+            under,
             id: st.nextId++, realmKey, kingdomId: s.kingdom != null ? s.kingdom : null, origin: key, towns: [key], townNames: [s.name],
-            q: s.q, r: s.r, leader, cause: top.id, causeLabel: String(top.label || top.id).toLowerCase(), demands, strength, strength0: strength,
+            q: s.q, r: s.r, leader, cause: top.id, causeLabel: String(top.label || top.id).toLowerCase(), demands, strength: raised, strength0: raised,
             startDay: day, phase: 'gather', phaseDay: day, lastBurn: day - 1000, burned: [], plundered: [], target: null,
             against: lord.kind === 'player' ? lord.role : 'ai', aiReact: day + Math.round(r0 + (r1 - r0) * _roll(world, `react|${key}|${day}`)),
             royalHostDay: -1e9, parleyed: false, hostId: `peasants_${st.nextId - 1}_${day}`, stuck: 0,
@@ -589,6 +607,159 @@ export const PeasantRevolts = {
 
     // ── The host on the map ───────────────────────────
 
+    // ── Townsfolk under arms (world/realmMuster.js) ──────
+    // rv.under = { townKey: men }: the rebel towns' people with the rising, out of their
+    // head counts (each town keeping its floor). Men drifting home go back; men cut
+    // down are dead; when the rising ends the living go home. A rising from an old save
+    // (no rv.under) took no one, so sends no one home.
+
+    /** Draw up to `n` men out of town `s` (key) into `under`. → drawn */
+    _draw(world, s, key, n, under) {
+        const got = s ? RealmMuster.drawFrom([s], Math.round(_num(n))).men : 0;
+        if (got > 0) under[key] = _num(under[key]) + got;
+        return got;
+    },
+
+    /** More of the rebel towns' people take up arms (weighted by what each can spare). → joined */
+    _enlist(world, rv, n, keys = null) {
+        const want = Math.round(_num(n));
+        if (!(want > 0)) return 0;
+        if (!rv.under || typeof rv.under !== 'object') rv.under = {};
+        const list = (keys || rv.towns || []).map(k => ({ k, s: _town(world, k) })).filter(e => e.s);
+        const drawn = RealmMuster.drawFrom(list.map(e => e.s), want);
+        for (const t of drawn.towns) {
+            const e = list.find(x => x.s === t.settlement);
+            if (e) rv.under[e.k] = _num(rv.under[e.k]) + t.men;
+        }
+        return drawn.men;
+    },
+
+    _underTotal(rv) {
+        return Object.values(rv.under && typeof rv.under === 'object' ? rv.under : {}).reduce((a, b) => a + _num(b), 0);
+    },
+
+    /** `n` men go home to their towns (by the share each gave). → sent */
+    _discharge(world, rv, n) {
+        const total = PeasantRevolts._underTotal(rv);
+        const want = Math.min(total, Math.round(_num(n)));
+        if (!(want > 0)) return 0;
+        let sent = 0;
+        const keys = Object.keys(rv.under);
+        for (let i = 0; i < keys.length; i++) {
+            const k = keys[i];
+            const share = i === keys.length - 1 ? want - sent : Math.min(want - sent, Math.round(want * _num(rv.under[k]) / total));
+            const m = Math.max(0, Math.min(share, _num(rv.under[k])));
+            if (!m) continue;
+            const s = _town(world, k);
+            if (s) RealmMuster.giveHeads(s, m);
+            rv.under[k] = _num(rv.under[k]) - m;
+            sent += m;
+        }
+        return sent;
+    },
+
+    /** `n` men cut down: off the towns' books for good (and the lent soldiers' share of them: rv.lent). */
+    _fell(rv, n) {
+        const total = PeasantRevolts._underTotal(rv);
+        const lentNow = PeasantRevolts._lentNow(rv);
+        if (lentNow > 0 && _num(n) > 0) {
+            const lost = Math.min(lentNow, _num(n) * lentNow / Math.max(1, total + lentNow));
+            rv.lent.alive = Math.max(0, _num(rv.lent.alive, 1) - lost / Math.max(1, _num(rv.lent.strength)));
+            n = _num(n) - lost;
+        }
+        const dead = Math.min(total, Math.round(_num(n)));
+        if (!(dead > 0)) return;
+        for (const k of Object.keys(rv.under)) rv.under[k] = Math.max(0, _num(rv.under[k]) - Math.round(dead * _num(rv.under[k]) / total));
+    },
+
+    // ── A lord's soldiers lent to the rising (rebelJoin) ──
+    // rv.lent = { by, units, strength, alive }: the companies left player.army to
+    // march with the rising (units: the army records themselves), the strength
+    // they brought, and the share of them still standing (it falls with the
+    // rising's losses in the field: _fell; soldiers do not drift home to the
+    // plough). When the rising ends the living march back into their lord's
+    // army — of a crushed one, crushedHome of them; the rest are dead. With no
+    // one to come back to (the interregnum) they wait in st.lentHome.
+
+    /** A company's fighting weight (as PlayerMilitary.getArmyStrength reckons it, before the army-wide factors). */
+    _unitWeight(u) {
+        if (!u || _isNaval(u)) return 0;
+        return Math.max(0, _num(u.strength)) * (1 + (_num(u.level, 1) - 1) * 0.2) * (_num(u.woundedDays) > 0 ? 0.5 : 1);
+    },
+
+    /** The lent soldiers' strength still standing. */
+    _lentNow(rv) {
+        const L = rv && rv.lent;
+        return L && Array.isArray(L.units) && L.units.length ? _num(L.strength) * Math.max(0, Math.min(1, _num(L.alive, 1))) : 0;
+    },
+
+    /**
+     * Detach about `share` of the player's land army (whole companies, the
+     * last-raised first, at least one) to march with the rising. `armyStrength`
+     * is what the encounter reckoned the army at. → { units, strength }
+     */
+    _lend(player, rv, armyStrength, share) {
+        const army = Array.isArray(player.army) ? player.army : [];
+        const land = army.filter(u => PeasantRevolts._unitWeight(u) > 0);
+        const raw = land.reduce((a, u) => a + PeasantRevolts._unitWeight(u), 0);
+        if (!(raw > 0)) return { units: [], strength: 0 };
+        const scale = _num(armyStrength) > 0 ? _num(armyStrength) / raw : 1;
+        const want = raw * _clamp(_num(share, 0.5), 0, 1);
+        const picked = [];
+        let got = 0;
+        for (let i = land.length - 1; i >= 0; i--) {
+            const w = PeasantRevolts._unitWeight(land[i]);
+            if (picked.length && got + w > want) continue;
+            picked.push(land[i]);
+            got += w;
+            if (got >= want) break;
+        }
+        for (const u of picked) army.splice(army.indexOf(u), 1);
+        const strength = Math.max(1, Math.round(got * scale));
+        const prev = rv.lent && Array.isArray(rv.lent.units) ? rv.lent : null;
+        if (prev) {
+            // (a second company to the same rising: the books merge)
+            const now = PeasantRevolts._lentNow(rv) + strength;
+            prev.units.push(...picked);
+            prev.strength = _num(prev.strength) + strength;
+            prev.alive = prev.strength > 0 ? now / prev.strength : 1;
+        } else {
+            rv.lent = { by: player.id || player.name || 'player', units: picked, strength, alive: 1 };
+        }
+        return { units: picked, strength };
+    },
+
+    /** The rising is over: the living lent soldiers come back (a crushed rising's: crushedHome of them). */
+    _returnLent(world, player, st, rv, how, out) {
+        const L = rv.lent;
+        rv.lent = null;
+        if (!L || !Array.isArray(L.units) || !L.units.length) return null;
+        const C = PeasantRevolts.config();
+        const alive = Math.max(0, Math.min(1, _num(L.alive, 1))) * (how === 'crushed' ? _num(C.host.crushedHome, 0.5) : 1);
+        const n = Math.max(0, Math.min(L.units.length, Math.round(L.units.length * alive)));
+        const home = L.units.slice(0, n);
+        const fell = L.units.length - n;
+        const res = { units: home, fell, leader: rv.leader && rv.leader.name, how, by: L.by };
+        if (player) PeasantRevolts._lentArrive(player, res, out);
+        else if (home.length || fell) {
+            st.lentHome = Array.isArray(st.lentHome) ? st.lentHome : [];
+            st.lentHome.push(res);
+        }
+        return res;
+    },
+
+    _lentArrive(player, res, out) {
+        if (!Array.isArray(player.army)) player.army = [];
+        player.army.push(...res.units);
+        const n = res.units.length;
+        const who = res.leader ? `${res.leader}'s rising` : 'the rising';
+        const fell = res.fell > 0 ? ` ${res.fell} ${res.fell === 1 ? 'company' : 'companies'} did not come back.` : '';
+        const text = n
+            ? `${n} ${n === 1 ? 'company' : 'companies'} of the men you sent with ${who} march back into your army.${fell}`
+            : `None of the men you sent with ${who} came back.${fell}`;
+        _note(out, '⚔️', n ? 'Your Men Come Home' : 'Your Men Lost', text, n ? 'info' : 'warning');
+    },
+
     _spawnHost(world, rv) {
         if (!Array.isArray(world.units)) world.units = [];
         const H = PeasantRevolts.config().host;
@@ -599,13 +770,16 @@ export const PeasantRevolts = {
         unit.name = `${rv.leader.name}'s Rising`;
         unit.speed = _num(H.speed, 2);
         unit.strength = Math.max(1, Math.round(rv.strength * _num(H.unitShare, 1)));
+        rv.hostSet = unit.strength;
         unit.population = Math.round(rv.strength * 3);
         unit.peasantRevoltId = rv.id;
         unit.kingdomId = null;
         unit.maxAge = 1e6;
         unit.objectiveQ = rv.target ? rv.target.q : rv.q;
         unit.objectiveR = rv.target ? rv.target.r : rv.r;
-        unit.inventory = Object.assign({ food: Math.round(rv.strength) }, _obj(rv.packs) || {});
+        // (their bread is their own town's: out of its granary, the town keeping half — world/realmMuster.js)
+        if (rv.food == null) { const os = _town(world, rv.origin); rv.food = os ? RealmMuster.victualFrom([os], Math.round(rv.strength)) : 0; }
+        unit.inventory = Object.assign({ food: Math.max(0, Math.floor(_num(rv.food))) }, _obj(rv.packs) || {});
         // (they bar the road to every traveller — RoadEncounters: their lord they attack on sight)
         unit.hostile = true;
         world.units.push(unit);
@@ -633,17 +807,30 @@ export const PeasantRevolts = {
             return PeasantRevolts._end(world, player, st, rv, 'crushed', { by: 'ai' }, out);
         }
         unit.hostile = !!player;
+        rv.food = Math.max(0, Math.floor(_num(unit.inventory && unit.inventory.food)));
         // Bloodied on the road (a fight that scattered them): the rising is the weaker for it
-        const expect = Math.max(1, Math.round(rv.strength * _num(C.host.unitShare, 1)));
-        if (unit.strength < expect) rv.strength = Math.max(0, unit.strength / Math.max(0.01, _num(C.host.unitShare, 1)));
+        // (measured against the strength the host was last given — rv.hostSet — so men who joined
+        // since, by alms, a lord's soldiers or a town, are not counted as fallen)
+        const share = Math.max(0.01, _num(C.host.unitShare, 1));
+        const expect = rv.hostSet != null ? _num(rv.hostSet) : Math.max(1, Math.round(rv.strength * share));
+        if (unit.strength < expect) {
+            const was = rv.strength;
+            rv.strength = Math.max(0, rv.strength - (expect - unit.strength) / share);
+            PeasantRevolts._fell(rv, was - rv.strength);
+        }
         // Their lord within sight: they go for him (and back to their road when he is gone)
         PeasantRevolts._chase(world, player, rv, unit);
         rv.stuck = unit.q === rv.q && unit.r === rv.r && rv.phase === 'march' ? rv.stuck + 1 : 0;
         rv.q = unit.q; rv.r = unit.r;
         // Men drift home to their fields
         const harvest = Seasons.seasonOf(day) === 'Autumn' ? _num(M.harvestDecay, 3) : 1;
-        rv.strength = Math.max(0, rv.strength * (1 - _num(M.decay, 0.004) * harvest));
+        const was = rv.strength;
+        // (soldiers lent by a lord do not drift home to the plough: only the commons do)
+        const lentNow = Math.min(rv.strength, PeasantRevolts._lentNow(rv));
+        rv.strength = Math.max(0, lentNow + (rv.strength - lentNow) * (1 - _num(M.decay, 0.004) * harvest));
+        PeasantRevolts._discharge(world, rv, was - rv.strength);
         unit.strength = Math.max(1, Math.round(rv.strength * _num(C.host.unitShare, 1)));
+        rv.hostSet = unit.strength;
         if (rv.strength < _num(M.dispersAt, 8) || day - rv.startDay > _num(M.maxDays, 180) || rv.stuck > _num(M.stuckDays, 10)) {
             return PeasantRevolts._end(world, player, st, rv, 'dispersed', {}, out);
         }
@@ -734,8 +921,8 @@ export const PeasantRevolts = {
         rv.towns.push(key);
         rv.townNames.push(s.name);
         t.last = day;
-        const add = Math.round(_num(C.host.perHead, 0.06) * _num(s.population) * _num(t.g) / 100);
-        rv.strength = Math.min(_num(C.host.max, 260) * 1.5, rv.strength + add);
+        const add = Math.max(0, Math.min(_num(C.host.max, 260) * 1.5 - rv.strength, Math.round(_num(C.host.perHead, 0.06) * _num(s.population) * _num(t.g) / 100)));
+        rv.strength += PeasantRevolts._enlist(world, rv, add, [key]);
         const k = _kingdom(world, rv.kingdomId);
         if (k) k.stability = _clamp(_num(k.stability, 50) + _num(C.stability.townJoins, -1), 0, 100);
         const text = PeasantRevolts.line('joins', { town: s.name, leader: rv.leader.name });
@@ -963,6 +1150,17 @@ export const PeasantRevolts = {
         st.revolts = st.revolts.filter(x => x !== rv);
         const unit = PeasantRevolts._unitOf(world, rv);
         if (unit) unit.destroyed = true;
+        // (gone home, not broken: what bread they had left goes home with them)
+        if (how !== 'crushed' && unit && unit.inventory && _num(unit.inventory.food) > 0) {
+            const homes = (rv.towns || []).map(key => _town(world, key)).filter(Boolean);
+            if (RealmMuster.restock(homes, unit.inventory.food) > 0) { unit.inventory.food = 0; rv.food = 0; }
+        }
+        // The townsfolk under arms go home: all of them, or (crushed) those who were not cut down
+        const commons = Math.max(0, rv.strength - PeasantRevolts._lentNow(rv));
+        PeasantRevolts._discharge(world, rv, how === 'crushed' ? commons * _num(C.host.crushedHome, 0.5) : commons);
+        rv.under = {};
+        // ...and a lord's soldiers who marched with it go back to his army
+        PeasantRevolts._returnLent(world, player, st, rv, how, out);
         rv.ended = { day, how, by: opts.by || null };
         if (st.stats[how] != null) st.stats[how]++;
         const k = _kingdom(world, rv.kingdomId);
@@ -1099,7 +1297,8 @@ export const PeasantRevolts = {
         }
         if (L.pid != null && s && s.folk) {
             const p = Townsfolk.get(s.folk, L.pid);
-            if (p && p.died == null) p.away = { d: _day(world), to: 'a lord\'s prison' };
+            // (an away one's purse is in no count — systems/coinCensus.js: left with their heir or their town)
+            if (p && p.died == null) { Townsfolk.leavePurse(s.folk, p, world, _day(world)); p.away = { d: _day(world), to: 'a lord\'s prison' }; }
         }
         ps.prisoners.push({
             id: ps.nextId++, kind: 'rebel_leader', name: L.name, gender: L.gender, role: L.role, pid: L.pid, town: L.town, q: L.q, r: L.r,
@@ -1159,7 +1358,8 @@ export const PeasantRevolts = {
                 k.military = Math.max(0, Math.round(_num(k.military) - rv.strength * 0.2));
                 return PeasantRevolts._end(world, player, st, rv, 'crushed', { by: 'ai' }, out);
             }
-            rv.strength = rv.strength * _num(A.loseStrength, 1.25);
+            // (the victory brings more of the rebel towns' people to the rising)
+            rv.strength += PeasantRevolts._enlist(world, rv, rv.strength * (_num(A.loseStrength, 1.25) - 1));
             k.military = Math.max(0, Math.round(_num(k.military) * (1 - _num(A.loseMilitary, 0.08))));
             k.stability = _clamp(_num(k.stability, 50) + _num(A.lostStability, -4), 0, 100);
             rv.aiDone = false;
@@ -1325,7 +1525,7 @@ export const PeasantRevolts = {
                 PeasantRevolts._record(world, st, rv, 'parleyed', text);
                 return { success: true, text };
             }
-            rv.strength = rv.strength * _num(P.parley.emboldened, 1.2);
+            rv.strength += PeasantRevolts._enlist(world, rv, rv.strength * (_num(P.parley.emboldened, 1.2) - 1));
             return { success: false, text: `${rv.leader.name} hears you out and laughs. Word goes round that the lord came begging; more men take up their bills (${Math.round(rv.strength)} strong).` };
         }
         if (id === 'buyOff') {
@@ -1358,7 +1558,7 @@ export const PeasantRevolts = {
                 PeasantRevolts._record(world, st, rv, 'crushed', text);
                 return { success: true, text };
             }
-            rv.strength = rv.strength * _num(P.royalHost.loseStrength, 1.3);
+            rv.strength += PeasantRevolts._enlist(world, rv, rv.strength * (_num(P.royalHost.loseStrength, 1.3) - 1));
             k.military = Math.max(0, Math.round(_num(k.military) * (1 - _num(P.royalHost.royalLoss, 0.1))));
             k.stability = _clamp(_num(k.stability, 50) + _num(P.royalHost.stability, -3), 0, 100);
             return { success: false, text: `Your royal host is beaten back by the commons. The rising swells to ${Math.round(rv.strength)}.` };
@@ -1428,7 +1628,7 @@ export const PeasantRevolts = {
         }
         const alms = PeasantRevolts._alms(player, rv);
         const S = R.swear || {}, J = R.join || {};
-        if (sit.hasArmy) add({ id: 'rebelJoin', icon: '🔥', label: 'Bring your men to the rising', hint: `Your soldiers march with ${rv.leader.name} on their lord's seat. ${crown} will not forget it (${_num(J.reputation, -20)} reputation).` });
+        if (sit.hasArmy) add({ id: 'rebelJoin', icon: '🔥', label: 'Bring your men to the rising', hint: `Your soldiers march with ${rv.leader.name} on their lord's seat. ${crown.charAt(0).toUpperCase() + crown.slice(1)} will not forget it (${_num(J.reputation, -20)} reputation).` });
         add({ id: 'rebelSwear', icon: '✊', label: 'Swear to their cause', hint: `Your word that you are with the commons; they leave you be while the rising lasts. If it is broken, ${crown} has the names (${_num(S.reputation, -10)} reputation now).` });
         const can = _num(player.gold) >= alms;
         add({ id: 'rebelAlms', icon: '💰', label: 'Give to the cause', hint: 'Bread money for the rising. They let you by with a cheer.', can, reason: can ? '' : `They ask ${Utils.formatGold(alms)} gold`, cost: `${Utils.formatGold(alms)} gold`, amount: alms });
@@ -1462,7 +1662,8 @@ export const PeasantRevolts = {
             unit.inventory.gold = _num(unit.inventory.gold) + amt;
             rv.packs = rv.packs || {};
             rv.packs.gold = _num(rv.packs.gold) + amt;
-            rv.strength += amt / Math.max(1, _num(A.goldPerMan, 20));
+            // (the bread feeds more of the rebel towns' people into the rising)
+            rv.strength += PeasantRevolts._enlist(world, rv, amt / Math.max(1, _num(A.goldPerMan, 20)));
             player.karma = _num(player.karma) + _num(A.karma, 1);
             spare(_num(A.respiteDays, 30));
             return done('paid', '💰 For the Cause', `You give ${Utils.formatGold(amt)} gold to ${L}'s rising. "Bread for the hungry!" they cry, and let you by.`, 'warning', { goldPaid: amt });
@@ -1470,21 +1671,24 @@ export const PeasantRevolts = {
         if ((choice === 'rebelSwear' || choice === 'rebelJoin') && !hated) {
             const join = choice === 'rebelJoin';
             const D = join ? (R.join || {}) : (R.swear || {});
-            if (join && !sit.hasArmy) return no('You have no soldiers to bring.');
+            if (join && (!sit.hasArmy || !(player.army || []).some(u => PeasantRevolts._unitWeight(u) > 0))) return no('You have no soldiers to bring.');
             const who = player.id || player.name || 'player';
             rv.sworn = Array.isArray(rv.sworn) ? rv.sworn : [];
             if (!rv.sworn.includes(who)) rv.sworn.push(who);
             if (rv.kingdomId != null && player.reputation && typeof player.reputation === 'object') player.reputation[rv.kingdomId] = _num(player.reputation[rv.kingdomId]) + _num(D.reputation, join ? -20 : -10);
             player.karma = _num(player.karma) + _num(D.karma, 1);
             player.renown = _num(player.renown) + _num(D.renown, 0);
-            const add = join ? Math.round(_num(sit.armyStrength) * _num(D.share, 0.5)) : 0;
+            // (the men really go: whole companies leave your army to march with the rising, and come back when it ends)
+            const lent = join ? PeasantRevolts._lend(player, rv, sit.armyStrength, _num(D.share, 0.5)) : { units: [], strength: 0 };
+            const add = lent.strength;
             if (join) {
                 rv.strength += add;
-                rv.joinedBy = { name: player.name || 'a lord', strength: add, day };
+                rv.joinedBy = { name: player.name || 'a lord', strength: add, units: lent.units.length, day };
             }
             spare(Math.max(1, rv.startDay + _num(C.march.maxDays, 180) - day + 1));
+            const cos = `${lent.units.length} ${lent.units.length === 1 ? 'company' : 'companies'}`;
             const text = join
-                ? `You bring your men to ${L}'s rising (+${add} strength). The commons cheer a lord who stands with them.`
+                ? `You send ${cos} of your men to march with ${L}'s rising (+${add} strength). The commons cheer a lord who stands with them; your men come back to you when the rising is over.`
                 : `You swear to ${L} that you are with the commons. They let you go, and will leave you be while the rising lasts.`;
             PeasantRevolts._record(world, st, rv, join ? 'joined' : 'sworn', `${player.name || 'A traveller'} ${join ? 'brings soldiers to' : 'swears to'} the rising of ${L}.`);
             return done(join ? 'joined' : 'sworn', join ? '🔥 You Join the Rising' : '✊ Sworn to the Cause', text, 'warning');
@@ -1503,7 +1707,7 @@ export const PeasantRevolts = {
                 PeasantRevolts._record(world, st, rv, 'parleyed', text);
                 return done('talked', '🗣️ They Go Home', text, 'success');
             }
-            rv.strength *= _num(C.player.parley.emboldened, 1.2);
+            rv.strength += PeasantRevolts._enlist(world, rv, rv.strength * (_num(C.player.parley.emboldened, 1.2) - 1));
             return { fallOn: true, lead: `${L} spits at your promises: "We want bread, not words!"` };
         }
         if (choice === 'rebelConcede' && hated && rv.against !== 'ai') {

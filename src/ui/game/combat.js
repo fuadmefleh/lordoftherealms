@@ -133,7 +133,7 @@ export function _showFoodPurchaseModal(pathLen, foodCount, tile, targetHex) {
         <div style="font-size: 32px; margin-bottom: 8px;">🍽️</div>
         <h3 style="margin: 0 0 6px; font-family: var(--font-display); color: var(--gold); letter-spacing: 2px; text-transform: uppercase;">Low on Food</h3>
         <p style="color: var(--text-secondary); font-size: 13px; margin: 0 0 14px; line-height: 1.5;">
-            Your journey is <span style="color:#4fc3f7;">${pathLen} tiles</span> but you only have
+            Your journey is <span style="color:#4fc3f7;">${pathLen} night${pathLen === 1 ? '' : 's'}</span> but you only have
             <span style="color:${foodCount === 0 ? '#f44336' : '#ff9800'};">${foodCount} food</span>.
             You need <span style="color:#ff9800;">${deficit} more</span> to avoid starving.
         </p>

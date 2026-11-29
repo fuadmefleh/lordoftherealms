@@ -351,17 +351,70 @@ export const CrownSuccession = {
         const royal = Array.isArray(data.children)
             ? data.children.filter(c => c && c.isAlive !== false && _num(c.age) >= 16).sort((a, b) => _num(b.age) - _num(a.age))[0] : null;
         if (royal) prep.pretender = { name: Characters.getFullName(royal), firstName: royal.firstName, dynasty: royal.dynasty || dyn, gender: royal.gender, age: _num(royal.age), culture: royal.culture || k.culture, charId: royal.id };
-        if (!prep.pretender) {
-            let ch = null;
-            Utils.withRng(_rng(world, `pretender:${k.id}`), () => { ch = Characters.generateCharacter({ culture: k.culture, age: Utils.randInt(22, 45), dynasty: dyn, gender: 'male' }); });
-            prep.pretender = { name: Characters.getFullName(ch), firstName: ch.firstName, dynasty: dyn, gender: ch.gender, age: ch.age, culture: ch.culture, charId: null };
-        }
+        // (one found before is still the one, while they live where they were found)
+        if (prep.pretender && !royal && !CrownSuccession._bloodLives(world, prep.pretender)) prep.pretender = null;
+        // Else a kinsman of the blood the world really keeps: one raised at another
+        // court, else a townsperson of the old name; with none, the line has no claimant
+        if (!prep.pretender) prep.pretender = CrownSuccession._oldBlood(world, k, dyn);
+        if (!prep.pretender) return null;
         const joined = ctx ? (ctx.heirSpouseRoyalHere || ctx.rulerSpouseRoyalHere) : false;
         return {
             ...prep.pretender, dynasty: prep.pretender.dynasty || dyn,
             yearsHeld: Math.max(0, (day - _num(prep.heldSince != null ? prep.heldSince : r.since, day)) / CrownSuccession._Y()),
             quiet: !!(prep.quietUntil && prep.quietUntil > day), joined,
         };
+    },
+
+    /**
+     * A living kinsman of the old line (dynasty `dyn`) outside its own court:
+     * a royal of the name at another court, else a townsperson of the name
+     * (the realm's towns first), eldest first. Pure. → a pretender record or null
+     */
+    _oldBlood(world, k, dyn) {
+        if (!world || !dyn) return null;
+        const abroad = [];
+        for (const o of world.kingdoms || []) {
+            if (!o || o === k || !o.isAlive || !o.characterData) continue;
+            const d = o.characterData;
+            for (const c of d.children || []) {
+                if (!c || c.isAlive === false || c.isPlayer || c === d.ruler || c.isRuler || c.dynasty !== dyn || _num(c.age) < 16) continue;
+                abroad.push({ c, o });
+            }
+        }
+        abroad.sort((a, b) => _num(b.c.age) - _num(a.c.age) || String(a.c.id).localeCompare(String(b.c.id)));
+        if (abroad.length) {
+            const { c, o } = abroad[0];
+            return { name: Characters.getFullName(c), firstName: c.firstName, dynasty: dyn, gender: c.gender, age: _num(c.age), culture: c.culture || k.culture, charId: c.id, abroadId: o.id };
+        }
+        const day = _day(world);
+        const own = Characters._rosters(world, k.id);
+        const all = own.concat(Characters._rosters(world).filter(x => !own.includes(x)));
+        for (const { s, folk } of all) {
+            const kin = folk.people.filter(p => p && p.died == null && !p.away && p.last === dyn && p.role !== 'child' && Characters._folkAge(p, day) >= 16)
+                .sort((a, b) => a.born - b.born || a.id - b.id);
+            if (!kin.length) continue;
+            const p = kin[0];
+            return {
+                name: `${p.first} ${p.last}`, firstName: p.first, dynasty: dyn, gender: p.gender, age: Characters._folkAge(p, day),
+                culture: folk.culture || s.culture || k.culture, charId: null, folk: { q: folk.q, r: folk.r, pid: p.id, town: s.name || null },
+            };
+        }
+        return null;
+    },
+
+    /** Is a pretender found abroad or in a town still alive where they were found? */
+    _bloodLives(world, pr) {
+        if (!pr) return false;
+        if (pr.folk) {
+            const f = Characters.folkOf(world, { folk: pr.folk });
+            return !!(f && f.p.died == null && !f.p.away);
+        }
+        if (pr.abroadId != null) {
+            const o = Throne._kingdom(world, pr.abroadId);
+            const c = o && o.characterData && (o.characterData.children || []).find(x => x && x.id === pr.charId);
+            return !!(c && c.isAlive !== false);
+        }
+        return pr.charId == null; // (an older save's kinsman, kept)
     },
 
     // ── Claimants and standing ──────────────────────────────────
@@ -907,13 +960,48 @@ export const CrownSuccession = {
             if (royal) {
                 k.characterData.children = k.characterData.children.filter(c => c !== royal);
                 ch = royal;
-            } else ch = Characters.generateCharacter({ culture: p.culture || k.culture, age: Math.max(16, _num(p.age, 30)), dynasty: p.dynasty || undefined, gender: p.gender || 'male', name: p.firstName || undefined });
+            } else ch = CrownSuccession._takeBlood(world, k, p);
+            if (!ch) ch = Characters.inventGentry(world, k, { age: Math.max(16, _num(p.age, 30)), dynasty: p.dynasty || undefined, gender: p.gender || 'male', name: p.firstName || undefined }, 'pretender');
             prep.pretender = null;
         } else {
+            // A foreign crown's claimant: one of its own royal blood (a younger son or
+            // daughter first), who leaves that court to reign here
             const realm = Throne._kingdom(world, cl.realmId || cl.ref);
-            ch = Characters.generateCharacter({ culture: (realm && realm.culture) || k.culture, age: Utils.randInt(25, 45), dynasty: (realm && realm.characterData && realm.characterData.dynasty && realm.characterData.dynasty.name) || undefined });
+            const cand = realm ? Characters.gentryCandidates(world, realm, { purpose: 'claimant', minAge: 16, maxAge: 70, sources: ['kin'] })
+                .sort((a, b) => (Characters._freeRoyal(realm, b.char) ? 1 : 0) - (Characters._freeRoyal(realm, a.char) ? 1 : 0))[0] : null;
+            if (cand) {
+                ch = cand.char;
+                const d = realm.characterData;
+                d.children = (d.children || []).filter(c => c !== ch);
+                if (d.spouse === ch) d.spouse = null;
+                ch.cameFrom = { kingdomId: realm.id, day: _day(world), why: 'claimant' };
+            } else {
+                ch = Characters.inventGentry(world, k, { age: 25 + Math.floor(_rng(world, `claimant:${k.id}`)() * 21), dynasty: (realm && realm.characterData && realm.characterData.dynasty && realm.characterData.dynasty.name) || undefined, culture: (realm && realm.culture) || k.culture }, 'claimant');
+            }
         }
         return ch;
+    },
+
+    /** The pretender's own person, brought to the throne: from the court abroad or their town. → character or null */
+    _takeBlood(world, k, pr) {
+        if (pr.abroadId != null && pr.charId != null) {
+            const o = Throne._kingdom(world, pr.abroadId);
+            const d = o && o.characterData;
+            const c = d && (d.children || []).find(x => x && x.id === pr.charId && x.isAlive !== false);
+            if (c) {
+                d.children = d.children.filter(x => x !== c);
+                c.cameFrom = { kingdomId: o.id, day: _day(world), why: 'pretender' };
+                c.kingdomId = k.id;
+                return c;
+            }
+        }
+        if (pr.folk) {
+            const f = Characters.folkOf(world, { folk: pr.folk });
+            if (f && f.p.died == null && !f.p.away) {
+                return Characters.takeGentry(world, k, { kind: 'folk', folk: f.folk, p: f.p, s: f.s, age: Characters._folkAge(f.p, _day(world)) }, 'pretender');
+            }
+        }
+        return null;
     },
 
     /** A brother who wins a crown leaves the household (he reigns now). */
@@ -1082,8 +1170,10 @@ export const CrownSuccession = {
         else k.ruler = Characters.getFullName(ch);
         if (k.lord) k.lord.name = k.ruler;
         KingdomNavy.ensure(k);
-        // The new crown's first chests: its own towns' first taxes (no coin from nowhere)
+        // The new crown's first chests: its own towns' first taxes (no coin from nowhere —
+        // nor in its royal bank, which Kingdom.create stocks for a realm of the world's making)
         k.treasury = 0;
+        if (k.royalBank) k.royalBank.treasury = 0;
         Economy.crownRaise(k, world, 300, 0.2);
         if (typeof world.invalidateSettlements === 'function') world.invalidateSettlements();
         return k;

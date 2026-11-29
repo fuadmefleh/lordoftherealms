@@ -105,3 +105,25 @@ describe('hiring the tradesmen', () => {
         expect(player.inventory.bread).toBeGreaterThan(0);
     });
 });
+
+describe('what is owed you, on the panels', () => {
+    it('the tradesmen\'s panel lists refunds a short town owes; the office panels the crown\'s arrears', async () => {
+        const { ActionMenu } = await import('../ui/actionMenu.js');
+        const { Titles } = await import('../systems/titles.js');
+        const game = atTown('town');
+        const { player, s } = game;
+        const panels = [];
+        game.ui = { showCustomPanel: (title, html) => panels.push({ title, html }), showNotification() {}, hideCustomPanel() {} };
+        player.commissionRefundsOwed = [{ q: s.q, r: s.r, town: s.name, amount: 42 }];
+        ActionMenu.showCommissions(game);
+        expect(panels.pop().html).toMatch(/Refunds owed you: <b>42 gold<\/b>/);
+        delete player.commissionRefundsOwed;
+        ActionMenu.showCommissions(game);
+        expect(panels.pop().html).not.toMatch(/Refunds owed you/);
+        // the crown's arrears of office pay
+        player.titlePayOwed = { [player.allegiance ?? '_']: 37 };
+        expect(Titles.payOwed(player)).toBe(37);
+        ActionMenu.showSeekTitleMenu(game, game.world.getTile(s.q, s.r));
+        expect(panels.pop().html).toMatch(/Arrears of pay: the crown owes you <b[^>]*>37 gold<\/b>/);
+    }, 120000);
+});

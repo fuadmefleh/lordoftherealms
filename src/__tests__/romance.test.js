@@ -54,6 +54,13 @@ function bareFolk() {
 beforeEach(() => { DataLoader._gamedata = { ...DATA, romance: { ...DATA.romance } }; });
 afterAll(() => { DataLoader._gamedata = saved; });
 
+// (a town's own story alone: no one moving between the towns — the matches met elsewhere and those
+// who leave are moved once every town has lived the day, which a town caught up at once only meets on entry)
+function isolate() {
+    const T = DataLoader._gamedata.townsfolk;
+    DataLoader._gamedata.townsfolk = { ...T, marriage: { ...T.marriage, outsiderChance: 0 }, departure: { ...T.departure, chance: 0, crowdedChance: 0 } };
+}
+
 describe('Romance — attraction', () => {
     it('follows compatibility: age, temper, station and old grudges', () => {
         const world = makeWorld();
@@ -313,6 +320,7 @@ describe('Romance — the player\'s part', () => {
 
 describe('Romance — determinism and saves', () => {
     it('the same seed tells the same love stories, lived daily or caught up at once', () => {
+        isolate();
         const w1 = seeded(33);
         liveUntil(w1, 1 + 3 * Y);
         const w2 = seeded(33);

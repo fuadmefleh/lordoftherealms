@@ -447,7 +447,14 @@ export const Landings = {
         Ledger.record(player, 'holdings', -q.cost);
         const s = tile.settlement;
         s.colony.landfall = { day: _day(world), shipId: q.ship.id };
-        s.population = _num(s.population) + L.settlers;
+        // The first settlers are the ship's own people — hands who sign off to stay ashore
+        // (out of her crew: as many as she has, up to L.settlers), not people from nowhere
+        const aboard = Math.max(0, Math.floor(_num(Ships.getCrew(q.ship))));
+        const settlers = Math.min(_num(L.settlers), aboard);
+        if (settlers > 0) {
+            q.ship.crew = aboard - settlers;
+            s.population = _num(s.population) + settlers;
+        }
         // A boat-load of the founding stores comes ashore with them
         let left = L.supplies;
         const landed = {};
@@ -461,9 +468,9 @@ export const Landings = {
         Ships._useFerry(q.ship, world, L.supplies - left);
         const st = Landings.ensure(player);
         st.stats.landfalls++;
-        const text = `${res.name} is founded where your boats came ashore: ${L.settlers} settlers and ${Object.entries(landed).map(([g, n]) => `${n} ${_label(g)}`).join(', ')} landed. Build a jetty there so ships can berth.`;
+        const text = `${res.name} is founded where your boats came ashore: ${settlers} of her crew and ${Object.entries(landed).map(([g, n]) => `${n} ${_label(g)}`).join(', ')} landed. Build a jetty there so ships can berth.`;
         Landings._log(player, world, text);
-        return { success: true, name: res.name, landed, settlers: L.settlers, cost: q.cost, text };
+        return { success: true, name: res.name, landed, settlers, cost: q.cost, text };
     },
 
     /** Move `n` of a good out of a ship's hold into a colony's stores. */

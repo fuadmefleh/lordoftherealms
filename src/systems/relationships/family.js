@@ -25,6 +25,13 @@ import { CrownSuccession } from '../crownSuccession.js';
 import { MaimMarks } from '../maimMarks.js';
 // (the law of fratricide: the new ruler's brothers condemned or caged at the succession, systems/fratricide.js; run time only)
 import { Fratricide } from '../fratricide.js';
+// (the late ruler's own affairs end with them: their vows, guild seats, the thieves' oath, their offices' tallies)
+import { Devotion } from '../devotion.js';
+import { Guilds } from '../guilds.js';
+import { Underworld } from '../underworld.js';
+import { Titles } from '../titles.js';
+import { FarHire } from '../farHire.js';
+import { RivalHouses } from '../rivalHouses.js';
 
 Object.assign(Relationships, {
     // ────────────────────────────────────────────────────────────────────
@@ -80,13 +87,18 @@ Object.assign(Relationships, {
     //  Marriage
     // ────────────────────────────────────────────────────────────────────
     /**
-     * Spend House Prestige to arrange a prestigious match: a noble of this
-     * settlement, already well-disposed toward you, joins the people you can
-     * court. Marrying them later brings extra renown and standing.
+     * Spend House Prestige to arrange a prestigious match: a real noble —
+     * an unwed townsperson of noble birth in this town or the nearest towns
+     * (settlement.folk, FarHire.towns), else a grown, unpromised child of a
+     * rival House — already well-disposed toward you, joins the people you
+     * can court. Marrying them later brings extra renown and standing.
+     * Nobody is made up: with no one free, nothing is paid.
      */
     arrangeNobleMatch(player, tile, world) {
         if (player.spouse) return { success: false, reason: 'You are already married.' };
         if (!tile || !tile.settlement) return { success: false, reason: 'Matches are arranged in a settlement.' };
+        const cand = Relationships.nobleMatchCandidate(player, tile, world);
+        if (!cand) return { success: false, reason: 'No noble of marriageable age is free to wed, here or in the towns nearby.' };
         const paid = House.arrangePrestigiousMarriage(player, world, {
             chronicle: `${player.house ? player.house.name : 'The House'} arranges a noble match in ${tile.settlement.name}.`,
             tags: ['marriage'],
@@ -94,15 +106,115 @@ Object.assign(Relationships, {
         if (!paid.success) {
             return { success: false, reason: paid.reason === 'Not enough Prestige' ? `Need ${paid.cost} Prestige (have ${paid.have}).` : paid.reason };
         }
-        const npc = Relationships.generateNPC(tile.settlement, world);
+        let npc = null;
+        if (cand.kind === 'folk') {
+            const res = Relationships.fromTownsperson(player, world, cand.folk, cand.p, cand.settlement);
+            if (!res || !res.success) return { success: false, reason: (res && res.reason) || 'The match came to nothing.' };
+            npc = res.npc;
+        } else {
+            npc = Relationships.fromRivalChild(world, cand.rival, cand.child, tile.settlement);
+        }
         npc.occupation = 'noble';
         npc.noble = true;
-        npc.attraction = Math.max(npc.attraction || 0, 90);
         npc.metDay = world ? world.day : 0;
         const rel = Relationships.getRelationship(player, npc.id);
         rel.affection = Math.max(rel.affection || 0, 60);
         rel.score = Math.max(rel.score || 0, 40);
-        return { success: true, npc };
+        return { success: true, npc, from: cand.town || null };
+    },
+
+    /**
+     * The best real noble for the player to be matched with: the nearest
+     * unwed townsperson of noble birth of the other sex and of an age
+     * (closest in years), else a rival House's grown unpromised child.
+     * → { kind: 'folk', folk, p, settlement, town } | { kind: 'rival', rival, child, town } | null.
+     */
+    nobleMatchCandidate(player, tile, world) {
+        if (!player || !tile || !tile.settlement || !world) return null;
+        const want = player.gender === 'female' ? 'male' : 'female';
+        const myAge = Number.isFinite(player.age) ? player.age : 25;
+        const day = (world && world.day) || 0;
+        const hs = Relationships._getHeirSettings();
+        const minAge = Math.max(16, Number(hs.minAgeToPlay) || 16);
+        const maxAge = Math.max(minAge + 10, myAge + 15);
+        const fit = (folk, p) => {
+            if (!p || p.role !== 'noble' || p.gender !== want || !Townsfolk.isHere(p) || p.farCall || p.wedHouse) return false;
+            if (Relationships._folkSpouse(folk, p) || !Relationships.canKnow(folk, p, world).ok) return false;
+            const age = Townsfolk.age(p, day);
+            if (age < minAge || age > maxAge) return false;
+            const known = Relationships.npcForPerson(folk, p);
+            return !(known && (known.isMarried || known.isAlive === false));
+        };
+        const s = tile.settlement;
+        if (!s.folk && typeof Townsfolk.seed === 'function') {
+            try { Townsfolk.seed(s, world, { q: tile.q, r: tile.r }); } catch (e) { /* no roster to ask */ }
+        }
+        const towns = [];
+        if (s.folk && Array.isArray(s.folk.people)) towns.push({ folk: s.folk, s });
+        for (const t of FarHire.towns(world, tile.q, tile.r)) towns.push({ folk: t.at.folk, s: t.at.s });
+        for (const t of towns) {
+            const pool = t.folk.people.filter(p => fit(t.folk, p))
+                .sort((a, b) => Math.abs(Townsfolk.age(a, day) - myAge) - Math.abs(Townsfolk.age(b, day) - myAge) || (a.id > b.id ? 1 : -1));
+            if (pool.length) return { kind: 'folk', folk: t.folk, p: pool[0], settlement: t.s, town: t.s.name };
+        }
+        // A rival House's son or daughter, grown and promised to no one
+        const rivals = (player.house && player.house.rivals) || {};
+        const kids = [];
+        for (const kid of Object.keys(rivals).sort()) {
+            const rv = rivals[kid];
+            if (!rv || !rv.head || rv.cadet) continue;
+            for (const c of rv.head.children || []) {
+                if (!c || c.isAlive === false || c.wed || c.betrothed || c.captiveOf || c.gender !== want) continue;
+                if (!(Number(c.age) >= minAge && Number(c.age) <= maxAge)) continue;
+                kids.push({ rv, c, kid });
+            }
+        }
+        kids.sort((a, b) => Math.abs(a.c.age - myAge) - Math.abs(b.c.age - myAge) || String(a.c.firstName).localeCompare(String(b.c.firstName)));
+        if (kids.length) return { kind: 'rival', rival: kids[0].rv, child: kids[0].c, town: kids[0].rv.name || null };
+        return null;
+    },
+
+    /**
+     * The relationship NPC for a rival House's child (made once, found again
+     * after): their own name, age and sex; npc.rivalHouse links back to the
+     * record (wed → the rival's child is marked wed to you, Relationships.marry).
+     */
+    fromRivalChild(world, rival, child, settlement = null) {
+        const kid = rival.kingdomId != null ? rival.kingdomId : null;
+        const found = Relationships._npcs.find(n => n && n.rivalHouse && String(n.rivalHouse.kingdomId) === String(kid) && n.rivalHouse.first === child.firstName && n.isAlive !== false);
+        if (found) { found.age = Number(child.age) || found.age; return found; }
+        const npc = Relationships.generateNPC(settlement || { name: rival.name || 'abroad', kingdom: kid }, world);
+        npc.firstName = child.firstName;
+        npc.dynasty = RivalHouses.surname(rival);
+        npc.gender = child.gender;
+        npc.age = Number(child.age) || npc.age;
+        npc.noble = true;
+        npc.occupation = 'noble';
+        npc.rivalHouse = { kingdomId: kid, first: child.firstName, house: rival.name || null };
+        return npc;
+    },
+
+    /**
+     * The relationship NPC for a royal of a realm's blood (k.characterData's
+     * ruler or children): found again if the player already knows them, else
+     * made from the record itself — their name, dynasty, sex, age, culture —
+     * with npc.royal { kingdomId, charId, dynasty } linking back to it.
+     */
+    fromRoyal(world, kingdom, royal, settlement = null) {
+        if (!royal) return null;
+        const kid = kingdom ? kingdom.id : null;
+        const found = Relationships._npcs.find(n => n && n.royal && n.royal.charId != null && n.royal.charId === royal.id && String(n.royal.kingdomId) === String(kid));
+        const npc = found || Relationships.generateNPC(settlement || { name: (kingdom && kingdom.name) || 'abroad', kingdom: kid }, world);
+        npc.firstName = royal.firstName || npc.firstName;
+        npc.dynasty = royal.dynasty || npc.dynasty;
+        npc.gender = royal.gender === 'male' || royal.gender === 'female' ? royal.gender : npc.gender;
+        if (Number.isFinite(royal.age)) npc.age = royal.age;
+        npc.culture = royal.culture || (kingdom && kingdom.culture) || npc.culture;
+        npc.occupation = 'noble';
+        npc.noble = true;
+        npc.royal = { kingdomId: kid, charId: royal.id != null ? royal.id : null, dynasty: royal.dynasty || null };
+        if (royal.isAlive === false) npc.isAlive = false;
+        return npc;
     },
 
     marry(player, npcId, world) {
@@ -116,6 +228,19 @@ Object.assign(Relationships, {
         player.marriageDay = world ? world.day : 0;
         npc.isMarried = true;
         npc.isRomantic = true;
+        // A rival House's child weds out of their House (no longer a match for anyone else: systems/betrothals.js)
+        if (npc.rivalHouse && player.house && player.house.rivals) {
+            const rv = player.house.rivals[npc.rivalHouse.kingdomId];
+            const rc = rv && rv.head && (rv.head.children || []).find(c => c && c.firstName === npc.rivalHouse.first && c.isAlive !== false);
+            if (rc) { rc.wed = player.firstName || player.name || 'you'; rc.wedPlayer = true; delete rc.betrothed; }
+        }
+        // A royal weds out of their court: the crown counts them married (Throne.royalMatchCandidates, CrownMatches)
+        if (npc.royal && npc.royal.charId != null && world && typeof world.getKingdom === 'function') {
+            const k = world.getKingdom(npc.royal.kingdomId);
+            const d = k && k.characterData;
+            const rc = d && ((d.children || []).find(c => c && c.id === npc.royal.charId) || (d.ruler && d.ruler.id === npc.royal.charId ? d.ruler : null));
+            if (rc) { rc.spouseId = 'player'; delete rc.betrothedTo; }
+        }
         // A townsperson leaves home to wed (./folk.js)
         if (npc.folkUid && world) Relationships._syncOne(player, world, npc);
         rel.affection = Math.max(rel.affection, 80);
@@ -181,6 +306,25 @@ Object.assign(Relationships, {
         if (player.house && npc) House._chronicle(player.house, world, `${player.name} and ${npc.firstName} part; the marriage is ended.`, ['divorce']);
 
         return { success: true, exSpouse: npc };
+    },
+
+    /**
+     * The player's spouse is dead (of age, in town, on the road at their
+     * side): the marriage ends, the player is free to wed again, and the
+     * Annals tell it (tag 'widowed': systems/annals.js, mail). Idempotent —
+     * a second caller for the same death finds the player already widowed.
+     * → a notice ({ icon, title, text, type }) for the caller to show, or null.
+     */
+    widow(player, world, npc, cause = null) {
+        if (!player || !npc || player.spouse !== npc.id) return null;
+        player.spouse = null;
+        player.marriageDay = null;
+        // (the spouse's realm no longer counts you as kin: NPCLords.getLordOpinion)
+        player.marriageAllianceKingdom = null;
+        npc.isMarried = false;
+        const word = npc.gender === 'male' ? 'husband' : 'wife';
+        if (player.house) House._chronicle(player.house, world, `${npc.firstName}, ${word} of ${player.name}, dies${cause ? ` ${/^(in|on|at|of|fighting|against)/.test(cause) ? cause : `of ${cause}`}` : ''}.`, ['widowed']);
+        return { icon: '🕯️', title: `Widowed`, text: `${npc.firstName}, your ${word}, is dead. You are free to marry again, in time.`, type: 'error' };
     },
 
     // ────────────────────────────────────────────────────────────────────
@@ -404,11 +548,7 @@ Object.assign(Relationships, {
                 }
                 const rel = player.relationships && player.relationships[npc.id];
                 if (player.spouse === npc.id || (rel && rel.score >= 20)) deaths.push(npc);
-                if (player.spouse === npc.id) {
-                    player.spouse = null;
-                    player.marriageDay = null;
-                    if (player.house) House._chronicle(player.house, world, `${npc.firstName}, ${npc.gender === 'male' ? 'husband' : 'wife'} of ${player.name}, dies of old age.`, ['widowed']);
-                }
+                if (player.spouse === npc.id) Relationships.widow(player, world, npc, 'old age');
             }
         }
 
@@ -473,6 +613,20 @@ Object.assign(Relationships, {
      * Returns the transformed player data
      */
     /**
+     * A real townsperson to be the spouse of a match the world kept no record
+     * of: one of rank of the match's realm (a noble first), unwed, of the other
+     * sex, nearest the child's age. → { folk, p, settlement } or null
+     */
+    _matchFolk(world, k, child) {
+        if (!k || !child) return null;
+        const gender = child.gender === 'female' ? 'male' : 'female';
+        const cand = Characters.gentryCandidates(world, k, {
+            purpose: 'match', gender, unwed: true, minAge: 16, maxAge: 80, near: Number(child.age) || 20, sources: ['folk'],
+        }).find(c => !c.p.wedHouse && !c.p.promised);
+        return cand ? { folk: cand.folk, p: cand.p, settlement: cand.s } : null;
+    },
+
+    /**
      * The heir's match (alliance or royal, made while they were a child of the
      * House) becomes the new ruler's spouse: a real NPC, with the spouse's
      * realm counting the House as kin, as a marriage made in person does.
@@ -480,6 +634,7 @@ Object.assign(Relationships, {
     _seatHeirSpouse(player, child, world) {
         const sp = child && child.upbringing && child.upbringing.spouse;
         if (!sp || !world) return null;
+        const settings = Relationships._getHeirSettings();
         // A match made in town (Heirs.marryTownsperson): the townsperson themself
         if (sp.kind === 'local' && sp.folkUid) {
             const f = Relationships.folkPerson(world, sp.folkUid);
@@ -515,12 +670,62 @@ Object.assign(Relationships, {
         const k = sp.kingdomId && typeof world.getKingdom === 'function' ? world.getKingdom(sp.kingdomId) : null;
         const home = k && k.capital ? world.getTile(k.capital.q, k.capital.r) : null;
         const settlement = (home && home.settlement) || { name: sp.kingdomName || 'abroad', kingdom: sp.kingdomId || null };
-        const npc = Relationships.generateNPC(settlement, world);
-        const [first, ...rest] = String(sp.name || npc.firstName).split(' ');
-        npc.firstName = first;
-        if (rest.length && sp.kind === 'royal') npc.dynasty = rest.join(' ');
-        npc.gender = child.gender === 'female' ? 'male' : 'female';
-        npc.age = Math.max(16, (child.age || 18) + Utils.randInt(-3, 3));
+        // A promised townsperson (systems/betrothals.js: a lord's child, a noble of a
+        // realm) — else, for a match the world keeps no record of (an older save's
+        // "nobility"), a real noble of that realm's towns: the very person is the spouse
+        if (sp.kind !== 'royal' && !sp.rivalChild) {
+            const f = sp.folkUid ? Relationships.folkPerson(world, sp.folkUid) : Relationships._matchFolk(world, k, child);
+            if (f && f.p.died == null) {
+                const houseName = (player.house && player.house.name) || 'the House';
+                // (an away one's purse is in no count — systems/coinCensus.js: their heir's or their town's now)
+                if (!f.p.away) Townsfolk.leavePurse(f.folk, f.p, world, world.day || 1);
+                if (!f.p.away) f.p.away = { d: (world.day || 1), to: `wed into ${houseName}`, withPlayer: 'house' };
+                f.p.wedHouse = true;
+                delete f.p.promised;
+                sp.folkUid = `${f.folk.q},${f.folk.r}#${f.p.id}`;
+                const res = Relationships.fromTownsperson(null, world, f.folk, f.p, f.settlement);
+                if (res && res.success) {
+                    const npc = res.npc;
+                    npc.isMarried = true;
+                    npc.marriedTo = null;
+                    npc.noble = true;
+                    npc.royal = false;
+                    player.spouse = npc.id;
+                    player.marriageDay = sp.day != null ? sp.day : ((world && world.day) || 0);
+                    const fx = Relationships.getMarriageEffects();
+                    player.marriageAllianceKingdom = fx.allianceWithSpouseKingdom && sp.kingdomId ? sp.kingdomId : null;
+                    const rel = Relationships.getRelationship(player, npc.id);
+                    rel.affection = Math.max(rel.affection || 0, 60);
+                    rel.romantic = true;
+                    return npc;
+                }
+            }
+        }
+        // The very person of the match where the world keeps them: a royal of that
+        // crown's blood (k.characterData), a rival House's child; else (a realm's
+        // nobility, no one's record) one made to the match's own particulars
+        const d = k && k.characterData;
+        const royalRec = sp.kind === 'royal' && d && sp.royalId != null
+            ? ((d.children || []).find(c => c && c.id === sp.royalId) || (d.ruler && d.ruler.id === sp.royalId ? d.ruler : null)) : null;
+        const rv = sp.rivalChild && player.house && player.house.rivals ? player.house.rivals[sp.kingdomId] : null;
+        const rivalRec = rv && rv.head ? (rv.head.children || []).find(c => c && c.firstName === sp.rivalChild && c.isAlive !== false) : null;
+        const real = royalRec ? Relationships.fromRoyal(world, k, royalRec, settlement)
+            : rivalRec ? Relationships.fromRivalChild(world, rv, rivalRec, settlement) : null;
+        if (real && real.isAlive === false) return null;
+        if (royalRec) royalRec.spouseId = 'player';
+        if (rivalRec) { rivalRec.wed = child.firstName; rivalRec.wedPlayer = true; }
+        const npc = real || Relationships.generateNPC(settlement, world);
+        if (!real) {
+            // (the rare match whose person the world no longer keeps anywhere: logged)
+            Characters.invented.push({ day: (world && world.day) || 0, kingdomId: sp.kingdomId || null, why: `heir's spouse (${sp.kind || 'match'})` });
+            const [first, ...rest] = String(sp.name || npc.firstName).split(' ');
+            npc.firstName = (sp.their && sp.their.first) || first;
+            if (rest.length && sp.kind === 'royal') npc.dynasty = rest.join(' ');
+            npc.gender = child.gender === 'female' ? 'male' : 'female';
+            npc.age = sp.their && Number.isFinite(sp.their.age)
+                ? Math.max(16, sp.their.age + Math.floor(Math.max(0, ((world && world.day) || 0) - (sp.day || 0)) / (settings.daysPerYear || 120)))
+                : Math.max(16, (child.age || 18) + Utils.randInt(-3, 3));
+        }
         npc.isMarried = true;
         npc.noble = true;
         // A royal spouse keeps the link every reader expects (Throne claims by marriage,
@@ -696,6 +901,11 @@ Object.assign(Relationships, {
         player.heir = null;
         // The late ruler's errands end with them (a survey in hand, cartography/charting.js)
         player.autoChart = null;
+        // ...and the rest of what was theirs alone: the cell, the oath to an army, a sellsword's
+        // contract, vows, the trades' and the thieves' ranks, the tallies of their own learning
+        const lateAffairs = Relationships._endLateRulersAffairs(player, world, child, { oldName, reputationShare: opts.reputationShare != null ? opts.reputationShare : settings.inheritanceReputationPercent });
+        // The heir's own promise: wed now if both are of an age, else broken off cleanly (systems/betrothals.js)
+        const betrothal = Betrothals.onHeirSeated(player, world, child, { regency: minorReign });
 
         // Remove this child from children, keep others as siblings (marked: they
         // are not the new ruler's own children, and don't count against having them)
@@ -803,7 +1013,105 @@ Object.assign(Relationships, {
             highCrowns,
             crown,
             fratricide,
+            lateAffairs,
+            betrothal,
         };
+    },
+
+    /**
+     * The late ruler's own affairs end with them (succeedAsHeir; also an
+     * abdication's or a cadet's handover): nothing here is the House's. The
+     * heir is not in the late ruler's cell nor chains, holds no commission
+     * nor sellsword's contract they never signed, is bound by no vow they
+     * never swore, and starts their own learning (practised skills, the
+     * trainings' XP, the crafting rank), record (crimes, the street's
+     * incidents, office tallies) and standing as a sellsword (a share of it,
+     * as reputation). Guild seats are not inherited: the heir is entered as
+     * an apprentice where the late ruler was a member, and a guildmaster's
+     * chair goes to a master of the town. The thieves' oath was theirs
+     * alone (Underworld.onSuccession). → { lines: [] } what was let go.
+     */
+    _endLateRulersAffairs(player, world, child, ctx = {}) {
+        const day = (world && world.day) || 0;
+        const oldName = ctx.oldName || 'the late ruler';
+        const lines = [];
+        // The cell and the chains (the charges lapse: systems/wanted.js _watchSuccession)
+        if (player.jailState || player.indenturedServitude) {
+            const where = (player.jailState && player.jailState.settlement) || (player.indenturedServitude && player.indenturedServitude.captor) || null;
+            player.jailState = null;
+            player.indenturedServitude = null;
+            player.lastJailRelease = { how: 'succession', day, settlement: typeof where === 'string' ? where : null };
+            lines.push(`${oldName}'s captivity ends with them`);
+        }
+        // An army's commission (as player/generalship.js _end writes it: the past record, the field command freed)
+        const c = player.commission && typeof player.commission === 'object' ? player.commission : null;
+        if (c) {
+            const k = world && typeof world.getKingdom === 'function' ? world.getKingdom(c.kingdomId) : null;
+            const ranks = (DataLoader._gamedata && DataLoader._gamedata.generalship && DataLoader._gamedata.generalship.ranks) || [];
+            const rd = ranks[Math.max(0, Math.min(ranks.length - 1, Math.floor(Number(c.rank) || 0)))] || null;
+            if (k) delete k.fieldCommand;
+            if (!Array.isArray(player.commissionPast)) player.commissionPast = [];
+            player.commissionPast.unshift({
+                kingdomId: c.kingdomId, kingdomName: c.kingdomName, rank: rd ? rd.name : null,
+                since: c.since, ended: day, how: 'succession', record: { ...(c.record || {}) },
+            });
+            if (player.commissionPast.length > 10) player.commissionPast.length = 10;
+            if (player.house) House._chronicle(player.house, world, `${oldName}'s commission in the army of ${c.kingdomName} ends with them; the men go back to the realm's host.`, ['war']);
+            lines.push(`the commission in the army of ${c.kingdomName}`);
+        }
+        player.commission = null;
+        // A sellsword's contract: the company's articles were signed by the late captain
+        if (player.activeContract) {
+            const ac = player.activeContract;
+            if (player.house) House._chronicle(player.house, world, `${oldName}'s contract${ac.name ? `, ${ac.name},` : ''} dies with them; the company comes home unpaid.`, ['war']);
+            lines.push(`the contract${ac.name ? ` (${ac.name})` : ''}`);
+        }
+        player.activeContract = null;
+        const share = Number.isFinite(ctx.reputationShare) ? ctx.reputationShare : 0.5;
+        if (player.mercRep && typeof player.mercRep === 'object') {
+            for (const kid of Object.keys(player.mercRep)) player.mercRep[kid] = Math.round((Number(player.mercRep[kid]) || 0) * share);
+        }
+        // Vows sworn (systems/devotion.js): the heir's faith stands, the oaths do not
+        if (player.devotion) Devotion.onSuccession(player, world, { oldName });
+        // The heir's own learning: practised skills they brought, else none; the trainings' XP and the bench's rank begin again
+        player.practiceSkills = child && child.practiceSkills && typeof child.practiceSkills === 'object' ? JSON.parse(JSON.stringify(child.practiceSkills)) : {};
+        delete player.swimPractice;
+        player.attrXp = {};
+        player.skillXp = {};
+        if (player.crafting && typeof player.crafting === 'object') player.crafting = { xp: 0, made: 0, failed: 0, masterworks: 0 };
+        // The record of crimes is the late ruler's (the crowns' charges lapse with them too)
+        player.criminalRecord = { pickpocket: 0, smuggling: 0 };
+        if (player.streetCrime && typeof player.streetCrime === 'object') player.streetCrime = { incidents: [], nextId: Number(player.streetCrime.nextId) || 1 };
+        // An office's duties are counted afresh for its new holder (systems/titles.js)
+        player.titleProgress = player.currentTitle ? Titles._resetProgress(player.currentTitle) : {};
+        // The craft guilds (systems/guilds.js): entered as an apprentice; a guildmaster's chair passes to a master of the town
+        const gst = player.guilds && typeof player.guilds === 'object' ? Guilds.state(player) : null;
+        if (gst) {
+            let seats = 0;
+            for (const m of Object.values(gst.memberships)) {
+                const t = world && typeof world.getTile === 'function' ? world.getTile(m.q, m.r) : null;
+                const s = t && t.settlement;
+                const g = s ? Guilds.guild(s, m.guild) : null;
+                if (g && g.master && g.master.player) {
+                    g.master = Guilds._newMaster(s, Guilds.def(m.guild), `${m.key}:m${day}`, day);
+                    seats++;
+                }
+                m.rank = 0;
+                m.standing = 0;
+                m.rankSince = day;
+                m.since = day;
+                m.candidate = false;
+                m.vote = null;
+            }
+            if (seats) lines.push(`${seats === 1 ? 'a guildmaster\'s chair' : `${seats} guildmasters' chairs`}`);
+            if (Object.keys(gst.memberships).length) Guilds._log(gst, world, `${oldName} is dead: ${player.firstName || 'the heir'} is entered on the guild rolls as an apprentice.`);
+        }
+        // The thieves' guild and the street crews (systems/underworld.js)
+        if (player.underworld) {
+            const uw = Underworld.onSuccession(player, world, { oldName });
+            if (uw && uw.line) lines.push(uw.line);
+        }
+        return { lines };
     },
 
     // ────────────────────────────────────────────────────────────────────

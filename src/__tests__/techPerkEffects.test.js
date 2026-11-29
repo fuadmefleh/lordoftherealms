@@ -116,7 +116,8 @@ describe('Naval Warfare and Lighthouse', () => {
 describe('Office perks', () => {
     it('Spymaster keeps freeInformants on the crown purse', () => {
         const informants = () => [1, 2, 3].map(i => ({ q: i, r: 0, upkeep: 10 }));
-        const world = { day: 1, getTile: () => null };
+        // (an informant needs a town to be in: a town gone leaves no one to pay)
+        const world = { day: 1, getTile: (q, r) => ({ q, r, settlement: { name: `Town${q}` } }) };
         const plain = { gold: 1000, intel: { informants: informants() } };
         expect(Tavern.processInformants(plain, world).cost).toBe(30);
         const spy = { gold: 1000, currentTitle: 'spymaster', intel: { informants: informants() } };
@@ -160,10 +161,12 @@ describe('Office perks', () => {
 
         expect(Titles.recordSurvey({ gold: 0 })).toBe(0);
         const carto = { gold: 0, currentTitle: 'royal_cartographer' };
-        const paid = Titles.recordSurvey(carto);
-        expect(paid).toBeGreaterThanOrEqual(10);
-        expect(paid).toBeLessThanOrEqual(30);
-        expect(carto.gold).toBe(paid);
+        // (no world to hand: nothing is paid yet — the commission is owed by the crown, settled at the day's end)
+        expect(Titles.recordSurvey(carto)).toBe(0);
+        const owed = Object.values(carto.titlePayOwed || {})[0];
+        expect(owed).toBeGreaterThanOrEqual(10);
+        expect(owed).toBeLessThanOrEqual(30);
+        expect(carto.gold).toBe(0);
     });
 });
 

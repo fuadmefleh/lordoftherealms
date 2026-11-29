@@ -680,7 +680,11 @@ export const Distribution = {
             return;
         }
         plan.warn = null;
-        const made = prop.outputDay === day && plan.lastDay !== day ? Math.max(0, Math.floor(_num(prop.lastOutput))) : 0;
+        let made = prop.outputDay === day && plan.lastDay !== day ? Math.max(0, Math.floor(_num(prop.lastOutput))) : 0;
+        // What it keeps of this good besides the store (property.held: made before a retooling
+        // and made again now, a load come home to a full store) goes by the plan too, as the
+        // store has room for it
+        if (plan.lastDay !== day) made += Distribution._unhold(player, prop, plan.good);
         plan.lastDay = day;
         const legs = [...plan.shares, plan.rest];
         if (made > 0) {
@@ -696,6 +700,24 @@ export const Distribution = {
             const same = leg.dest.q === plan.q && leg.dest.r === plan.r;
             if (same || Distribution._due(plan, leg, day)) Distribution._send(world, player, plan, leg, tile, prop, same, out);
         }
+    },
+
+    /**
+     * Units of `good` a property keeps by good (property.held) moved into its
+     * store, as its room allows, to be sent by the plan. → units moved
+     */
+    _unhold(player, prop, good) {
+        const held = _obj(prop && prop.held);
+        const have = held ? Math.floor(_num(held[good])) : 0;
+        if (!(have > 0)) return 0;
+        const room = Math.max(0, Math.floor(PlayerEconomy.getStorageCapacity(player, prop) - _num(prop.storage)));
+        const n = Math.min(have, room);
+        if (!(n > 0)) return 0;
+        prop.storage = _num(prop.storage) + n;
+        held[good] = have - n;
+        if (!(held[good] > 0)) delete held[good];
+        if (!Object.keys(held).length) delete prop.held;
+        return n;
     },
 
     _due(plan, leg, day) {
@@ -956,10 +978,7 @@ export const Distribution = {
         Reckoning.noteTrade(player, s, g, n, 'sell', earned);
         SettlementMarket.add(s, g, n);
         Guilds.onSale(player, s, g, n, earned, { tollPaid: true });
-        if (Seasons.priceGroup(g) === 'food') {
-            if (!s.economy) Economy.initSettlement(s);
-            s.economy.food = _num(s.economy.food) + n;
-        }
+        // (food once, on the stalls where the town buys and eats it — not also in its granary)
         player.gold = _c2(_num(player.gold) + earned);
         Ledger.record(player, 'distribution', earned);
         return { n, earned, duty, why: n < avail ? `${s.name} bought ${n} of ${avail} (its price or its purse ran out).` : null };
@@ -1025,7 +1044,7 @@ export const Distribution = {
         Distribution._log(player, world, text);
     },
 
-    /** Back home: into the store as it has room; the rest sold at the source's town; anything left is left with its merchants. */
+    /** Back home: into the store as it has room, the rest kept there by good (property.held); with no property to come home to, sold at the source's town, anything left with its merchants. */
     _home(world, player, st, c, out) {
         const plan = Distribution.plan(player, c.planId);
         const tile = Distribution._tile(world, c.from.q, c.from.r);
@@ -1036,6 +1055,9 @@ export const Distribution = {
             prop.storage = _num(prop.storage) + n;
             c.qty -= n;
         }
+        // (more than the store holds, or no longer its product: kept there all the same, by good —
+        // property.held, as a caravan's load come home — for the player to collect or sell)
+        if (c.qty > 0 && prop && !prop.underConstruction) c.qty -= PlayerEconomy.holdGoods(prop, c.good, c.qty);
         if (c.qty > 0) {
             const town = Distribution._sourceTown(world, tile, prop);
             if (town) {

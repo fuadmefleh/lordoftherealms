@@ -11,6 +11,7 @@ import { ActionMenu } from './_ref.js';
 import { Ports } from '../../systems/ports.js';
 import { Ships } from '../../systems/ships.js';
 import { Ferries } from '../../world/ferries.js';
+import { Passage } from '../../systems/passage.js';
 import { SettlementMarket } from '../../world/settlementMarket.js';
 import { esc, lede, chips, purse, rowList, price, card } from './uiKit.js';
 import { DayClock } from '../game/dayClock.js';
@@ -122,6 +123,18 @@ Object.assign(ActionMenu, {
                 work.yours > 0 ? { icon: '📦', name: `${Math.round(work.yours)} crates of yours over the quay`, desc: 'the dockers carry them between your hold and the warehouses', side: '' } : null,
                 work.trade > 0 ? { icon: '🚚', name: `${work.trade} loads of the town's trade`, desc: 'in and out at the last market turn', side: '' } : null,
             ], 'The quay');
+        }
+
+        // ── Passage on a merchant ship (systems/passage.js) ──
+        if (Passage.seaPort(world, q, r)) {
+            const P = Passage.current(player);
+            const dep = P ? null : Passage.departures(world, player).sea;
+            html += rowList([{
+                icon: '🎫', name: P ? `Your passage: ${esc(P.vessel)} to ${esc(P.to.name)}` : 'Book passage',
+                desc: P ? `${P.status === 'aboard' ? 'under way' : 'booked'} · about ${P.estDays} day${P.estDays === 1 ? '' : 's'}`
+                    : dep.list.length ? `${dep.list.length} ship${dep.list.length === 1 ? '' : 's'} sailing in the next days: a berth on deck or a cabin, to another port` : esc(dep.reason || 'No ship sails from here.'),
+                act: 'showPassage', args: ['sea'], side: '›',
+            }], 'Passage by sea');
         }
 
         // ── Ferries ──

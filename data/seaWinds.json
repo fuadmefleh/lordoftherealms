@@ -69,7 +69,7 @@
         "daylight": { "base": 0.5, "season": 0.18, "min": 0.3, "max": 0.72 }
     },
     "pilots": {
-        "_doc": "A local pilot hired at a port (systems/seaPassage.js hirePilot): his fee into the port's purse, by the town's size; he knows the waters within `radius` hexes of his port and takes the ship through them (risk × coast.pilot, and the planner no longer steers wide of them); aboard for the next voyage (put ashore at its end) or `days` days. Ports with a lighthouse send a pilot cutter out to a ship making for them: a harbour pilot for the last cutterReach hexes, `cutterDue` × the port's fee, taken from the purse if it holds it.",
+        "_doc": "A local pilot hired at a port (systems/seaPassage.js hirePilot): one of the port's old hands (oldHands: a hashed `share` of its townsfolk of `roles` or retired, aged minAge..maxAge, seasoned perYear of their grown years; the best seasoned not out with another ship), the fee into their own purse (a port with no roll: a name from `names`, the fee into the port's purse), by the town's size; he knows the waters within `radius` hexes of his port and takes the ship through them (risk × coast.pilot, and the planner no longer steers wide of them); aboard for the next voyage (put ashore at its end) or `days` days. Ports with a lighthouse send a pilot cutter out to a ship making for them: a harbour pilot for the last cutterReach hexes, `cutterDue` × the port's fee, taken from the purse if it holds it.",
         "byType": {
             "village": { "fee": 8, "radius": 5 },
             "town": { "fee": 15, "radius": 7 },
@@ -79,6 +79,7 @@
         "days": 30,
         "cutterReach": 4,
         "cutterDue": 0.5,
+        "oldHands": { "share": 0.35, "minAge": 24, "maxAge": 68, "roles": ["villager", "farmer", "merchant", "blacksmith_npc", "beggar"], "perYear": 0.8 },
         "names": ["Old Tam", "Ewan Saltbeard", "Mother Grell", "Bram Lead-and-Line", "Hob the Sounder", "Aske Fennick", "Morwen Tidewife", "Jory Pellow", "Sib Gannet", "Walt Harrow", "Nan Quayle", "Dace Mollock", "Ivo Brine", "Kit Rennard", "Hal Sheerwater", "Petra Lowe"]
     },
     "lighthouses": {

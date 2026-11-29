@@ -84,6 +84,8 @@
         "steel": { "perCapita": 0.00005, "days": 40, "spoil": 0.0, "cap": 3, "minType": "city" },
         "chainmail": { "perCapita": 0.00002, "days": 90, "spoil": 0.0, "cap": 3, "minType": "city" },
         "silver_jewellery": { "perCapita": 0.00002, "days": 90, "spoil": 0.0, "cap": 3, "minType": "city" },
+        "_enchanted_weapon": "Luxury arms (2026-11-28): the rune-etched blades of the old hoards. No craft makes one and no land yields one (no supply): a city's or capital's armourers hold the few the old world left (the target: the 0.05-a-day floor × 60 days, three), and every other comes from a real find — a delve, a saga beast's hoard, a drop — sold or fenced into a market. Tracked so a sack, a raid or a saga band can carry one off and a reward or bounty can be paid one out of a town's stock.",
+        "enchanted_weapon": { "perCapita": 0.0000005, "days": 60, "spoil": 0.0, "cap": 3, "minType": "city" },
         "resin":    { "perCapita": 0.0001, "days": 40, "spoil": 0.0, "cap": 4 },
         "tallow":   { "perCapita": 0.0002, "days": 30, "spoil": 0.002, "cap": 4 },
         "bow":      { "perCapita": 0.00006, "days": 60, "spoil": 0.0, "cap": 3 },
@@ -382,5 +384,7 @@
         { "max": 1.15, "label": "Steady", "color": "rgba(255,255,255,0.55)" },
         { "max": 1.6,  "label": "Scarce", "color": "#e67e22" },
         { "max": 99,   "label": "Dearth", "color": "#e74c3c" }
-    ]
+    ],
+    "_owedGoods": "Goods owed to the player that the packs cannot take (systems/goodsOwed.js): sold into the market where they are at sellShare of each unit's worth there (along the stock curve), its purse paying as far as it holds; what no one buys is left on the ground. Materials bought for works away from the packs come from the nearest market within `reach` hexes that holds them, the carters charging carriagePerLbHex per lb per hex (at least carriageMin).",
+    "owedGoods": { "sellShare": 0.7, "carriagePerLbHex": 0.01, "carriageMin": 2, "reach": 40 }
 }

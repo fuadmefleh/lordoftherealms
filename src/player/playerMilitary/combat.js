@@ -965,6 +965,13 @@ Object.assign(PlayerMilitary, {
                 const loot = PlayerInventory.addItems(player, goods);
                 inventoryLoot = coin > 0 ? { gold: coin, ...loot.added } : loot.added;
                 if (loot.full) lootLeftBehind = loot.dropped;
+                // (what the player carried off is gone from their packs; what was left on the
+                // field is found and carried to the nearest town's market — world/unitCrews.js)
+                for (const [id, n] of Object.entries(loot.added || {})) {
+                    const left = (Number(worldUnit.inventory[id]) || 0) - (Number(n) || 0);
+                    if (left > 0) worldUnit.inventory[id] = left;
+                    else delete worldUnit.inventory[id];
+                }
             }
 
             // Destroy the unit

@@ -3,6 +3,7 @@ import { PlayerEconomy } from './_ref.js';
 import { LossBook } from '../../systems/lossBook.js';
 import { TradePolicy } from '../../systems/tradePolicy.js';
 import { PlayerCoin } from '../playerCoin.js';
+import { GoodsOwed } from '../../systems/goodsOwed.js';
 import { Utils, Hex, WorldUnit, Technology, Infrastructure, PlayerInventory } from './_imports.js';
 
 Object.assign(PlayerEconomy, {
@@ -364,9 +365,16 @@ Object.assign(PlayerEconomy, {
                         if (dest) {
                             dest.inputStorage = (dest.inputStorage || 0) + qty;
                         } else {
-                            // Recipe changed en route — hand the goods to the player rather than
-                            // lose them (sold on the spot if the packs have no room)
-                            PlayerInventory.addOrSell(player, { [goodId]: qty }, PlayerCoin.payerHere(world, player, caravan.toPos));
+                            // Recipe changed en route: the goods are unloaded where the wagons stand —
+                            // into the store of the building they were sent to (held, by good), else
+                            // the packs if the player is there, else sold into the market there
+                            // (the coin to the player), what no one buys left on the ground
+                            const home = props.find(p => p.type === caravan.targetPropertyType) || props[0];
+                            if (home) PlayerEconomy.holdGoods(home, goodId, qty);
+                            else {
+                                const r = GoodsOwed.give(world, player, { [goodId]: qty }, { at: caravan.toPos, packs: PlayerEconomy.atProperty(player, targetTile) });
+                                caravan.unloaded = { ...(caravan.unloaded || {}), [goodId]: qty, line: GoodsOwed.line(r) };
+                            }
                         }
                     }
                     completed.push({ ...caravan, finalProfit: 0 });
@@ -441,14 +449,24 @@ Object.assign(PlayerEconomy, {
 
             PlayerCoin.pay(world, player, retoolingCost, PlayerEconomy.propertyTown(world, tile, prop) || { q: tile.q, r: tile.r }, 'worksBought');
 
-            // Return old input storage to player inventory
-            if (prop.inputStorage > 0 && prop.activeRecipe) {
-                const oldRecipe = PlayerEconomy.RECIPES[prop.activeRecipe];
-                if (oldRecipe) {
-                    // Returned to the packs, or sold off if there's no room for it
-                    PlayerInventory.addOrSell(player, { [oldRecipe.input]: prop.inputStorage }, PlayerCoin.payerHere(world, player, tile));
-                }
-                prop.inputStorage = 0;
+            // The old inputs come out of the hoppers: into the packs when the player is
+            // here (what won't fit sold into the market here, or left on the ground),
+            // else kept in the building's store, by good (property.held), to be collected
+            const here = PlayerEconomy.atProperty(player, tile);
+            const oldRecipe = prop.activeRecipe ? PlayerEconomy.RECIPES[prop.activeRecipe] : null;
+            if (prop.inputStorage > 0 && oldRecipe) {
+                if (here && world) GoodsOwed.give(world, player, { [oldRecipe.input]: prop.inputStorage }, { at: tile });
+                else if (here) PlayerInventory.addOrSell(player, { [oldRecipe.input]: prop.inputStorage });
+                else PlayerEconomy.holdGoods(prop, oldRecipe.input, prop.inputStorage);
+            }
+            prop.inputStorage = 0;
+            // ...and what it made stays what it is: the old output waits in the store by good
+            // (property.storage is the current product's), not turned into the new product
+            const newRecipe = PlayerEconomy.RECIPES[recipeId];
+            const oldOut = prop.produces || (oldRecipe && oldRecipe.output);
+            if (prop.storage > 0 && oldOut && newRecipe && newRecipe.output !== oldOut) {
+                PlayerEconomy.holdGoods(prop, oldOut, prop.storage);
+                prop.storage = 0;
             }
 
             // Set retooling downtime
@@ -471,7 +489,10 @@ Object.assign(PlayerEconomy, {
     depositToWorkshop(player, tile, goodId, amount) {
         if (!tile.playerProperty || !PlayerEconomy.isRecipeBuilding(tile.playerProperty.type)) return { success: false, reason: 'This property does not process goods' };
 
-        if (!player.inventory[goodId] || player.inventory[goodId] < amount) {
+        // (goods go into the hoppers by hand: the player must be there)
+        const away = PlayerEconomy.notHereReason(player, tile, tile.playerProperty);
+        if (away) return { success: false, reason: away, away: true };
+        if (!player.inventory || !player.inventory[goodId] || player.inventory[goodId] < amount) {
             return { success: false, reason: 'Not enough goods' };
         }
 

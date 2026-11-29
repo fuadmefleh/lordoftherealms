@@ -20,6 +20,7 @@ import { Harvests } from '../world/harvests.js';
 import { TownLabour } from '../world/townLabour.js';
 import { Seasons } from '../world/seasons.js';
 import { LandMarket } from '../systems/landMarket.js';
+import { EstateTenants } from '../systems/estateTenants.js';
 import { PuttingOut } from '../systems/puttingOut.js';
 import { MarketDynamics } from '../systems/marketDynamics.js';
 import { Ledger } from '../systems/ledger.js';
@@ -206,21 +207,28 @@ describe('rents, values and the tenants', () => {
         s.economy.gold = 100000;
         const rec = Estates.town(w, s.q, s.r);
         const holders = () => Object.values((w.estates && w.estates.holders) || {}).reduce((n, h) => n + ((h && h.purse) || 0), 0);
-        const gold0 = g.player.gold, town0 = s.economy.gold, held0 = holders();
+        // (the estates' tenant households' purses: systems/estateTenants.js)
+        const tenants = () => Object.values((w.estates && w.estates.estates) || {}).reduce((n, x) => n + EstateTenants.coin(x), 0);
+        const gold0 = g.player.gold, town0 = s.economy.gold, held0 = holders(), ten0 = tenants();
         LandMarket._townMonth(w, g.player, rec, w.day, { notices: [] });
         const got = g.player.gold - gold0;
         expect(got).toBeGreaterThan(0);
-        // The town pays the player's rent and (since 2026-11) its other landlords' too, all out of its coin
-        expect(town0 - s.economy.gold).toBeCloseTo(got + holders() - held0, 1);
-        expect(Ledger.today(g.player).income.estateRents).toBe(got);
+        // The town's market buys the tenants' crop; out of it they pay the player's rent and (since 2026-11) its
+        // other landlords' too, and keep a month's rent put by (since 2026-11-28): all of it the town's coin
+        expect(town0 - s.economy.gold).toBeCloseTo(got + holders() - held0 + tenants() - ten0, 1);
+        expect(e.ten.length).toBeGreaterThan(0);
+        expect(e.ten.reduce((n, h) => n + h.n, 0)).toBe(e.hh);
+        expect(Ledger.today(g.player).income.estateRents).toBeCloseTo(got, 5);
         // ...and never more than the crop's worth: a month's rent is a share of its gross
         const gross = Estates.output(w, e, s).gross * 30;
         expect(got).toBeLessThanOrEqual(gross * Estates.config().rent.capacity);
-        // A town without coin pays nothing
+        // A town without coin buys no crop: the rent is no more than what the tenants had put by
         s.economy.gold = 0;
+        const put = EstateTenants.coin(e);
         const g1 = g.player.gold;
         LandMarket._townMonth(w, g.player, rec, w.day + 30, { notices: [] });
-        expect(g.player.gold).toBe(g1);
+        expect(g.player.gold - g1).toBeLessThanOrEqual(put + 0.01);
+        expect(e.ten.some(h => h.owed > 0) || put >= e.ten.reduce((n, h) => n + (h.due || 0), 0)).toBe(true);
     });
 
     it('a coin rent falls into arrears in a bad year; a share of the crop follows it down', () => {
@@ -464,6 +472,9 @@ describe('the putting-out system', () => {
         g.player.q = s.q; g.player.r = s.r;
         g.player.gold = 5000;
         g.player.inventory.wool = 60;
+        // (goods weigh, since 2026-11-22 — core/inventory.js: the cloth comes home on a handcart,
+        // the 40 loaves and the wool past what a back carries)
+        g.player.inventory.handcart = 1;
         return { g, w, s, tile };
     }
 

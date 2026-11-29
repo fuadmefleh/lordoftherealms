@@ -4,12 +4,9 @@
 //   - in a town you hold, to one of two feuding families: sit in judgement and
 //     order the killers' kin to pay the bereaved their blood price.
 import { BloodFeuds } from '../../systems/bloodFeuds.js';
-import { NpcDisposition } from '../../systems/npcDisposition.js';
 import { InnerMap } from '../../world/innerMap.js';
 import { Utils } from '../../core/utils.js';
-import { dialogState } from './shared.js';
-import { _render } from './render.js';
-import { _animateDispositionChange } from './choices.js';
+import { dialogState, _say as _sayShared } from './shared.js';
 
 function _ctx() {
     const game = dialogState._game;
@@ -25,12 +22,7 @@ function _asked(action) {
 }
 
 function _say(c, action, said, reply, change = 0) {
-    dialogState._lines.push({ speaker: 'You', text: said, isNpc: false, _action: action });
-    dialogState._lines.push({ speaker: c.npc.name, icon: c.npc.icon, text: reply || '…', isNpc: true, _action: action });
-    dialogState._lineIndex = dialogState._lines.length - 1;
-    if (change) _animateDispositionChange(NpcDisposition.adjustDisposition(c.npc, change, c.player));
-    if (c.game.ui && typeof c.game.ui.updateStats === 'function') c.game.ui.updateStats(c.player, c.world);
-    _render();
+    _sayShared(action, said, () => ({ text: reply || '…', change, stats: true }), { social: 0 });
 }
 
 /** The choices for this conversation. */

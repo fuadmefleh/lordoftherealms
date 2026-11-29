@@ -1014,6 +1014,10 @@ export const Companions = {
         Relationships.removeFromTravelParty(player, npc.id);
         npc.isAlive = false;
         npc.diedDay = day;
+        npc.deathDay = day;
+        if (!npc.deathCause) npc.deathCause = how === 'sickness' ? (enemyName || 'sickness') : (enemyName ? `fighting ${enemyName}` : 'in battle');
+        // A spouse who falls at your side leaves you widowed, free to wed again (Relationships.widow)
+        const widowed = player && player.spouse === npc.id ? Relationships.widow(player, world, npc, npc.deathCause) : null;
         const c = Companions.ensure(npc);
         c.leftHow = 'fallen';
         c.leftDay = day;
@@ -1028,6 +1032,7 @@ export const Companions = {
         }
         Companions._notice(player, `🕯️ ${npc.firstName} has fallen`,
             `${name} fell${enemyName ? ` fighting ${enemyName}` : ' in battle'}. The party mourns.`, 'error');
+        if (widowed) Companions._notice(player, `${widowed.icon} ${widowed.title}`, widowed.text, widowed.type);
         if (player.house) {
             House._chronicle(player.house, world,
                 `${name}${c.devoted ? ', devoted companion,' : ''} fell${enemyName ? ` against ${enemyName}` : ' in battle'} at the side of ${player.house.name}, and was mourned.`,

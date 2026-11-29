@@ -32,6 +32,12 @@ export const PlayerWorks = {
             const rb = tile && tile.religiousBuilding;
             if (rb && rb.underConstruction) out.push({ kind: 'religious', rec: rb, q: ref.q, r: ref.r, name: rb.name, icon: rb.icon || '⛪', tile });
         }
+        // (and those raised to a world faith: systems/devotion.js temples)
+        for (const ref of (player.devotion && Array.isArray(player.devotion.temples) && player.devotion.temples) || []) {
+            const tile = world.getTile(ref.q, ref.r);
+            const rb = tile && tile.religiousBuilding;
+            if (rb && rb.underConstruction && rb.faithId === ref.faithId) out.push({ kind: 'religious', rec: rb, q: ref.q, r: ref.r, name: rb.name, icon: rb.icon || '⛪', tile });
+        }
         for (const ref of player.culturalBuildings || []) {
             const tile = world.getTile(ref.q, ref.r);
             const cb = tile && tile.culturalBuilding;

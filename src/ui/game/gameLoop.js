@@ -3,12 +3,15 @@
 // ============================================
 
 import { Camera, Renderer, Player, World, SaveLoad, Terrain, Banking, MarketDynamics, Taxation, Characters, Minimap, UI, Quests, Achievements, Technology, Relationships, Ships, Titles, Councils, InnerMap, InnerMapRenderer, InnerMapCharacters, InnerMapCombat, LightSystem, ModStore, audioManager, DataLoader, Hex, Utils, PlayerActions, PlayerEconomy, PlayerMilitary, ActionMenu, Housing, Espionage, Gossip, Tavern, Economy, TiledExport, CustomObjects, CustomBuildings, Hotbar, NpcDialog, PlayerInventory } from './_gameImports.js';
+import { Passage } from '../../systems/passage.js';
 import { PlayerCoin } from '../../player/playerCoin.js';
 import { Afterlife } from '../../player/afterlife.js';
 import { Parentage } from '../../player/parentage.js';
 import { InnerMapTasks } from '../innerMapTasks.js';
 import { InnerMapDigging } from '../innerMapDigging.js';
 import { InnerMapGroundGoods } from '../innerMapGroundGoods.js';
+import { GroundGoods } from '../../systems/groundGoods.js';
+import { RoverBands } from '../../systems/roverBands.js';
 import { InnerMapCarry } from '../innerMapCarry.js';
 import { InnerMapCarts } from '../innerMapCarts.js';
 import { InnerMapHitch } from '../innerMapHitch.js';
@@ -35,6 +38,7 @@ import { InnerMapFelling } from '../innerMapFelling.js';
 import { announceSkillUps } from '../skillUps.js';
 import { DayClock } from './dayClock.js';
 import { updateAPChip } from '../apChip.js';
+import { updateTravelChip, cycleTravelMode } from '../travelModeChip.js';
 import { InnerMapBattle } from '../innerMapBattle.js';
 import { isInventoryKey } from '../inventoryHotkey.js';
 import { InnerMapEscort } from '../innerMapEscort.js';
@@ -83,6 +87,19 @@ export function gameLoop(timestamp, loopId) {
     // never leaves two loops ticking the simulation at double speed.
     if (loopId === undefined) loopId = this._loopId = (this._loopId || 0) + 1;
     else if (loopId !== this._loopId) return;
+    // The frame's own work, timed: the day turning across frames takes only what the
+    // frame leaves of its 16 ms (ui/game/dayTurn.js reads game._frameMs)
+    const frameT0 = performance.now();
+    try {
+        return _gameLoopFrame.call(this, timestamp, loopId);
+    } finally {
+        const ms = performance.now() - frameT0;
+        // (a smoothed figure: one slow frame does not starve the day, nor one quick one flood it)
+        this._frameMs = this._frameMs > 0 ? this._frameMs * 0.7 + ms * 0.3 : ms;
+    }
+}
+
+function _gameLoopFrame(timestamp, loopId) {
 
     const deltaTime = Math.min((timestamp - this.lastTime) / 1000, 0.1);
     this.lastTime = timestamp;
@@ -94,6 +111,8 @@ export function gameLoop(timestamp, loopId) {
     DayClock.sync(this);
     // ...and the top bar shows what is left of them, on every map (ui/apChip.js: DOM only on change)
     updateAPChip(this.player);
+    // ...and beside them, how you travel overland (ui/travelModeChip.js: DOM only on change)
+    updateTravelChip(this);
     // ...and the street map's hotbar follows the packs, whatever put goods in or took them out
     // (ui/hotbar.js: redraws only when PlayerInventory.stamp changes)
     Hotbar.sync(this);
@@ -417,10 +436,40 @@ export function gameLoop(timestamp, loopId) {
                 let cargo = null;
                 let lost = null;
                 if (w.object && w.object.playerShip) {
-                    const res = Ships.wreckShip(this.player, w.object.playerShip);
+                    const res = Ships.wreckShip(this.player, w.object.playerShip, this.world);
                     if (res.success) { cargo = res.cargo; lost = res.ship; }
                 }
-                const pieces = InnerMap.scatterWreck(w, { cargo });
+                // (a harbour ship is one of the port's real hulls, settlement.fleet: wrecked, she leaves it,
+                // and her timbers float free once — a hull the fleet no longer has leaves no wreck)
+                let hullOk = true;
+                if (w.object && w.object.harbour && !(w.object && w.object.playerShip)) {
+                    const at = InnerMap.currentWorldTile;
+                    const hs = at ? (this.world.getTile(at.q, at.r) || {}).settlement : null;
+                    const fleet = hs ? Ships._fleetOf(hs) : null;
+                    hullOk = !!(fleet && fleet.n >= 1);
+                    if (hullOk) { fleet.n -= 1; if (fleet.hulls.length) fleet.hulls.pop(); }
+                }
+                // (a boarding's enemy hull alongside is a real one: a pirate band's (RoverBands.loseShip) or a
+                // realm's warship (a point of its fleet, sunk — its men reckoned by systems/navyHands.js);
+                // a hull they no longer have breaks up into nothing, and each breaks up once)
+                if (w.object && w.object.pirateShip) {
+                    if (w.object.realm != null) {
+                        const k = typeof this.world.getKingdom === 'function' ? this.world.getKingdom(w.object.realm) : null;
+                        hullOk = !!(k && k.navy && (k.navy.strength || 0) >= 1);
+                        if (hullOk) { k.navy.strength -= 1; k.navy.sunk = (k.navy.sunk || 0) + 1; }
+                    } else {
+                        const st = this.player && this.player.seaRoving;
+                        const band = st ? RoverBands.of(st, w.object.band && w.object.band !== 'nameless' ? w.object.band : null) : null;
+                        hullOk = !!(band && RoverBands.loseShip(band));
+                    }
+                    w.object.band = null; w.object.realm = null; w.object.pirateShip = false;
+                }
+                const rolled = hullOk ? InnerMap.scatterWreck(w, { cargo }) : [];
+                // (a crate and a strongbox are what she really held — her hold, the water's wreck pool, her
+                // owners' purse — none there, none floats: systems/groundGoods.js wreckSalvage)
+                const wt = InnerMap.currentWorldTile;
+                const pieces = wt ? GroundGoods.wreckSalvage(this.world, wt.q, wt.r, rolled, { cargo, town: w.object && w.object.harbour ? (this.world.getTile(wt.q, wt.r) || {}).settlement || null : null }) : rolled;
+                for (const p of rolled) if (!pieces.includes(p)) { const t = InnerMap.getTile(p.q, p.r); if (t && t.groundItem === p.item) delete t.groundItem; }
                 // ...kept by the world, not the street map: they last past its redrawing, and others may haul them in
                 // (a strongbox is the swimmer's alone, and sinks in time: ui/innerMapGroundGoods.js lay, systems/groundGoods.js)
                 for (const p of pieces) {
@@ -884,6 +933,13 @@ export function setupInputHandlers() {
             InnerMapNight.toggleLight(this);
             return;
         }
+        // V: the next way to travel overland — on foot, riding, by cart (ui/travelModeChip.js)
+        if ((e.key === 'v' || e.key === 'V') && !InnerMap.active && !e.ctrlKey && !e.metaKey && !e.altKey && !e.repeat
+            && !document.getElementById('npcDialogOverlay') && !document.getElementById('customPanel') && !document.getElementById('actionMenu')
+            && !(e.target && /^(INPUT|TEXTAREA|SELECT)$/i.test(e.target.tagName || ''))) {
+            cycleTravelMode(this);
+            return;
+        }
         // C: snap the world camera back to the player
         if ((e.key === 'c' || e.key === 'C') && !InnerMap.active && !e.ctrlKey && !e.metaKey) {
             this.recenterCamera();
@@ -1003,7 +1059,7 @@ export function _updateHoverRoute() {
         this._hoverRouteKey = null;
         return;
     }
-    const key = `${h.q},${h.r}|${p.q},${p.r}|${this.world.day}|${p.actionPoints}|${p.movementRemaining}|${p.boardedShip || ''}`;
+    const key = `${h.q},${h.r}|${p.q},${p.r}|${this.world.day}|${p.actionPoints}|${p.movementRemaining}|${p.boardedShip || ''}|${p.travelMode || ''}`;
     if (key === this._hoverRouteKey) return;
     this._hoverRouteKey = key;
     const tile = this.world.getTile(h.q, h.r);
@@ -1014,8 +1070,16 @@ export function _updateHoverRoute() {
             : `${est.steps} hex${est.steps === 1 ? '' : 'es'}, ${est.days === 1 ? 'arrive tomorrow' : `${est.days + 1} days`}`)
             // The long crossings on the way (a mountain: 3 days)
             + ((est.crossings || []).length ? ` · ${est.crossings.slice(0, 2).map(c => `${c.name.replace(/^the /, '')} ${Math.ceil(c.days - 1e-6)}d`).join(', ')}${est.crossings.length > 2 ? '…' : ''}` : '')
-            // The packs run out on the way (Player.travelEstimate foodShort)
-            + (est.foodShort ? ` · ⚠ food for ${est.food}d` : '');
+            // How you go (on foot, riding, by cart: core/travelModes.js), and the horse when tired
+            + (est.mode ? ` · ${est.mode.label}` : '')
+            // A meal a night on the road, against what the packs hold (Player.travelEstimate foodShort)
+            + (est.days > 0 && est.food != null ? ` · food ${Math.min(est.food, est.days)}/${est.days}` : '')
+            + (est.foodShort ? ' ⚠' : '')
+            // Tolls and fares on the way
+            + (est.costs && est.costs.fees > 0 ? ` · ${est.costs.fees}g tolls` : '')
+            // The way chosen can't be done (no horse, a lame one) or can't carry the load
+            + (est.mode && est.mode.fellBack ? ' · ⚠ on foot' : '')
+            + (est.mode && est.mode.overloaded ? ' · ⚠ overburdened' : '');
 }
 
 /**
@@ -1198,25 +1262,16 @@ export function handleClick(screenX, screenY, button = 'left') {
         return;
     }
 
-    // Left click on current tile = show info/action menu
+    // Left click = inspect the tile clicked (your own tile also opens the action menu);
+    // only a right click moves
     if (button === 'left') {
-        if (!(this.player.q === hex.q && this.player.r === hex.r)) {
-            // For movement consistency with the manual, regular click moves.
-            // Detailed tile info is still available via double-click.
-            button = 'right';
-        } else {
-            this.renderer.selectedHex = hex;
-            this.ui.showHexInfo(tile, hex.q, hex.r);
-
-            // If clicking on self, open action menu
-            if (this.player.q === hex.q && this.player.r === hex.r) {
-                ActionMenu.show(this, tile);
-            }
-            return;
-        }
+        this.renderer.selectedHex = hex;
+        this.ui.showHexInfo(tile, hex.q, hex.r);
+        if (this.player.q === hex.q && this.player.r === hex.r) ActionMenu.show(this, tile);
+        return;
     }
 
-    // Right click (and non-self left click) = move
+    // Right click = move
     if (button === 'right') {
         // Same rules the player's pathfinding uses (land vs. aboard a ship)
         const isAccessible = this.player._canEnterHex(hex.q, hex.r, this.world);
@@ -1238,12 +1293,20 @@ export function handleClick(screenX, screenY, button = 'left') {
             if (parents && parents.warn) this.ui.showNotification('🧭 Your Parents', parents.text, 'warning');
             // An order to go elsewhere ends a survey in hand (ui/game/autoChart.js)
             this.stopAutoChart('You leave off charting to go elsewhere.');
+            // The nights on the road, a meal each: the same reckoning as the hover route (Player.travelEstimate)
+            const tripEst = typeof this.player.travelEstimate === 'function' ? this.player.travelEstimate(this.world, hex.q, hex.r) : null;
             const success = this.player.moveTo(hex.q, hex.r, this.world);
             if (success) {
                 // Setting out brings the camera back to the player
                 this.camera.following = true;
+                // A long way round by land that water would cut short: a word on passage (systems/passage.js; on click only, the sea search is not cheap)
+                if (tripEst && tripEst.days >= 6) {
+                    let quick = null;
+                    try { quick = Passage.suggest(this.world, this.player, hex, { landDays: tripEst.days + 1 }); } catch (e) { quick = null; }
+                    if (quick && quick.text) this.ui.showNotification('⛵ Quicker by Water', quick.text, 'info');
+                }
                 // Check if low on food and at a settlement — offer auto-purchase
-                const pathLen = this.player.path ? this.player.path.length - 1 : 0;
+                const pathLen = tripEst ? tripEst.days : 0;
                 const foodCount = this.player.getFoodCount();
                 const currentTile = this.world.getTile(this.player.q, this.player.r);
                 const atSettlement = currentTile && currentTile.settlement;
@@ -1256,17 +1319,23 @@ export function handleClick(screenX, screenY, button = 'left') {
                     const deficit = pathLen - foodCount;
                     if (foodCount === 0) {
                         this.ui.showNotification('⚠️ No Food!',
-                            `You have no food! You will lose health traveling ${pathLen} tiles. Buy food at a settlement.`, 'error');
+                            `You have no food! You will go hungry ${pathLen} night${pathLen === 1 ? '' : 's'} on the road. Buy food at a settlement.`, 'error');
                     } else {
                         this.ui.showNotification('⚠️ Low Food',
-                            `You have ${foodCount} food for a ${pathLen}-tile journey. You\'ll starve for the last ${deficit} tiles.`, 'error');
+                            `You have ${foodCount} food for ${pathLen} nights on the road. You\'ll go hungry the last ${deficit}.`, 'error');
                     }
                 }
                 this.renderer.selectedHex = null;
                 // Update reachable hexes
                 this.renderer.reachableHexes = null;
+            } else if (Passage.aboard(this.player)) {
+                this.ui.showNotification('⛵ Aboard', 'You are aboard as a passenger: you go where the boat goes until it lands.', 'info');
             } else {
-                this.ui.showNotification('No Path', 'Cannot reach that location!', 'error');
+                // No way by land: passage by barge or ship, if one would take you (systems/passage.js)
+                let sug = null;
+                try { sug = Passage.suggest(this.world, this.player, hex, { landDays: null }); } catch (e) { sug = null; }
+                if (sug && sug.text) this.ui.showNotification('⛵ No Road There', sug.text, 'info');
+                else this.ui.showNotification('No Path', 'Cannot reach that location!', 'error');
             }
         } else {
             this.ui.showNotification('Cannot Move', 'That tile is not accessible!', 'error');

@@ -34,6 +34,7 @@
 // Pure: no randomness, no globals; no import-time effects. Data: data/townGrowth.json.
 
 import { DataLoader } from '../core/dataLoader.js';
+import { Hex } from '../core/hex.js';
 import { CustomObjects } from './customObjects.js';
 import { TownProps } from './townProps.js';
 import { LotBook } from './lotBook.js';
@@ -155,6 +156,14 @@ export const TownGrowth = {
         return !!camp && !(_num(camp.food) > 0);
     },
 
+    /** × the camp's thieving when its campers go short: effects.crime.hungry, the more as the town's own poor go hungry (camp.townHunger, systems/arrivalCamps.js). */
+    _hungerMult(settlement) {
+        if (!TownGrowth.campHungry(settlement)) return 1;
+        const K = (TownGrowth.config().effects || {}).crime || {};
+        const camp = TownGrowth.camp(settlement);
+        return _num(K.hungry, 1.5) * (1 + _num(K.townHunger, 1) * Math.min(1, _num(camp && camp.townHunger)));
+    },
+
     /**
      * The sickness a camp brings (effects.sick): × a camper's own risk (crowding),
      * more again for what comes in the water; less while they are fed; × everyone
@@ -178,7 +187,7 @@ export const TownGrowth = {
         const share = TownGrowth.campShare(settlement);
         if (!share) return 0;
         const K = (TownGrowth.config().effects || {}).crime || {};
-        const hungry = TownGrowth.campHungry(settlement) ? _num(K.hungry, 1.5) : 1;
+        const hungry = TownGrowth._hungerMult(settlement);
         return Math.round(Math.min(_num(K.max, 0.1), share * _num(K.perShare, 0.8) * hungry) * 1000) / 1000;
     },
 
@@ -187,7 +196,7 @@ export const TownGrowth = {
         const share = TownGrowth.campShare(settlement);
         if (!share) return 1;
         const K = (TownGrowth.config().effects || {}).crime || {};
-        const hungry = TownGrowth.campHungry(settlement) ? _num(K.hungry, 1.5) : 1;
+        const hungry = TownGrowth._hungerMult(settlement);
         return Math.round(Math.min(_num(K.theftMax, 1.8), 1 + share * _num(K.theft, 2.5) * hungry) * 100) / 100;
     },
 
@@ -251,10 +260,18 @@ export const TownGrowth = {
 
     /** Every lot along the town's new streets: [{ id, w, h, street }]. */
     streetLots(settlement) {
-        const sz = TownGrowth.lotSize(settlement && settlement.type);
         const out = [];
-        for (const st of TownGrowth.streets(settlement)) for (const id of st.lots || []) out.push({ id, w: sz.w, h: sz.h, street: st.id });
+        for (const st of TownGrowth.streets(settlement)) {
+            const sz = TownGrowth.streetLotSize(settlement, st);
+            for (const id of st.lots || []) out.push({ id, w: sz.w, h: sz.h, street: st.id });
+        }
         return out;
+    },
+
+    /** The lots of this street: its own size (st.lw × st.lh: a suburb's small plots), else the town type's. */
+    streetLotSize(settlement, st) {
+        const sz = TownGrowth.lotSize(settlement && settlement.type);
+        return st && st.lw > 0 && st.lh > 0 ? { w: Math.floor(st.lw), h: Math.floor(st.lh) } : sz;
     },
 
     /** May the town lay out another street for newcomers (its type's maxStreets; a suburb's streets, systems/townSprawl.js, apart)? */
@@ -265,9 +282,9 @@ export const TownGrowth = {
 
     /**
      * A new street at the town's edge: named (no two alike in a town) and its lots
-     * numbered (g<n>a, g<n>b, …). → the street record.
+     * numbered (g<n>a, g<n>b, …, g<n>z, g<n>aa …). opts.lots: how many. → the street record.
      */
-    addStreet(settlement, day) {
+    addStreet(settlement, day, opts = {}) {
         const g = TownGrowth.of(settlement, true);
         const C = TownGrowth.config();
         // (numbered past every street the town has had: one taken away again never lends its number)
@@ -280,8 +297,9 @@ export const TownGrowth = {
         let name = null;
         for (let i = 0; i < names.length && !name; i++) if (!used.has(names[(start + i) % names.length])) name = names[(start + i) % names.length];
         if (!name) name = `${names[start % names.length]} ${n}`;
-        const count = Math.max(1, Math.floor(_num(C.lotsPerStreet, 6)));
-        const lots = Array.from({ length: count }, (_, i) => `g${n}${String.fromCharCode(97 + i)}`);
+        // (opts.lots: how many lots it is laid for — a suburb's lane of small plots, systems/townSprawl.js)
+        const count = Math.max(1, Math.floor(_num(opts.lots, _num(C.lotsPerStreet, 6))));
+        const lots = Array.from({ length: count }, (_, i) => `g${n}${i < 26 ? String.fromCharCode(97 + i) : String.fromCharCode(96 + Math.floor(i / 26)) + String.fromCharCode(97 + (i % 26))}`);
         const st = { id: `s${n}`, name, d: Math.floor(_num(day)), lots };
         g.streets.push(st);
         return st;
@@ -319,14 +337,16 @@ export const TownGrowth = {
      * the designs not loaded) is fitted the first time its map is laid (world/innerMap/terrain.js):
      * its lots not on the map and not yet granted leave the lot book. → streets changed.
      */
-    settleUnsurveyed(settlement, laid) {
+    settleUnsurveyed(settlement, laid, hex = null) {
         const g = TownGrowth.of(settlement);
-        if (!g || !Array.isArray(laid) || !g.streets.some(s => s.unsurveyed)) return 0;
+        // (`hex`: the faubourg's streets laid on that hex's map; the town's own map settles its own)
+        const mine = st => (st.hex || null) === hex;
+        if (!g || !Array.isArray(laid) || !g.streets.some(s => s.unsurveyed && mine(s))) return 0;
         const onMap = new Set(laid.map(l => l.id));
         const held = (settlement.lotBook && settlement.lotBook.lots) || {};
         let n = 0;
         for (const st of g.streets.slice()) {
-            if (!st.unsurveyed) continue;
+            if (!st.unsurveyed || !mine(st)) continue;
             delete st.unsurveyed;
             const keep = (st.lots || []).filter(id => onMap.has(id) || held[id]);
             if (keep.length === (st.lots || []).length) continue;
@@ -368,7 +388,6 @@ export const TownGrowth = {
         const H = tiles.length, W = tiles[0].length;
         const center = opts.center || { q: Math.floor(W / 2), r: Math.floor(H / 2) };
         const key = settlement.foundingName || settlement.name || `${settlement.q},${settlement.r}`;
-        const { w, h: dpt } = TownGrowth.lotSize(settlement.type);
         const roadTiles = Array.isArray(opts.roadTiles) ? opts.roadTiles : null;
         const out = [];
         const G = TownGrowth._ground(tiles);
@@ -378,7 +397,9 @@ export const TownGrowth = {
         const lastOn = {};
         streets.forEach((st, i) => {
             const ids = (st.lots || []).slice();
-            if (!ids.length) return;
+            // (a faubourg's lane on the next hex is laid on that hex's map: layFaubourg)
+            if (!ids.length || st.hex) return;
+            const { w, h: dpt } = TownGrowth.streetLotSize(settlement, st);
             let plan = null;
             if (st.kind !== 'infill') {
                 const reach = TownGrowth._reach(tiles, center);
@@ -388,6 +409,17 @@ export const TownGrowth = {
                     const p = TownGrowth._planSide(tiles, G, side, reach, center, w, dpt, ids.length);
                     if (p && p.lots.length && (!plan || p.lots.length > plan.lots.length)) plan = p;
                     if (plan && plan.lots.length >= ids.length) break;
+                }
+                // A suburb hemmed against the map's edge by its town's walls (a capital's walls take
+                // nearly all its map): a lane along the outside of the walls in the strip left between
+                // them and the edge, its little plots packed along the far side of it, from the road out
+                if (st.suburb && (!plan || plan.lots.length < ids.length)) {
+                    const G1 = TownGrowth._ground(tiles, 1);
+                    for (const side of order.filter(x => x === 'N' || x === 'S')) {
+                        const p = TownGrowth._planStrip(tiles, G1, side, reach, center, w, dpt, ids.length);
+                        if (p && p.lots.length && (!plan || p.lots.length > plan.lots.length)) plan = p;
+                        if (plan && plan.lots.length >= ids.length) break;
+                    }
                 }
             }
             let used = 0;
@@ -416,8 +448,101 @@ export const TownGrowth = {
         return out;
     },
 
-    /** The ground tests a new street's lots and lane go by. */
-    _ground(tiles) {
+    // ── A faubourg on the next hex's map (a capital whose walls take its own map: systems/townSprawl.js) ──
+
+    /**
+     * The town whose faubourg spills onto hex (q, r): a neighbouring settlement whose quarter outside
+     * its walls (housing.land.sub) has its lanes on this hex (sub.off "q,r"), with them —
+     * { parent, side ('N' | 'S' | 'E' | 'W': the map's edge towards the town), streets }, or null.
+     */
+    faubourgFor(world, q, r) {
+        if (!world || typeof world.getTile !== 'function' || !Number.isFinite(q) || !Number.isFinite(r)) return null;
+        const key = `${q},${r}`;
+        const W = world.width || 0;
+        for (const n of Hex.neighbors(q, r)) {
+            const nq = W ? Hex.wrapQ(n.q, W) : n.q;
+            const t = world.getTile(nq, n.r);
+            const s = t && t.settlement;
+            const sub = s && s.housing && _obj(s.housing.land) && _obj(s.housing.land.sub) ? s.housing.land.sub : null;
+            if (!sub || sub.off !== key) continue;
+            const streets = TownGrowth.streets(s).filter(st => st.hex === key && (st.lots || []).length);
+            let dq = nq - q;
+            if (W && Math.abs(dq) > W / 2) dq -= Math.sign(dq) * W;
+            const side = n.r < r ? 'N' : n.r > r ? 'S' : dq > 0 ? 'E' : 'W';
+            return { parent: s, side, streets };
+        }
+        return null;
+    },
+
+    /** What a hex's map shows of a neighbour's faubourg (its streets there): laid out anew when one is added. */
+    faubourgStamp(world, q, r) {
+        const f = TownGrowth.faubourgFor(world, q, r);
+        return f && f.streets.length ? `|fb${f.parent.q},${f.parent.r}:${f.streets.length}` : '';
+    },
+
+    /**
+     * Lay a neighbouring town's faubourg on this hex's map (after its water, like a town's own new
+     * streets): each of its lanes here in the order laid, along the map's edge towards the town
+     * (`side`), the first nearest the edge, its little plots both sides of it (where the road out
+     * crosses, from there; else a lane of its own and a track out to the edge, the way to the town).
+     * Hash-free and dice-free: the ground decides. opts.roadTiles is added to.
+     * → the plots laid: [{ id, q0, q1, r0, r1, w, h, gate, street, side }] (also tiles._lots).
+     */
+    layFaubourg(tiles, parent, side, opts = {}) {
+        const key = opts.hex || null;
+        const streets = TownGrowth.streets(parent).filter(st => st.hex && (!key || st.hex === key) && (st.lots || []).length);
+        if (!streets.length || !Array.isArray(tiles) || !tiles.length) return [];
+        const H = tiles.length, W = tiles[0].length;
+        const center = { q: Math.floor(W / 2), r: Math.floor(H / 2) };
+        const out = [];
+        const roadTiles = Array.isArray(opts.roadTiles) ? opts.roadTiles : null;
+        const laneW = 2;
+        streets.forEach((st, i) => {
+            const ids = st.lots.slice();
+            const { w, h: dpt } = TownGrowth.streetLotSize(parent, st);
+            const G = TownGrowth._ground(tiles, 3);
+            const band = 2 * dpt + laneW;
+            // (a made-up edge of a town just beyond the map's edge: _planSide lays the lane outside it)
+            let reach;
+            if (side === 'N') reach = { n: 5 + band + i * (band + 1), s: H, w: 0, e: W };
+            else if (side === 'S') reach = { n: 0, s: H - 7 - band - i * (band + 1), w: 0, e: W };
+            else if (side === 'E') reach = { n: 0, s: H, w: 0, e: W - 8 - Math.ceil(ids.length / 2) * (w + 1) - i * (Math.ceil(ids.length / 2) * (w + 1) + 2) };
+            else reach = { n: 0, s: H, w: 7 + Math.ceil(ids.length / 2) * (w + 1) + i * (Math.ceil(ids.length / 2) * (w + 1) + 2), e: W };
+            const plan = TownGrowth._planSide(tiles, G, side, reach, center, w, dpt, ids.length);
+            if (!plan || !plan.lots.length) return;
+            // (no road there: the track runs out to the edge towards the town, not in to the middle)
+            plan.track = [];
+            TownGrowth._applyPlan(tiles, plan, roadTiles);
+            let used = 0;
+            for (const l of plan.lots) {
+                const id = ids[used++];
+                TownGrowth._markLot(tiles, l, id);
+                out.push({ id, q0: l.q0, q1: l.q1, r0: l.r0, r1: l.r1, w, h: dpt, gate: l.gate, street: st.id, side: plan.side, faubourg: true });
+            }
+            // The way to the town: from the lane's middle out to the map's edge on the town's side
+            const lane = plan.lane.length ? plan.lane : null;
+            if (lane) {
+                const mid = lane[Math.floor(lane.length / 2)];
+                const step = side === 'N' ? [0, -1] : side === 'S' ? [0, 1] : side === 'E' ? [1, 0] : [-1, 0];
+                let [q, r] = mid;
+                const [oq, or] = side === 'N' || side === 'S' ? [1, 0] : [0, 1];
+                for (let k = 0; k < 60; k++) {
+                    q += step[0]; r += step[1];
+                    // (up to the edge's last rows; round nothing: a wall, the water or a plot ends it)
+                    if (!G.lane(q, r)) break;
+                    TownGrowth._road(tiles, q, r, roadTiles);
+                    if (G.lane(q + oq, r + or)) TownGrowth._road(tiles, q + oq, r + or, roadTiles);
+                }
+            }
+        });
+        if (out.length) TownProps.joinFences(tiles);
+        if (Array.isArray(tiles._lots)) for (const l of out) tiles._lots.push(l);
+        else tiles._lots = out.slice();
+        return out;
+    },
+
+    /** The ground tests a new street's lots and lane go by (`edge`: how near the map's edge a lot may come; a lane one nearer). */
+    _ground(tiles, edge = 3) {
         const H = tiles.length, W = tiles[0].length;
         const wet = t => !!(t && (t._wet || t._bridge || t._ford || (t.subTerrain && /water/.test(t.subTerrain.id || ''))));
         const anchorHard = t => {
@@ -430,10 +555,10 @@ export const TownGrowth = {
             || anchorHard(t) || (t.customObject && !_clearable(t.customObject));
         return {
             /** May a lot (or its margin) take this cell? */
-            free: (q, r) => q >= 3 && r >= 3 && q < W - 3 && r < H - 3 && !!tiles[r][q] && !solid(tiles[r][q])
+            free: (q, r) => q >= edge && r >= edge && q < W - edge && r < H - edge && !!tiles[r][q] && !solid(tiles[r][q])
                 && !tiles[r][q].isRoad && !tiles[r][q]._lot && !tiles[r][q]._plaza,
             /** May a lane run over this cell (a road already there is kept)? */
-            lane: (q, r) => q >= 2 && r >= 2 && q < W - 2 && r < H - 2 && !!tiles[r][q] && !solid(tiles[r][q]) && !tiles[r][q]._lot && !tiles[r][q]._plaza,
+            lane: (q, r) => q >= edge - 1 && r >= edge - 1 && q < W - edge + 1 && r < H - edge + 1 && !!tiles[r][q] && !solid(tiles[r][q]) && !tiles[r][q]._lot && !tiles[r][q]._plaza,
             road: (q, r) => !!(tiles[r] && tiles[r][q] && tiles[r][q].isRoad && !wet(tiles[r][q])),
         };
     },
@@ -569,6 +694,80 @@ export const TownGrowth = {
             }
         }
         plan.band = { q0: qa - 1, q1: qb + 1, r0: rowsN[0] - 1, r1: rowsS[1] + 1 };
+        return plan;
+    },
+
+    /**
+     * A suburb's lane in the strip between its town's walls (the built town's reach) and
+     * the map's edge, north or south (`G`: the ground tests with a margin of 1): the lane
+     * runs along the outside of the walls, out from where the road out crosses it, its
+     * little plots packed side by side along it, their doors on it (north of the town the
+     * lane against the walls, the plots beyond; south the plots against the walls, the
+     * lane beyond), as faubourgs grew against a city's walls along the roads from its
+     * gates. No road out that side: the lane runs on along the walls to the nearest road.
+     * → a plan like _planSide's (strip: true), or null where the strip is too narrow.
+     */
+    _planStrip(tiles, G, side, reach, center, w, dpt, want) {
+        const H = tiles.length, W = tiles[0].length;
+        const laneW = 2;
+        const north = side === 'N';
+        // (right outside the walls where the town has them — the strip between them and the edge
+        // is all the ground there is — else beyond the built town's reach)
+        const box = tiles._townWalls && tiles._townWalls.box;
+        // North: the lane against the walls, the plots beyond it, their doors (on a design's front
+        // row, facing south) on the lane. South: the plots against the walls and the lane beyond
+        // them, so their doors face it too. Either way every plot's back is the walls or the edge.
+        const wallEdge = north ? (box ? box.r0 : reach.n) : (box ? box.r1 : reach.s);
+        const r0 = north ? wallEdge - laneW - dpt : wallEdge + 1;
+        const r1 = r0 + dpt - 1;
+        const y0 = r1 + 1;
+        const y1 = y0 + laneW - 1;
+        const gate = 'south';
+        const back = r0 - 1;
+        if (r0 < 1 || r1 > H - 2 || y1 > H - 2) return null;
+        // (the plots' backs may lie against the map's edge itself, or the walls)
+        const edge = !north || back < 1;
+        const lotFits = (q0) => {
+            const q1 = q0 + w - 1;
+            if (q0 < 2 || q1 > W - 3) return false;
+            for (let r = r0; r <= r1; r++) for (let q = q0 - 1; q <= q1 + 1; q++) if (!G.free(q, r)) return false;
+            if (!edge) for (let q = q0; q <= q1; q++) if (!G.free(q, back) && !G.road(q, back)) return false;
+            for (let q = q0; q <= q1; q++) for (let r = y0; r <= y1; r++) if (!G.lane(q, r) && !G.road(q, r)) return false;
+            return true;
+        };
+        // Where the road out crosses the strip: the run of road on the lane's row nearest the middle
+        let c0 = null, c1 = null;
+        for (let d = 0; d < W && c0 == null; d++) {
+            for (const q of [center.q - d, center.q + d]) if (q >= 0 && q < W && G.road(q, y0)) { c0 = c1 = q; break; }
+        }
+        if (c0 != null) {
+            while (G.road(c0 - 1, y0)) c0--;
+            while (G.road(c1 + 1, y0)) c1++;
+        }
+        const linked = c0 != null;
+        if (!linked) { c0 = center.q; c1 = center.q + 1; }
+        const plan = { side, lots: [], lane: [], track: [], band: null, strip: true };
+        for (let k = 0; k < 40 && plan.lots.length < want; k++) {
+            for (const west of [true, false]) {
+                if (plan.lots.length >= want) break;
+                const q0 = west ? c0 - (k + 1) * (w + 1) : c1 + 2 + k * (w + 1);
+                if (!lotFits(q0)) continue;
+                plan.lots.push({ q0, q1: q0 + w - 1, r0, r1, gate, west });
+            }
+        }
+        if (!plan.lots.length) return plan;
+        let westEnd = Math.min(c0, ...plan.lots.filter(l => l.west).map(l => l.q0 - 1));
+        let eastEnd = Math.max(c1, ...plan.lots.filter(l => !l.west).map(l => l.q1 + 1));
+        // (no road out this side: on along the walls to the nearest road either way)
+        if (!linked) {
+            let qa = null, qb = null;
+            for (let q = westEnd - 1, n = 0; q >= 1 && n < 60 && qa == null; q--, n++) { if (G.road(q, y0) || G.road(q, y1)) qa = q; else if (!G.lane(q, y0)) break; }
+            for (let q = eastEnd + 1, n = 0; q < W - 1 && n < 60 && qb == null; q++, n++) { if (G.road(q, y0) || G.road(q, y1)) qb = q; else if (!G.lane(q, y0)) break; }
+            if (qa != null && (qb == null || westEnd - qa <= qb - eastEnd)) westEnd = qa;
+            else if (qb != null) eastEnd = qb;
+        }
+        for (let q = westEnd; q <= eastEnd; q++) for (let r = y0; r <= y1; r++) if (G.lane(q, r) && !G.road(q, r)) plan.lane.push([q, r]);
+        plan.band = { q0: westEnd - 1, q1: eastEnd + 1, r0: Math.min(r0, y0) - 1, r1: Math.max(r1, y1) + 1 };
         return plan;
     },
 

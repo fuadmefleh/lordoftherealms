@@ -8,7 +8,8 @@ import { Hex } from '../../core/hex.js';
 import { Technology } from '../../systems/technology.js';
 import { Housing } from '../../systems/housing.js';
 import { Religion } from '../../systems/religion.js';
-import { SettlementServices } from '../settlementServices.js';
+import { SettlementServices, SERVICE_CONFIG } from '../settlementServices.js';
+import { TravelModes } from '../../core/travelModes.js';
 import { DAILY_RATION_HUNGER, MEAL_HUNGER } from './needs.js';
 import { PlayerMilitary } from '../playerMilitary.js';
 import { Ships } from '../../systems/ships.js';
@@ -142,6 +143,13 @@ export const PlayerLifecycleMethods = {
         const spCap = Number.isFinite(Tsp.cap) ? Math.max(0, Tsp.cap) : 0.2;
         const spW = Number.isFinite(Tsp.bonusWeight) ? Math.max(0, Tsp.bonusWeight) : 0.5;
         this._travelSpeed = 1 + Math.min(spCap, spW * Math.max(0, staminaBonus) / Math.max(1, this.stamina || this.maxStamina || 10));
+        // Riding or by horse cart the horse's pace is the mode's (data/travel.json modes): the day's speed
+        // without the stable horse's own +movement, so it is not counted twice (core/travelModes.js)
+        const mountBonus = this.mount ? (Number(SERVICE_CONFIG.mount.movementBonus) || 0) : 0;
+        this._travelSpeedRide = 1 + Math.min(spCap, spW * Math.max(0, staminaBonus - mountBonus) / Math.max(1, this.stamina || this.maxStamina || 10));
+        // The horse rests the night: fatigue off (less when it went hungry), a lame one mends
+        const horseNote = TravelModes.restNight(this);
+        if (horseNote) (this.seaNotes || (this.seaNotes = [])).push(horseNote);
 
         // Only regenerate health if not starving
         if (this.starvationDays === 0) {

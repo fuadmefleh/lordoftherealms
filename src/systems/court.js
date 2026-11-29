@@ -594,6 +594,10 @@ export const Court = {
                 since: e.since, office: Court.officeOf(player, npc.id), expected: Court.expectedStipend(npc),
                 regentDesignate: !!(player.house && player.house.regentDesignate === npc.id),
                 purse: Math.round(_num(npc.purse)),
+                // (unpaid this many days: they leave at unpaidLeaveDays — a regent stays)
+                unpaidDays: _num(e.unpaidDays),
+                leavesIn: _num(e.unpaidDays) > 0 && !Court._isRegent(player, npc.id)
+                    ? Math.max(0, _num(Court.config().unpaidLeaveDays, 10) - _num(e.unpaidDays)) : null,
             };
         });
     },

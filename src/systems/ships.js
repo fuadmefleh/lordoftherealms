@@ -31,6 +31,11 @@ import { TradePolicy } from './tradePolicy.js';
 import { CombatSkills } from './combatSkills.js';
 import { SocialSkills } from './socialSkills.js';
 import { Names } from '../core/names.js';
+import { Townsfolk } from './townsfolk.js';
+import { PenalLabour } from './penalLabour.js';
+import { GroundGoods } from './groundGoods.js';
+import { SeaWrecks } from './seaWrecks.js';
+import { RoverBands } from './roverBands.js';
 
 /**
  * Ships System
@@ -410,10 +415,192 @@ export const Ships = {
         ship.morale = Math.max(0, Math.min(100, Math.round(value)));
     },
 
+    /* ── The port's hands: sailors to be had ─────────────────── */
+    // A port has so many men and women who will sign on (settings.crew.pool):
+    // a share of its people (its population, else its size; at least the able
+    // adults of its roster × folkShare). Hiring takes them; they come back
+    // slowly (refillShare of the whole a day, as the young grow up to it and
+    // the fishing fleets come in), and hands paid off, or a crew turned
+    // ashore when a ship is sold, go back into it. State: settlement.sailorPool
+    // = { n, day } (saved with the tile); a port never asked keeps a full pool.
+
+    sailorPoolSettings() {
+        const p = this._getCrewSettings().pool || {};
+        return {
+            popShare: 0.02, folkShare: 0.3, min: 3, max: 150, refillShare: 0.04, refillMin: 0.5,
+            ...p,
+            byType: { village: 8, town: 24, city: 45, capital: 60, ...(p.byType || {}) },
+        };
+    },
+
+    /** The most hands a port's people can spare. */
+    sailorPoolCap(settlement, world = null) {
+        if (!settlement) return 0;
+        const P = this.sailorPoolSettings();
+        const pop = Number(settlement.population) || 0;
+        let cap = pop > 0 ? Math.round(pop * P.popShare) : Number(P.byType[settlement.type] != null ? P.byType[settlement.type] : P.byType.town) || 0;
+        const folk = settlement.folk && Array.isArray(settlement.folk.people) ? settlement.folk.people : null;
+        if (folk) {
+            const day = Number(world && world.day) || 0;
+            let able = 0;
+            for (const f of folk) {
+                if (!f || f.died != null || f.away || ['child', 'noble', 'priest'].includes(f.role)) continue;
+                const age = Number.isFinite(f.born) ? Townsfolk.age(f, day) : 30;
+                if (age >= 16 && age <= 55) able++;
+            }
+            cap = Math.max(cap, Math.round(able * P.folkShare));
+        }
+        return Math.max(Math.round(P.min), Math.min(Math.round(P.max), cap));
+    },
+
+    /** The port's pool now → { n (whole hands to be had), cap, town, q, r } or null for no port. */
+    sailorsAt(world, q, r) {
+        const t = world && typeof world.getTile === 'function' ? world.getTile(q, r) : null;
+        const s = t && t.settlement;
+        if (!s) return null;
+        const cap = this.sailorPoolCap(s, world);
+        const day = Number(world.day) || 0;
+        const st = s.sailorPool;
+        let n = cap;
+        if (st && Number.isFinite(st.n)) {
+            const P = this.sailorPoolSettings();
+            const rate = Math.max(Number(P.refillMin) || 0, cap * (Number(P.refillShare) || 0));
+            const since = Math.max(0, day - (Number(st.day) || day));
+            // (over what the port's people can spare — men paid off from a fleet, put ashore — the
+            // surplus drifts back to work ashore at the same rate: townsfolk again, not sailors)
+            n = st.n >= cap ? Math.max(cap, st.n - since * rate) : Math.min(cap, st.n + since * rate);
+        }
+        return { n: Math.max(0, Math.floor(n + 1e-9)), exact: Math.max(0, n), cap, town: s.name || 'the port', q, r, settlement: s };
+    },
+
+    /** Take `n` hands out of the port's pool (they have signed on). */
+    _takeSailors(world, q, r, n) {
+        const at = this.sailorsAt(world, q, r);
+        if (!at || !(n > 0)) return 0;
+        const k = Math.min(n, at.n);
+        at.settlement.sailorPool = { n: Math.round((at.exact - k) * 100) / 100, day: Number(world.day) || 0 };
+        return k;
+    },
+
+    /**
+     * `n` hands come ashore at (q, r) and go back into a port's pool: this
+     * port's, or — put ashore on open coast, or taking the boats at sea —
+     * the nearest port's, where they walk or row to look for a berth.
+     * `out.town` (if passed) names where they went. → how many.
+     */
+    _returnSailors(world, q, r, n, out = null) {
+        const k = Math.max(0, Math.floor(Number(n) || 0));
+        if (!k || !world || !Number.isFinite(q) || !Number.isFinite(r)) return 0;
+        let pq = q, pr = r;
+        if (!this.isPortTile(world, q, r)) {
+            const near = this.portsNear(world, q, r, { limit: 1 })[0];
+            if (!near) return 0;
+            pq = near.q; pr = near.r;
+        }
+        const at = this.sailorsAt(world, pq, pr);
+        if (!at) return 0;
+        at.settlement.sailorPool = { n: Math.round((at.exact + k) * 100) / 100, day: Number(world.day) || 0 };
+        if (out) { out.town = at.town; out.q = pq; out.r = pr; }
+        return k;
+    },
+
+    /* ── The port's own ships: its merchants' hulls ─────────── */
+    // A port's merchants own so many hulls (settlement.fleet = { n, hulls:
+    // [{ typeId, name, day, condition }] }, saved with the tile): counted the
+    // first time anyone asks (settings.portFleet.byType — the port as it was
+    // found when the world began: world seeding, like its houses and its first
+    // stores; a town founded since starts with none), then only ever moved: a
+    // ship you sell to its buyers joins it, a prize sold to a broker joins his
+    // port's, a merchantman taken or sunk at sea leaves her port's, rovers cut
+    // their hulls out of it, its own yard builds new ones out of its market's
+    // timber (systems/ports.js townYards), and its merchants sell the odd
+    // hull at the shipyard (getUsedShipsForSale: keep hulls they never sell).
+
+    portFleetSettings() {
+        const p = this._getSettings().portFleet || {};
+        return {
+            byType: { village: 1, town: 3, city: 6, capital: 8, ...(p.byType || {}) },
+            records: Number.isFinite(p.records) ? p.records : 12,
+            keep: Number.isFinite(p.keep) ? p.keep : 1,
+        };
+    },
+
+    /** The hulls a port's merchants were found with / aim to keep. */
+    portFleetTarget(settlement) {
+        const B = this.portFleetSettings().byType;
+        return Math.max(0, Math.round(Number(settlement && B[settlement.type] != null ? B[settlement.type] : B.town) || 0));
+    },
+
+    /** settlement.fleet, backfilled (a town founded after the world began has built none yet). */
+    _fleetOf(s) {
+        if (!s) return null;
+        if (!s.fleet || typeof s.fleet !== 'object' || !Number.isFinite(s.fleet.n)) {
+            const late = Number.isFinite(s.foundedDay) && s.foundedDay > 1;
+            s.fleet = { n: late ? 0 : this.portFleetTarget(s), hulls: [] };
+        }
+        if (!Array.isArray(s.fleet.hulls)) s.fleet.hulls = [];
+        return s.fleet;
+    },
+
+    /** The port at (q, r)'s fleet record (backfilled), or null for no port. */
+    portFleet(world, q, r) {
+        if (!world || !this.isPortTile(world, q, r)) return null;
+        return this._fleetOf(world.getTile(q, r).settlement);
+    },
+
+    /** A hull joins the fleet of the port at (q, r) (else the nearest port's). → the port's name, or null. */
+    _hullToPort(world, q, r, ship) {
+        let pq = q, pr = r;
+        if (!this.portFleet(world, q, r)) {
+            const near = this.portsNear(world, q, r, { limit: 1 })[0];
+            if (!near) return null;
+            pq = near.q; pr = near.r;
+        }
+        const f = this.portFleet(world, pq, pr);
+        f.n += 1;
+        const rec = { typeId: (ship && ship.typeId) || 'cog', name: (ship && ship.name) || null, day: Number(world.day) || 0 };
+        if (ship && Number.isFinite(ship.condition)) rec.condition = Math.max(5, Math.min(100, Math.round(ship.condition)));
+        f.hulls.push(rec);
+        const keep = this.portFleetSettings().records;
+        if (f.hulls.length > keep) f.hulls.splice(0, f.hulls.length - keep);
+        return world.getTile(pq, pr).settlement.name || 'the port';
+    },
+
+    /** A hull leaves the fleet of the port at (q, r) (taken, sunk, cut out). → { typeId, name } or null (none to be had). */
+    _hullFromPort(world, q, r) {
+        const f = this.portFleet(world, q, r);
+        if (!f || f.n < 1) return null;
+        f.n -= 1;
+        const rec = f.hulls.length ? f.hulls.pop() : null;
+        return rec || { typeId: 'cog', name: null };
+    },
+
+    /**
+     * The nearest other port with at least `need` hands to be had (else the
+     * one with most) → { town, q, r, n, dist } or null.
+     */
+    portWithHands(world, q, r, need = 1) {
+        if (!world || typeof world.getSettlementViews !== 'function') return null;
+        const W = world.width || 0;
+        let best = null, most = null;
+        for (const v of world.getSettlementViews()) {
+            if (!v || !Number.isFinite(v.q) || (v.q === q && v.r === r)) continue;
+            if (!this.isPortTile(world, v.q, v.r)) continue;
+            const at = this.sailorsAt(world, v.q, v.r);
+            if (!at || at.n <= 0) continue;
+            const dist = Hex.wrappingDistance(v.q, v.r, q, r, W);
+            const row = { town: at.town, q: v.q, r: v.r, n: at.n, dist };
+            if (at.n >= need && (!best || dist < best.dist)) best = row;
+            if (!most || at.n > most.n || (at.n === most.n && dist < most.dist)) most = row;
+        }
+        return best || most;
+    },
+
     /**
      * Hire sailors for a ship docked at a port on the player's hex. `count`
-     * defaults to filling every empty berth. New hands join at starting
-     * morale, which blends into the ship's morale.
+     * defaults to filling every empty berth, as far as the port has hands
+     * to sign on (sailorsAt). New hands join at starting morale, which
+     * blends into the ship's morale.
      */
     hireCrew(player, world, shipId, count = Infinity) {
         const ship = this.getShipById(player, shipId);
@@ -428,9 +615,18 @@ export const Ships = {
         const open = this.getShipEffectiveStats(ship).crewRequired - ship.crew;
         if (open <= 0) return { success: false, message: `${ship.name} is fully crewed.` };
         let n = Math.min(open, Math.max(0, Math.floor(count)));
+        const pool = this.sailorsAt(world, ship.q, ship.r);
+        const hands = pool ? pool.n : 0;
+        if (hands <= 0) {
+            const other = this.portWithHands(world, ship.q, ship.r, Math.min(n, open));
+            return { success: false, noHands: true, message: `No one in ${pool ? pool.town : 'this port'} will sign on: every hand who would go to sea has gone.${other ? ` ${other.town} has ${other.n} to be had, ${other.dist} leagues off.` : ' More will come in as the days pass.'}` };
+        }
+        const short = n > hands;
+        n = Math.min(n, hands);
         const each = this._getCrewSettings().hireCostPerSailor;
         n = Math.min(n, Math.floor((player.gold || 0) / each));
         if (n <= 0) return { success: false, message: `Not enough gold. Each sailor costs ${Utils.formatGold(each)}g to sign on.` };
+        this._takeSailors(world, ship.q, ship.r, n);
 
         const cost = this.getHireCost(n);
         player.gold -= cost;
@@ -442,7 +638,8 @@ export const Ships = {
         if (player.financeToday) {
             player.financeToday.expenses.crewWages = (player.financeToday.expenses.crewWages || 0) + cost;
         }
-        return { success: true, hired: n, cost, message: `Signed on ${n} sailor${n === 1 ? '' : 's'} for ${ship.name} (${Utils.formatGold(cost)}g).` };
+        const left = short ? ` That is every hand ${pool.town} has to give.` : '';
+        return { success: true, hired: n, cost, short, message: `Signed on ${n} sailor${n === 1 ? '' : 's'} for ${ship.name} (${Utils.formatGold(cost)}g).${left}` };
     },
 
     /**
@@ -459,8 +656,8 @@ export const Ships = {
             .filter(row => row.open > 0);
     },
 
-    /** Pay off sailors from a docked ship to save on wages. */
-    dismissCrew(player, shipId, count = 1) {
+    /** Pay off sailors from a docked ship to save on wages (with the world: they go ashore into the port's pool). */
+    dismissCrew(player, shipId, count = 1, world = null) {
         const ship = this.getShipById(player, shipId);
         if (!ship) return { success: false, message: 'Ship not found.' };
         if (ship.status !== 'docked') return { success: false, message: 'Ship must be docked to pay off crew.' };
@@ -468,6 +665,7 @@ export const Ships = {
         const n = Math.min(ship.crew, Math.max(0, Math.floor(count)));
         if (n <= 0) return { success: false, message: 'No crew to dismiss.' };
         ship.crew -= n;
+        if (world) this._returnSailors(world, ship.q, ship.r, n);
         // (the last hand gone, she is laid up: a share of her upkeep — settings.layUp)
         const laid = ship.crew <= 0 ? ` She is laid up: ${Math.round(this.layUpSettings().upkeepShare * 100)}% of her upkeep until you crew her again.` : '';
         return { success: true, dismissed: n, laidUp: ship.crew <= 0, message: `Paid off ${n} sailor${n === 1 ? '' : 's'} from ${ship.name}.${laid}` };
@@ -603,41 +801,59 @@ export const Ships = {
 
     /* ── Used ships for sale ─────────────────────────────────── */
 
+    /**
+     * The hulls the port's merchants will sell (settlement.fleet): ships of
+     * its own fleet — those sold to it, prizes a broker bought, hulls its yard
+     * built — never the last `portFleet.keep` of them. A hull on record is
+     * offered as she is (her type, name and condition); the rest of the fleet
+     * are its own hulls, of a kind its shipwrights know (world/shipcraft.js).
+     * The price is her type's cost × the middle of usedShipPriceMultiplier ×
+     * her condition, paid into the port's purse. No RNG: the same fleet shows
+     * the same ships. → [{ typeId, name, description, condition, price, rec }]
+     */
     getUsedShipsForSale(tile, world = null) {
         if (!tile || !tile.settlement) return [];
-        if (tile._usedShips) return tile._usedShips;
-
+        const s = tile.settlement;
+        if (world && Number.isFinite(tile.q) && !this.isPortTile(world, tile.q, tile.r)) return [];
+        const f = this._fleetOf(s);
         const settings = this._getSettings();
-        // Only hulls of the kind its shipwrights know are for sale (world/shipcraft.js)
-        const craft = new Set(Shipcraft.townKnows(world, tile.settlement));
-        const types = this._getShipTypes().filter(st => st.availableIn.includes(tile.settlement.type)
+        const F = this.portFleetSettings();
+        const saleable = Math.max(0, f.n - Math.max(0, F.keep));
+        const maxUsed = Math.min(saleable, Math.max(0, settings.maxUsedShipsPerSettlement || 3));
+        if (!(maxUsed > 0)) return [];
+        // Only hulls of the kind its shipwrights know are its own (world/shipcraft.js)
+        const craft = new Set(Shipcraft.townKnows(world, s));
+        const types = this._getShipTypes().filter(st => (st.availableIn || []).includes(s.type)
             && this.requires(st).every(t => craft.has(t)));
-        const names = (typeof DataLoader !== 'undefined' && DataLoader.ships && DataLoader.ships.usedShipNames) || ['Old Ship'];
-        const descs = (typeof DataLoader !== 'undefined' && DataLoader.ships && DataLoader.ships.usedShipDescriptions) || ['A used ship'];
-        const maxUsed = settings.maxUsedShipsPerSettlement || 3;
+        const names = (DataLoader.ships && DataLoader.ships.usedShipNames) || ['Old Ship'];
+        const descs = (DataLoader.ships && DataLoader.ships.usedShipDescriptions) || ['A used ship'];
+        const condRange = settings.usedShipConditionRange || [40, 85];
+        const priceRange = settings.usedShipPriceMultiplier || [0.4, 0.75];
+        const priceMult = (Number(priceRange[0]) + Number(priceRange[1])) / 2;
+        const seed = this._hash(Number(tile.q) || 0, Number(tile.r) || 0, f.n);
         const ships = [];
-
-        for (let i = 0; i < maxUsed; i++) {
-            if (Utils.random() > 0.5) continue; // ~50% chance per slot
-            const st = types[Math.floor(Utils.random() * types.length)];
+        const pick = (arr, salt) => arr[this._hash(seed, salt) % arr.length];
+        // her records, newest first
+        for (let i = f.hulls.length - 1; i >= 0 && ships.length < maxUsed; i--) {
+            const h = f.hulls[i];
+            const st = h && this.getShipType(h.typeId);
             if (!st) continue;
-
-            const condRange = settings.usedShipConditionRange || [40, 85];
-            const condition = condRange[0] + Math.floor(Utils.random() * (condRange[1] - condRange[0]));
-            const priceRange = settings.usedShipPriceMultiplier || [0.4, 0.75];
-            const priceMult = priceRange[0] + Utils.random() * (priceRange[1] - priceRange[0]);
-            const price = Math.floor(st.baseCost * priceMult * (condition / 100));
-
-            ships.push({
-                typeId: st.id,
-                name: names[Math.floor(Utils.random() * names.length)],
-                description: descs[Math.floor(Utils.random() * descs.length)],
-                condition,
-                price,
-            });
+            const condition = Number.isFinite(h.condition) ? h.condition : condRange[0] + (this._hash(seed, i, 7) % Math.max(1, condRange[1] - condRange[0]));
+            ships.push({ typeId: st.id, name: h.name || pick(names, i + 11), description: pick(descs, i + 31), condition, price: Math.floor(st.baseCost * priceMult * (condition / 100)), rec: i });
         }
-
-        tile._usedShips = ships;
+        // the port's own hulls not on record
+        const unrecorded = Math.max(0, f.n - f.hulls.length);
+        // (never the name of a hull already listed: a ship sold back keeps hers on record)
+        const taken = new Set(ships.map(x => x.name));
+        // (and the recorded hulls stand in the first places: the unrecorded start after them)
+        for (let j = f.hulls.length; j < f.hulls.length + unrecorded && ships.length < maxUsed && types.length; j++) {
+            const st = types[this._hash(seed, j, 3) % types.length];
+            const condition = condRange[0] + (this._hash(seed, j, 5) % Math.max(1, condRange[1] - condRange[0]));
+            let name = pick(names, j + 51);
+            for (let k = 1; taken.has(name) && k <= names.length; k++) name = pick(names, j + 51 + k * 97);
+            taken.add(name);
+            ships.push({ typeId: st.id, name, description: pick(descs, j + 71), condition, price: Math.floor(st.baseCost * priceMult * (condition / 100)), rec: null });
+        }
         return ships;
     },
 
@@ -678,8 +894,10 @@ export const Ships = {
         };
         player.ships.push(ship);
 
-        // Remove from used market
-        usedShips.splice(usedIndex, 1);
+        // (she was one of the port's own hulls: out of its fleet, her record with her)
+        const f = this._fleetOf(tile.settlement);
+        f.n = Math.max(0, f.n - 1);
+        if (used.rec != null && f.hulls[used.rec]) f.hulls.splice(used.rec, 1);
 
         // A hull bought is capital, not upkeep (systems/ledger.js)
         Ledger.record(player, 'shipsBought', -used.price);
@@ -704,7 +922,11 @@ export const Ships = {
         if (fleetFull) return { success: false, message: fleetFull };
         // The shipwrights must know how (world/shipcraft.js), or you must
         const craft = this.canBuild(player, world, tile.settlement, st);
-        if (!craft.ok) return { success: false, message: `The shipwrights of ${tile.settlement.name} don't know how to build a ${st.name.toLowerCase()}: it needs ${craft.names}.` };
+        if (!craft.ok) {
+            const yards = this.portsThatBuild(player, world, st, q, r, 3);
+            const where = yards.length ? ` The nearest yards that can: ${yards.map(y => `${y.name} (${y.dist} leagues)`).join(', ')}.` : '';
+            return { success: false, yards, message: `The shipwrights of ${tile.settlement.name} don't know how to build a ${st.name.toLowerCase()}: it needs ${craft.names}.${where}` };
+        }
 
         const baseCost = this._getSettlementBuildCost(st.baseCost, tile.settlement);
         let totalCost = baseCost;
@@ -757,7 +979,84 @@ export const Ships = {
 
     /* ── Selling a ship ──────────────────────────────────────── */
 
-    sellShip(player, shipId, world = null) {
+    /** settings.sale with its defaults: { cargoShare } — what a port's buyers pay for a sold ship's hold, as a share of its value there. */
+    saleSettings() {
+        const S = this._getSettings().sale || {};
+        return { cargoShare: Number.isFinite(S.cargoShare) ? Math.max(0, S.cargoShare) : 0.7 };
+    },
+
+    /** What the port at `tile` pays a unit for `n` of a good out of a sold ship's hold (the lot's value as it lands in store × cargoShare). */
+    _cargoSaleUnit(world, town, tile, item, n) {
+        const g = this._getTradeGoods().find(x => x && x.id === item);
+        const base = PlayerInventory.goodValue(item) || (g && g.basePrice) || 0;
+        const k = Math.max(1, Math.floor(n));
+        if (!(base > 0) || !town) return 0;
+        return SettlementMarket.lotValue(world, town, tile, item, base, k) / k * this.saleSettings().cargoShare;
+    },
+
+    /**
+     * What selling a docked ship would do, without doing it:
+     *   asked       her price (half her value) — the port's purse pays it
+     *   packs       { item: n } of her hold that goes into your packs (you at her quay, `cargo: 'auto'`)
+     *   market      { item: { n, gold } } that the port's merchants buy into their stores
+     *   stuck       { item: n } nobody can take (the port's purse is spent): the sale waits on it
+     *   crewAshore  hands paid off into the port's sailor pool
+     *   officersHome  names of officers signed on ashore, who go home
+     *   officersAshore names of officers raised from the hands, who go ashore with them
+     *   convicts    convicts at her oars
+     * `opts.cargo`: 'auto' (packs first, then the port) or 'withShip' (the hold is sold with her, all to the port).
+     */
+    saleQuote(player, world, shipId, opts = {}) {
+        const ship = player ? this.getShipById(player, shipId) : null;
+        if (!ship) return null;
+        const mode = opts.cargo === 'withShip' ? 'withShip' : 'auto';
+        const asked = Math.floor(this.getShipValue(ship) * 0.5);
+        const tile = world && typeof world.getTile === 'function' && typeof ship.q === 'number' ? world.getTile(ship.q, ship.r) : null;
+        const town = (tile && tile.settlement) || null;
+        const purse = town && !town.inKind ? Economy.townPurse(town) : null;
+        let left = purse == null ? Infinity : Math.max(0, purse - asked);
+        const ashore = !!player && player.q === ship.q && player.r === ship.r && (!player.boardedShip || player.boardedShip === ship.id);
+        // (the packs are tried on a copy: nothing moves until the sale is made)
+        const sim = ashore && mode === 'auto' ? { ...player, inventory: { ...(player.inventory || {}) } } : null;
+        const packs = {}, market = {}, stuck = {};
+        let marketGold = 0;
+        for (const [item, held] of Object.entries(ship.cargo || {})) {
+            let qty = Math.max(0, Number(held) || 0);
+            if (!(qty > 0)) continue;
+            if (sim) {
+                const r = PlayerInventory.addItem(sim, item, qty, { partial: true });
+                if (r.success && r.added > 0) { packs[item] = r.added; qty -= r.added; }
+            }
+            if (!(qty > 0)) continue;
+            if (!town) { stuck[item] = qty; continue; }
+            const unit = this._cargoSaleUnit(world, town, tile, item, qty);
+            const n = unit > 0 && left !== Infinity ? Math.min(qty, Math.floor(left / unit)) : qty;
+            const gold = Math.floor(n * unit);
+            if (n > 0) { market[item] = { n, gold }; left -= gold; marketGold += gold; }
+            if (qty - n > 0) stuck[item] = qty - n;
+        }
+        const officers = Object.values(ship.officers || {}).filter(Boolean);
+        const officersHome = officers.filter(o => o.folk).map(o => o.name);
+        const officersAshore = officers.filter(o => !o.folk).map(o => o.name);
+        const convicts = Math.max(0, Number(ship.convictOars) || 0);
+        const crewAshore = Math.max(0, this.getCrew(ship) - officersHome.length - convicts);
+        return { ship, mode, asked, town: town ? town.name || 'the port' : null, ashore, packs, market, marketGold, stuck, crewAshore, officersHome, officersAshore, convicts };
+    },
+
+    /** "12 cloth, 3 food" */
+    _goodsList(goods) {
+        return Object.entries(goods || {}).map(([g, v]) => `${typeof v === 'object' ? v.n : v} ${String(g).replace(/_/g, ' ')}`).join(', ');
+    },
+
+    /**
+     * Sell a docked ship to her port's buyers. Nothing aboard is lost: her
+     * hold goes into your packs if you stand at her quay and it fits, the
+     * rest into the port's stores at its price (`opts.cargo: 'withShip'`:
+     * all of it to the port); her hands are paid off into the port's pool;
+     * officers signed on ashore go home. Without the world (old callers):
+     * the old flat price, unbooked.
+     */
+    sellShip(player, shipId, world = null, opts = {}) {
         const idx = (player.ships || []).findIndex(s => s.id === shipId);
         if (idx === -1) return { success: false, message: 'Ship not found.' };
 
@@ -766,39 +1065,194 @@ export const Ships = {
             return { success: false, message: 'Ship must be docked to sell.' };
         }
 
-        const value = this.getShipValue(ship);
-        const asked = Math.floor(value * 0.5);
+        const quote = world ? this.saleQuote(player, world, shipId, opts) : null;
+        if (quote && Object.keys(quote.stuck).length) {
+            return { success: false, stuck: quote.stuck, message: `${quote.town || 'The port'} cannot take all of her hold (${this._goodsList(quote.stuck)}): its merchants' purse is spent. Unload or sell it first.` };
+        }
+        const asked = quote ? quote.asked : Math.floor(this.getShipValue(ship) * 0.5);
         // (the port's buyers pay out of its purse, as far as it holds; called without the world: the old flat price, unbooked)
         const salePrice = world ? Math.floor(this._drawPort(world, ship.q, ship.r, asked)) : asked;
         if (world && asked > 0 && salePrice <= 0) return { success: false, message: 'The port has no coin to buy her.' };
 
         player.gold += salePrice;
         player.ships.splice(idx, 1);
+        // Her hold: into your packs, else the port's stores for its coin
+        const toPacks = {}, toPort = {};
+        let cargoGold = 0;
+        if (quote) {
+            const tile = world.getTile(ship.q, ship.r);
+            const town = tile && tile.settlement;
+            for (const [item, held] of Object.entries(ship.cargo || {})) {
+                let qty = Math.max(0, Number(held) || 0);
+                const want = quote.packs[item] || 0;
+                if (want > 0) {
+                    const r = PlayerInventory.addItem(player, item, Math.min(want, qty), { partial: true });
+                    const got = r.success ? r.added : 0;
+                    if (got > 0) {
+                        if (ship.lots) TradePolicy.givePlayerLots(player, item, TradePolicy.takeLots(ship.lots, item, got, qty));
+                        toPacks[item] = got;
+                        qty -= got;
+                    }
+                }
+                if (!(qty > 0) || !town) continue;
+                const unit = this._cargoSaleUnit(world, town, tile, item, qty);
+                const paid = unit > 0 ? Math.floor(this._drawPort(world, ship.q, ship.r, Math.floor(qty * unit))) : 0;
+                GroundGoods._intoTown(town, item, qty);
+                player.gold += paid;
+                cargoGold += paid;
+                toPort[item] = { n: qty, gold: paid };
+                if (paid > 0) PriceKnowledge.recordSale(player, town, item, qty, paid, 'portTrade');
+            }
+        }
+        ship.cargo = {};
+        // (her crew is turned ashore here; officers signed on ashore go home — systems/shipOfficers.js)
+        // (convicts at her oars are marched off to the crown's gang, or let go where no law keeps them — systems/penalLabour.js)
+        let home = 0, convicts = null;
+        if (world) {
+            home = this._officersLeave(world, ship, false);
+            this._returnSailors(world, ship.q, ship.r, this.getCrew(ship) - home - Math.max(0, Number(ship.convictOars) || 0));
+            convicts = PenalLabour.shipGone(world, player, ship, 'sold');
+        }
+        // (her new owners are the port's merchants: she joins its fleet)
+        if (world) this._hullToPort(world, ship.q, ship.r, ship);
         // Luxury fittings' charisma leaves with the ship
         this._applyOwnerPerks(player, ship.customizations, -1);
+        // (never left aboard a ship that is no longer yours)
+        if (player.boardedShip === shipId) {
+            player.boardedShip = null;
+            player.q = ship.q;
+            player.r = ship.r;
+            player.path = null;
+        }
 
         if (player.financeToday) {
             player.financeToday.income.shipSale = (player.financeToday.income.shipSale || 0) + salePrice;
         }
 
-        return { success: true, message: `Sold ${ship.name} for ${Utils.formatGold(salePrice)}g.`, salePrice };
+        const parts = [`Sold ${ship.name} for ${Utils.formatGold(salePrice)}g.`];
+        if (Object.keys(toPacks).length) parts.push(`Into your packs: ${this._goodsList(toPacks)}.`);
+        if (Object.keys(toPort).length) parts.push(`The port's merchants bought ${this._goodsList(toPort)} for ${Utils.formatGold(cargoGold)}g.`);
+        const crewOff = quote ? quote.crewAshore : 0;
+        if (crewOff > 0) parts.push(`${crewOff} hand${crewOff === 1 ? '' : 's'} paid off ashore.`);
+        if (home > 0) parts.push(`${quote.officersHome.join(', ')} go${home === 1 ? 'es' : ''} home.`);
+        if (convicts && convicts.crown) parts.push(`${convicts.crown} convict${convicts.crown === 1 ? '' : 's'} from her oars marched off to the crown's gang.`);
+        if (convicts && convicts.freed) parts.push(`${convicts.freed} convict${convicts.freed === 1 ? '' : 's'} from her oars let go, with no law here to hold them.`);
+        return { success: true, message: parts.join(' '), salePrice, cargoGold, toPacks, toPort, convicts };
+    },
+
+    /**
+     * The officers signed on ashore leave a ship that is gone from you: home
+     * (alive), or dead at sea (`lost`) — as ShipOfficers._release does. → how many.
+     */
+    _officersLeave(world, ship, lost = false) {
+        let n = 0;
+        for (const o of Object.values((ship && ship.officers) || {})) {
+            if (!o || !o.folk) continue;
+            n++;
+            const t = world && typeof world.getTile === 'function' ? world.getTile(o.folk.q, o.folk.r) : null;
+            const folk = t && t.settlement && t.settlement.folk;
+            const who = folk && Array.isArray(folk.people) ? Townsfolk.get(folk, o.folk.pid) : null;
+            if (!who || who.died != null || !(who.away && who.away.far === 'sea')) continue;
+            if (lost) Townsfolk._die(folk, who, Number(world.day) || 0, 'lost at sea', world);
+            else { who.away = null; delete folk._index; }
+        }
+        return n;
     },
 
     /**
      * Your ship broken up where she lay (struck down on the town map: the
-     * wreck's pieces float free, world/innerMap/harbour.js scatterWreck).
-     * She leaves your fleet, her fittings' perks with her. → { success,
-     * ship, cargo } — cargo is what was in her hold, to float off in crates.
+     * wreck's pieces float free, world/innerMap/harbour.js scatterWreck), or
+     * sunk or taken in a sea fight. She leaves your fleet, her fittings'
+     * perks with her. → { success, ship, cargo } — cargo is what was in her
+     * hold, to float off in crates. With the world: in a port, her hands
+     * swim ashore into its pool and her officers from ashore go home; at
+     * sea (`opts.lost`), the officers from ashore are lost with her. You
+     * aboard her are set ashore at the nearest port. `opts.takenBy` (a
+     * realm's id, or 'rovers'): carried by boarders rather than sunk.
      */
-    wreckShip(player, shipId) {
+    wreckShip(player, shipId, world = null, opts = {}) {
         const idx = (player && player.ships ? player.ships : []).findIndex(s => s.id === shipId);
         if (idx === -1) return { success: false, message: 'Ship not found.' };
         const ship = player.ships[idx];
         player.ships.splice(idx, 1);
         this._applyOwnerPerks(player, ship.customizations, -1);
-        if (player.boardedShip === shipId) player.boardedShip = null;
+        let ashoreAt = null;
+        if (world) {
+            // (broken up where she lay, her hands swim ashore: into this port's pool, else the nearest port's; lost at sea, they go down with her)
+            // (taken by boarders, her officers from ashore are let go home; sunk, they drown)
+            const home = this._officersLeave(world, ship, !!opts.lost && opts.takenBy == null);
+            const hands = Math.max(0, this.getCrew(ship) - home - Math.max(0, Number(ship.convictOars) || 0));
+            if (!opts.lost) this._returnSailors(world, ship.q, ship.r, hands);
+            else if (opts.takenBy == null && Number.isFinite(ship.q)) {
+                // (sunk: her hold to the bottom, a share of her hands adrift for a passing ship to pick up — systems/seaWrecks.js)
+                SeaWrecks.sink(world, ship.q, ship.r, ship.cargo || {});
+                ship.cargo = {};
+                SeaWrecks.sinkHands(world, ship.q, ship.r, hands, ship.name);
+            }
+            // (taken, not sunk — `opts.takenBy`: a realm's id, or 'rovers' — her convicts go to the takers' gang, or off the chain with the rovers)
+            const taken = opts.takenBy != null;
+            PenalLabour.shipGone(world, player, ship, !opts.lost ? 'wrecked' : !taken ? 'lost' : opts.takenBy === 'rovers' ? 'freedAtSea' : 'seized', taken && opts.takenBy !== 'rovers' ? opts.takenBy : null);
+        }
+        if (player.boardedShip === shipId) {
+            player.boardedShip = null;
+            ashoreAt = this._setAshore(player, world);
+        }
         const cargo = { ...(ship.cargo || {}) };
-        return { success: true, ship, cargo, message: `The ${ship.name} breaks up and is gone.` };
+        return { success: true, ship, cargo, ashoreAt, message: `The ${ship.name} breaks up and is gone.${ashoreAt ? ` You come ashore at ${ashoreAt.name}.` : ''}` };
+    },
+
+    /* ── Ports near a place ──────────────────────────────────── */
+
+    /**
+     * Ports by distance from (q, r) → [{ name, q, r, dist, settlement }]
+     * (nearest first; `filter(settlement, tile)` keeps some; (q, r) itself
+     * left out unless `here`).
+     */
+    portsNear(world, q, r, { limit = 3, filter = null, here = false } = {}) {
+        if (!world || typeof world.getSettlementViews !== 'function' || typeof q !== 'number') return [];
+        const W = world.width || 0;
+        const out = [];
+        for (const v of world.getSettlementViews()) {
+            if (!v || !Number.isFinite(v.q) || (!here && v.q === q && v.r === r)) continue;
+            if (!this.isPortTile(world, v.q, v.r)) continue;
+            const t = world.getTile(v.q, v.r);
+            const s = t && t.settlement;
+            if (!s || (filter && !filter(s, t))) continue;
+            const dist = W ? Hex.wrappingDistance(v.q, v.r, q, r, W) : Hex.distance(v.q, v.r, q, r);
+            out.push({ name: s.name || 'a port', q: v.q, r: v.r, dist, settlement: s });
+        }
+        out.sort((a, b) => a.dist - b.dist || String(a.name).localeCompare(String(b.name)));
+        return limit > 0 ? out.slice(0, limit) : out;
+    },
+
+    /** The nearest ports whose shipwrights can build ship type `st` (Ships.canBuild) → [{ name, q, r, dist }]. */
+    portsThatBuild(player, world, st, q, r, limit = 3) {
+        if (!st) return [];
+        return this.portsNear(world, q, r, { limit, filter: s => this.canBuild(player, world, s, st).ok });
+    },
+
+    /**
+     * Set the player on dry land after their ship is gone from under them:
+     * where they stand if it is land, else the nearest port. → { name, q, r } or null.
+     */
+    _setAshore(player, world) {
+        if (!player || !world || typeof world.getTile !== 'function' || typeof player.q !== 'number') return null;
+        const here = world.getTile(player.q, player.r);
+        if (here && here.terrain && here.terrain.passable && !this.isWaterTile(here)) return null;
+        const port = this.portsNear(world, player.q, player.r, { limit: 1, here: true })[0];
+        if (!port) return null;
+        player.q = port.q;
+        player.r = port.r;
+        player.path = null;
+        return { name: port.name, q: port.q, r: port.r };
+    },
+
+    /** The ship you are aboard is gone (sold, sunk, seized by another hand): off her, and ashore. → the port or null. */
+    checkBoarded(player, world = null) {
+        if (!player || player.boardedShip == null) return null;
+        if (this.getShipById(player, player.boardedShip)) return null;
+        player.boardedShip = null;
+        return this._setAshore(player, world) || { name: null };
     },
 
     /* ── Ship value ──────────────────────────────────────────── */
@@ -930,6 +1384,8 @@ export const Ships = {
         const speed = this.getSailingSpeed(player, ship);
         const travelDays = Math.max(1, Math.ceil(dist / speed));
 
+        // (the port she sails from, to put back to if the way is barred: divert)
+        ship.lastPort = { q: ship.q, r: ship.r, name: ship.dockedAt || null };
         ship.status = 'moving';
         ship.destQ = destQ;
         ship.destR = destR;
@@ -937,6 +1393,88 @@ export const Ships = {
         ship.travelDaysLeft = travelDays;
 
         return { success: true, message: `${ship.name} is sailing to ${destName}. ETA: ${travelDays} days.` };
+    },
+
+    /** Is this ship under way held off a harbour frozen in (processDaily sets ship.iceHeld)? */
+    isIceHeld(world, ship) {
+        if (!ship || ship.status !== 'moving') return false;
+        if (ship.iceHeld) return true;
+        return !!world && typeof ship.destQ === 'number' && (ship.travelDaysLeft || 1) <= 1 && Climate.icebound(world, ship.destQ, ship.destR, world.day);
+    },
+
+    /** The port she last sailed from (ship.lastPort; older ships: where she lay, ship.q/r and dockedAt). */
+    lastPortOf(ship) {
+        if (!ship) return null;
+        if (ship.lastPort && typeof ship.lastPort.q === 'number') return ship.lastPort;
+        return typeof ship.q === 'number' ? { q: ship.q, r: ship.r, name: ship.dockedAt || null } : null;
+    },
+
+    /**
+     * Where an ice-held ship may turn to instead: she stands off her frozen
+     * destination, and sails from there. → { from, ports: [{ name, q, r,
+     * dist, days }] (the nearest open harbours), back: { name, q, r, dist,
+     * days, frozen } (her last port) } or null when she is not held.
+     */
+    divertOptions(player, world, shipId, limit = 4) {
+        const ship = this.getShipById(player, shipId);
+        if (!ship || !world || !this.isIceHeld(world, ship)) return null;
+        const from = { q: ship.destQ, r: ship.destR, name: ship.destinationName || 'the port' };
+        const speed = this.getSailingSpeed(player, ship);
+        const days = (d) => Math.max(1, Math.ceil(d / speed));
+        const W = world.width || 0;
+        const ports = this.portsNear(world, from.q, from.r, { limit, filter: (s, t) => !Climate.icebound(world, t.q, t.r, world.day) })
+            .map(p => ({ name: p.name, q: p.q, r: p.r, dist: p.dist, days: days(p.dist) }));
+        const lp = this.lastPortOf(ship);
+        let back = null;
+        if (lp && (lp.q !== from.q || lp.r !== from.r)) {
+            const t = world.getTile(lp.q, lp.r);
+            const dist = W ? Hex.wrappingDistance(lp.q, lp.r, from.q, from.r, W) : Hex.distance(lp.q, lp.r, from.q, from.r);
+            back = { name: lp.name || (t && t.settlement && t.settlement.name) || 'her last port', q: lp.q, r: lp.r, dist, days: days(dist), frozen: Climate.icebound(world, lp.q, lp.r, world.day) };
+        }
+        return { from, ports, back };
+    },
+
+    /**
+     * A ship held off an icebound harbour changes course for (q, r): she
+     * sails from where she stands off the ice (the old destination's hex),
+     * her days reckoned afresh at her speed. Only a ship under way and held
+     * by the ice may be diverted (a docked ship is sent with moveShip).
+     */
+    divert(player, shipId, q, r, name, world) {
+        const ship = this.getShipById(player, shipId);
+        if (!ship) return { success: false, message: 'Ship not found.' };
+        if (!world) return { success: false, message: 'No word can reach her.' };
+        if (!this.isIceHeld(world, ship)) return { success: false, message: `${ship.name} is not held by the ice: she keeps her course.` };
+        if (typeof q !== 'number' || typeof r !== 'number') return { success: false, message: 'No such port.' };
+        const fromQ = ship.destQ, fromR = ship.destR;
+        if (q === fromQ && r === fromR) return { success: false, message: `${ship.name} is already standing off ${ship.destinationName || 'that port'}.` };
+        if (!this.hasDock(world, q, r)) return { success: false, message: 'She can only make for a harbour.' };
+        const t = world.getTile(q, r);
+        const destName = name || (t && t.settlement && t.settlement.name) || 'port';
+        if (Climate.icebound(world, q, r, world.day)) return { success: false, message: `${destName} is frozen in too.` };
+        const W = world.width || 0;
+        const dist = W ? Hex.wrappingDistance(fromQ, fromR, q, r, W) : Hex.distance(fromQ, fromR, q, r);
+        const travelDays = Math.max(1, Math.ceil(dist / this.getSailingSpeed(player, ship)));
+        // (she stands off the ice where her old course ended)
+        if (!ship.lastPort) ship.lastPort = this.lastPortOf(ship);
+        ship.q = fromQ;
+        ship.r = fromR;
+        ship.dockedAt = null;
+        ship.destQ = q;
+        ship.destR = r;
+        ship.destinationName = destName;
+        ship.travelDaysLeft = travelDays;
+        delete ship.iceHeld;
+        return { success: true, travelDays, message: `${ship.name} bears away from the ice for ${destName}. ETA: ${travelDays} day${travelDays === 1 ? '' : 's'}.` };
+    },
+
+    /** An ice-held ship puts back to the port she sailed from (divert to ship.lastPort). */
+    putBack(player, shipId, world) {
+        const ship = this.getShipById(player, shipId);
+        if (!ship) return { success: false, message: 'Ship not found.' };
+        const lp = this.lastPortOf(ship);
+        if (!lp) return { success: false, message: `${ship.name} has no port to put back to.` };
+        return this.divert(player, shipId, lp.q, lp.r, lp.name, world);
     },
 
     /* ── Player sails on their ship ──────────────────────────── */
@@ -1221,12 +1759,33 @@ export const Ships = {
         let resultText = event.description;
         let resultType = 'info';
 
+        // A pirate ambush is a real band at sea nearby (systems/roverBands.js): a
+        // captain sailing from a haven near here, else the nameless rovers;
+        // no rovers who can put to sea, no ambush. They fight with the men they
+        // have; beaten, their dead come out of the band and their strongbox out
+        // of its takings — no gold from nowhere.
+        let rovers = null;
+        if (event.id === 'pirate_ambush' && world) {
+            const sea = player.seaRoving || null;
+            const cfg = (DataLoader._gamedata && DataLoader._gamedata.pirates && DataLoader._gamedata.pirates.config) || {};
+            rovers = sea ? RoverBands.nearSea(world, sea, Number.isFinite(ship.q) ? ship.q : player.q, Number.isFinite(ship.r) ? ship.r : player.r, Number(cfg.captainMeetRadius) || 40) : null;
+            if (!rovers) {
+                ship.condition = Math.max(5, ship.condition - 1);
+                return { success: true, icon: '🌊', title: 'You sail the open waters but find nothing interesting.', type: 'info' };
+            }
+        }
+
         // Handle danger events
         if (event.danger) {
             if (event.danger.combatStrength) {
-                const enemyStr = Array.isArray(event.danger.combatStrength)
+                let enemyStr = Array.isArray(event.danger.combatStrength)
                     ? event.danger.combatStrength[0] + Math.floor(Utils.random() * (event.danger.combatStrength[1] - event.danger.combatStrength[0]))
                     : event.danger.combatStrength;
+                if (rovers) {
+                    enemyStr = Math.max(1, Math.min(enemyStr, RoverBands.strengthOf(player.seaRoving, rovers.band)));
+                    const who = rovers.cap ? `${rovers.cap.name}${rovers.cap.shipName ? ` in the ${rovers.cap.shipName}` : ''}` : 'Nameless rovers';
+                    resultText = `${event.description} ${who} — ${rovers.band.crew} men.`;
+                }
                 const shipStr = this._getShipCombatStrength(ship, player);
 
                 const won = shipStr * (0.8 + Utils.random() * 0.4) > enemyStr * (0.8 + Utils.random() * 0.4);
@@ -1242,7 +1801,17 @@ export const Ships = {
                         Quests.track(player, 'pirates_defeated');
                     }
                     // Give rewards
-                    if (event.reward) this._applyReward(player, event.reward, ship, world);
+                    if (rovers) {
+                        // (their dead out of the band; their strongbox out of its takings, as far as they hold)
+                        const dead = RoverBands.casualties(rovers.band);
+                        const R = event.reward || {};
+                        const want = Array.isArray(R.gold) ? R.gold[0] + Math.floor(Utils.random() * (R.gold[1] - R.gold[0])) : Number(R.gold) || 0;
+                        const got = RoverBands.takeLoot(rovers.band, want);
+                        player.gold += got;
+                        if (got > 0) Ledger.record(player, 'plunder', got);
+                        this._applyReward(player, { ...R, gold: 0 }, ship, world);
+                        resultText += ` ${dead} of them dead.` + (got > 0 ? ` ${Utils.formatGold(got)}g in their strongbox.` : ' Their strongbox was empty.');
+                    } else if (event.reward) this._applyReward(player, event.reward, ship, world);
                 } else {
                     resultText += ' You were overwhelmed!' + crewToll.text;
                     resultType = 'error';
@@ -1282,7 +1851,7 @@ export const Ships = {
 
         const data = (typeof DataLoader !== 'undefined' && DataLoader.ships) ? DataLoader.ships : {};
         const pirateStr = data.pirateStrength || { min: 8, max: 30 };
-        const enemyStrength = pirateStr.min + Math.floor(Utils.random() * (pirateStr.max - pirateStr.min));
+        const rolledStrength = pirateStr.min + Math.floor(Utils.random() * (pirateStr.max - pirateStr.min));
         const shipStr = this._getShipCombatStrength(ship, player);
         const fx = this.getShipEffectiveStats(ship).effects;
 
@@ -1296,6 +1865,15 @@ export const Ships = {
                 type: 'info'
             };
         }
+
+        // (with the world, the pirates met are the nameless rovers of the lanes, as many as they are — systems/roverBands.js)
+        const band = world && player.seaRoving ? RoverBands.nameless(player.seaRoving) : null;
+        const most = band ? RoverBands.namelessStrength(player.seaRoving) : 0;
+        if (world && !(most > 0)) {
+            ship.condition = Math.max(5, ship.condition - 1);
+            return { success: true, icon: '🌊', title: 'You patrol the waters but find no pirates today.', type: 'info' };
+        }
+        const enemyStrength = world ? Math.max(1, Math.min(most, rolledStrength)) : rolledStrength;
 
         const playerPower = shipStr * (0.8 + Utils.random() * 0.4);
         // Tougher / softer foes (core/difficulty.js enemyStrength): exactly 1 on Normal
@@ -1313,10 +1891,13 @@ export const Ships = {
             player.renown = (player.renown || 0) + 3;
             ship.condition = Math.max(5, ship.condition - this.mitigateHullDamage(ship, Math.floor(Utils.random() * 5 + 2)));
 
+            // (their dead, out of the band)
+            if (band) RoverBands.casualties(band);
             // Boarding planks: board the beaten pirate and sell her as a prize
             let prize = 0;
-            if (fx.captureBonus > 0 && Utils.random() < fx.captureBonus) {
-                // (sold to the nearest port's buyers, out of its purse)
+            if (fx.captureBonus > 0 && Utils.random() < fx.captureBonus && (!band || band.ships >= 1)) {
+                // (the band's hull, sold to the nearest port's buyers out of its purse: she joins its fleet)
+                if (band) { RoverBands.loseShip(band); this._hullToPort(world, ship.q, ship.r, { typeId: 'sloop', name: null }); }
                 prize = Math.floor(this._drawPort(world, ship.q, ship.r, enemyStrength * 15));
                 player.gold += prize;
             }
@@ -1379,12 +1960,10 @@ export const Ships = {
         const crewToll = this._crewAfterBattle(ship, playerPower > targetPower);
         if (playerPower > targetPower) {
             // Boarding planks strip the prize more thoroughly
-            const loot = Math.floor((goldRange[0] + Math.floor(Utils.random() * (goldRange[1] - goldRange[0]))) * (1 + (fx.captureBonus || 0)));
+            const want = Math.floor((goldRange[0] + Math.floor(Utils.random() * (goldRange[1] - goldRange[0]))) * (1 + (fx.captureBonus || 0)));
+            // (a merchantman's strongbox is its home port's coin: out of the nearest town's purse, as far as it holds)
+            const loot = world ? Math.floor(Economy.drawNearest(world, player.q, player.r, want)) : want;
             player.gold += loot;
-            // (a merchantman's strongbox is its home port's coin: out of the nearest town's purse,
-            // what it can't cover out of the sea's keeping, else booked found)
-            const fromPort = world ? Economy.drawNearest(world, player.q, player.r, loot) : 0;
-            if (loot > fromPort) MoneySupply.seaFound(world, loot - fromPort, 'piracy');
             player.karma = (player.karma || 0) - karmaLoss;
             player.renown = Math.max(0, (player.renown || 0) - renownLoss);
             Quests.track(player, 'piracy_committed'); // travelling companions take note
@@ -1737,8 +2316,10 @@ export const Ships = {
     /* ── Daily processing ────────────────────────────────────── */
 
     processDaily(player, world) {
+        // (aboard a ship that is no longer yours — sold, seized, lost by another path: ashore)
+        const stranded = this.checkBoarded(player, world);
         const ships = player.ships || [];
-        if (ships.length === 0) return;
+        if (ships.length === 0) return stranded ? { stranded } : undefined;
 
         const settings = this._getSettings();
         const layUp = this.layUpSettings();
@@ -1775,9 +2356,12 @@ export const Ships = {
                     const good = Utils.randPick(goods);
                     // A worn, leaking hull loses more of it
                     const lost = Math.min(ship.cargo[good], Math.max(1, Math.floor(ship.cargo[good] * 0.2 * this.leakFactor(ship))));
+                    this._dropLots(ship, good, lost);
                     ship.cargo[good] -= lost;
                     if (ship.cargo[good] <= 0) delete ship.cargo[good];
                     report.cargoLost = { good, qty: lost };
+                    // (washed overboard, it lies in these waters — systems/seaWrecks.js)
+                    if (world) SeaWrecks.sink(world, ship.q, ship.r, { [good]: lost });
                 }
                 this._reportSeaLoss(player, world, ship, condBefore - ship.condition, report.cargoLost ? { [report.cargoLost.good]: report.cargoLost.qty } : null, `a ${storm.type} at sea`);
                 // The crew is shaken, and a sailor may go over the side
@@ -1826,6 +2410,7 @@ export const Ships = {
                     delete ship.destQ;
                     delete ship.destR;
                     delete ship.destinationName;
+                    delete ship.lastPort;
                 }
             }
 
@@ -1887,7 +2472,7 @@ export const Ships = {
         if (voyage && sailing) this._voyageLog(this.getShipById(player, voyage.shipId) || {}, sailing.icon, sailing.text, world);
         if (voyage) this._logVoyageDay(player, world, voyage, { stormReports, interceptions, provisions, crew });
         const leanPurse = this._leanPurse(player, world, totalUpkeep + crew.wages, layUp);
-        return { stormReports, iceReports, crew, interceptions, upkeepShort, provisions, voyage, sailing, leanPurse };
+        return { stormReports, iceReports, crew, interceptions, upkeepShort, provisions, voyage, sailing, leanPurse, stranded };
     },
 
     /** settings.layUp with its defaults: { upkeepShare, keepBack, warnDays, warnEvery }. */
@@ -2080,6 +2665,8 @@ export const Ships = {
             if (ship.morale < cfg.desertionMorale - lead) {
                 const count = Math.min(ship.crew, Math.max(1, Math.ceil(ship.crew * cfg.desertionShare)));
                 ship.crew -= count;
+                // (deserting in harbour, they melt into the port's people; on open coast or at sea they take a boat for the nearest port)
+                if (world) this._returnSailors(world, ship.q, ship.r, count);
                 deserted.push({ shipId: ship.id, name: ship.name, count });
             }
         }
@@ -2142,6 +2729,50 @@ export const Ships = {
         return a;
     },
 
+    /** `n` of a good gone out of her hold (seized, washed overboard): its bookings go with it (systems/tradePolicy.js lots). */
+    _dropLots(ship, good, n, held = null) {
+        if (!ship || !ship.lots || !(n > 0)) return;
+        TradePolicy.takeLots(ship.lots, good, n, held != null ? held : Math.max(0, Number((ship.cargo || {})[good]) || 0));
+        if (ship.lots[good] && !Object.keys(ship.lots[good]).length) delete ship.lots[good];
+    },
+
+    /**
+     * Goods taken off the player's ship by a realm (a blockade's dues or
+     * seizure, pirate hunters' prize court): landed in the stores of that
+     * realm's nearest port (else the nearest port at all), and the crown's
+     * prize money paid into its treasury out of that port's merchants'
+     * purse, at what they would pay for a sold hold (as far as it holds).
+     * → { town, q, r, gold, goods } or null (no port anywhere: nothing landed).
+     */
+    _seizedGoodsAshore(world, kid, q, r, goods) {
+        const lots = Object.entries(goods || {}).filter(([, n]) => Number(n) > 0);
+        if (!world || !lots.length || !Number.isFinite(q) || !Number.isFinite(r)) return null;
+        const ofRealm = (st, t) => kid != null && String((t && t.kingdom != null) ? t.kingdom : st.kingdom) === String(kid);
+        const port = (kid != null && this.portsNear(world, q, r, { limit: 1, here: true, filter: ofRealm })[0])
+            || this.portsNear(world, q, r, { limit: 1, here: true })[0];
+        if (!port) return null;
+        const town = port.settlement;
+        const tile = world.getTile(port.q, port.r);
+        let gold = 0;
+        const landed = {};
+        for (const [item, n] of lots) {
+            const qty = Math.floor(Number(n));
+            if (!(qty > 0)) continue;
+            const unit = this._cargoSaleUnit(world, town, tile, item, qty);
+            // (a good the market does not keep goes into its folk's houses — systems/groundGoods.js)
+            GroundGoods._intoTown(town, item, qty);
+            landed[item] = qty;
+            if (unit > 0) gold += Math.floor(qty * unit);
+        }
+        const k = kid != null && typeof world.getKingdom === 'function' ? world.getKingdom(kid) : null;
+        let paid = 0;
+        if (k && k.isAlive !== false && gold > 0) {
+            paid = Math.floor(this._drawPort(world, port.q, port.r, gold));
+            k.treasury = Math.round(((Number(k.treasury) || 0) + paid) * 100) / 100;
+        }
+        return { town: port.name, q: port.q, r: port.r, gold: paid, goods: landed };
+    },
+
     /** Coin a port pays the player (a hull bought, a bounty): out of the town at (q, r), else the nearest keeping coin, as far as it holds. → paid */
     _drawPort(world, q, r, amount) {
         const a = Math.max(0, Number(amount) || 0);
@@ -2174,11 +2805,14 @@ export const Ships = {
                 ? reward.gold[0] + Math.floor(Utils.random() * (reward.gold[1] - reward.gold[0]))
                 : reward.gold;
             // Navigation (tech) and the ship's charts and lookouts make the most of what the sea offers
-            const amt = Math.floor(rolled * this.getExplorationMultiplier(player, ship));
+            let amt = Math.floor(rolled * this.getExplorationMultiplier(player, ship));
+            // (the sea's finds - a wreck, a hoard - are coin that went down in these waters
+            // (systems/seaWrecks.js): none went down here, none is found)
+            if (world) {
+                const q = ship && Number.isFinite(ship.q) ? ship.q : player.q, r = ship && Number.isFinite(ship.r) ? ship.r : player.r;
+                amt = SeaWrecks.takeCoin(world, q, r, amt);
+            }
             player.gold += amt;
-            // (the sea's finds - a wreck, a hoard ashore - come out of the coin lost at sea,
-            // past that coin from no purse: booked found - MoneySupply.seaFound)
-            MoneySupply.seaFound(world, amt, 'seaFinds');
             if (player.financeToday) {
                 player.financeToday.income.exploration = (player.financeToday.income.exploration || 0) + amt;
             }

@@ -2,7 +2,9 @@
 // SHIP'S OFFICERS — navigator, gunner, bosun, surgeon
 // ============================================
 // Four posts aboard each of the player's ships (data/shipOfficers.json), each
-// filled by promoting one of her named hands (systems/deckLife.js roster):
+// filled by promoting one of her named hands (systems/deckLife.js roster), or
+// by signing on an old hand of the port she lies at (portCandidates / hire:
+// real townsfolk, linked by officer.folk, their fee into their purse):
 //
 //   Skill    — the hand's aptitude for the post (hashed from the ship and the
 //              berth, higher for a hand whose work is close to it: the
@@ -16,7 +18,10 @@
 //              they go ashore for good.
 //   Pay      — a daily wage each (posts.<id>.pay), paid with the crew's; what
 //              the purse cannot meet is owed as arrears, and sours them daily.
-//              The coin goes ashore with them (the fleet's ports' purses).
+//              One signed on ashore (officer.folk) has it sent home to their
+//              own purse, left with their kin (or their town) while they are
+//              at sea; a hand promoted from the berths, with no roll of their
+//              own, spends it ashore (the fleet's ports' purses).
 //
 // What they give is read through `bonus(ship, kind)` — a fraction, 0 without
 // an officer for it. Kinds: speed, routeSafety (navigator); gunnery (gunner);
@@ -37,6 +42,9 @@ import { Utils } from '../core/utils.js';
 import { Ships } from './ships.js';
 import { DeckLife } from './deckLife.js';
 import { Ailments } from './ailments.js';
+import { SeaPassage } from './seaPassage.js';
+import { Townsfolk } from './townsfolk.js';
+import { FarHire } from './farHire.js';
 
 const _num = (v, d = 0) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
 const _clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -63,6 +71,7 @@ const DEFAULTS = {
     },
     discipline: { flogMorale: -3, promoteMorale: 2, dismissMorale: -2 },
     logbook: { voyages: 8 },
+    hire: { candidates: 3, feeDays: 12, skillBase: 30, perYear: 1.4, aptitude: 15, loyalty: [45, 65] },
 };
 
 function _hash(...parts) {
@@ -94,6 +103,7 @@ export const ShipOfficers = {
             loyalty: { ...DEFAULTS.loyalty, ...(d.loyalty || {}) },
             discipline: { ...DEFAULTS.discipline, ...(d.discipline || {}) },
             logbook: { ...DEFAULTS.logbook, ...(d.logbook || {}) },
+            hire: { ...DEFAULTS.hire, ...(d.hire || {}) },
         };
     },
 
@@ -206,6 +216,8 @@ export const ShipOfficers = {
         st[post] = officer;
         Ships._ensureCrew(ship);
         Ships._setMorale(ship, ship.morale + _num(C.discipline.promoteMorale));
+        // (one signed on ashore before them: in port they go home, at sea they stay with the hands)
+        if (prev && prev.folk && ship.status === 'docked') { this._release(world, prev); if (ship.crew > 0) ship.crew -= 1; }
         const title = C.posts[post].title;
         if (ship.voyage) Ships._voyageLog(ship, C.posts[post].icon || '⚓', `${c.name} made ${title}.`, world);
         const was = prev ? ` ${prev.name} goes back to the hands.` : '';
@@ -221,6 +233,12 @@ export const ShipOfficers = {
         this._carryArrears(ship, o);
         Ships._ensureCrew(ship);
         Ships._setMorale(ship, ship.morale + _num(C.discipline.dismissMorale));
+        // (one signed on ashore goes home rather than to the hands: in port, they leave her)
+        if (o.folk && ship.status === 'docked') {
+            this._release(world, o);
+            if (ship.crew > 0) ship.crew -= 1;
+            return { success: true, message: `${o.name} is no longer ${C.posts[post].title}, and goes ashore for home.` };
+        }
         if (ship.voyage) Ships._voyageLog(ship, '⚓', `${o.name} broken back to the hands.`, world);
         return { success: true, message: `${o.name} is no longer ${C.posts[post].title}. They take it badly, and so do their messmates.` };
     },
@@ -229,6 +247,115 @@ export const ShipOfficers = {
     _carryArrears(ship, o) {
         if (!(_num(o.arrears) > 0)) return;
         ship.officerArrears = Utils.cents(_num(ship.officerArrears) + o.arrears);
+    },
+
+    /* ── Old hands hired ashore ──────────────────────────────── */
+    // An experienced officer can be signed on at a port instead of promoted:
+    // one of the port's old hands (systems/seaPassage.js oldHands — real
+    // townsfolk who have followed the sea), their skill from their years at
+    // sea, a fee (hire.feeDays of the post's pay, more for the more skilled)
+    // into their own purse, which they leave at home with their kin (or the
+    // town) as they go to sea (p.away, like one gone to a place with no roll).
+    // The officer is linked to them (officer.folk = { q, r, pid, town }):
+    // broken, deserting or the ship sold, they come home; lost with the hands,
+    // they die at sea on their town's roll.
+
+    /** Old hands of the port where she lies who could take `post`: [{ pid, name, age, years, town, q, r, skill, loyalty, fee }], best first. */
+    portCandidates(world, ship, post, player = null) {
+        const P = this.post(post);
+        if (!world || !ship || !P || ship.status !== 'docked') return [];
+        const C = this.config();
+        const H = C.hire;
+        const day = _day(world);
+        // (with the player: none already in another of their posts — a spy, a factor, a servant…)
+        const busy = player ? FarHire.serving(world, player, 'officer') : null;
+        const hands = SeaPassage.oldHands(world, ship.q, ship.r, { free: p => !(p.piloting && _num(p.piloting.until, -1) >= day) && !(busy && busy(p, ship)) });
+        return hands.slice(0, Math.max(1, _num(H.candidates, 3)) * 3).map(h => {
+            const kin = _span([0, _num(H.aptitude, 15)], _hash('hire', h.q, h.r, h.id, post));
+            const skill = Math.round(_clamp(_num(H.skillBase, 30) + h.years * _num(H.perYear, 1.4) + kin, 1, _num(C.skill.max, 95)));
+            const loyalty = Math.round(_span(H.loyalty || [45, 65], _hash('hloy', h.q, h.r, h.id)));
+            const fee = Utils.cents(_num(P.pay) * _num(H.feeDays, 12) * (0.5 + skill / 100));
+            return { pid: h.id, name: h.name, age: h.age, years: h.years, town: h.town, q: h.q, r: h.r, skill, loyalty, fee };
+        }).sort((a, b) => b.skill - a.skill || a.pid - b.pid).slice(0, Math.max(1, _num(H.candidates, 3)));
+    },
+
+    /** The berth a hired officer takes (with the crew they make), or null. */
+    _hireBerth(ship, post) {
+        const st = Ships.getShipEffectiveStats(ship);
+        const crew = Ships.getCrew(ship);
+        const crewAfter = crew < st.crewRequired ? crew + 1 : crew;
+        const roster = DeckLife.roster({ ...ship, crew: crewAfter });
+        const held = new Set(this.list(ship).filter(o => o.post !== post).map(o => o.slot));
+        const free = roster.filter(m => m.role !== 'mate' && !held.has(m.slot));
+        if (!free.length) return null;
+        const apt = (this.post(post) || {}).aptitude || {};
+        // (into the berth of kindred work if one is free, else the last berth)
+        const kin = free.filter(m => _num(apt[m.role]) > 0).sort((a, b) => _num(apt[b.role]) - _num(apt[a.role]))[0];
+        return { slot: (kin || free[free.length - 1]).slot, crewAfter, adds: crewAfter > crew };
+    },
+
+    /** Why the old hand `pid` can't be signed on as `post` now, or null. */
+    hireReason(player, world, ship, post, pid) {
+        if (!ship) return 'No ship.';
+        if (!this.post(post)) return 'No such post.';
+        if (!this.hasPost(ship, post)) return `She is too small to carry a ${this.post(post).title}.`;
+        if (ship.status !== 'docked' || !player || ship.q !== player.q || ship.r !== player.r) return 'Officers are signed on at the quay where she lies, and you with her.';
+        if (!Ships.isPortTile(world, ship.q, ship.r)) return 'Officers sign on at ports, not on open coast.';
+        const c = this.portCandidates(world, ship, post, player).find(x => x.pid === pid);
+        if (!c) return 'They will not go to sea now.';
+        if (_num(player.gold) < c.fee) return `They ask ${Utils.formatGold(c.fee)}g to sign on.`;
+        if (!this._hireBerth(ship, post)) return 'Sign on some hands first: there is no berth for an officer.';
+        return null;
+    },
+
+    /** Sign on the old hand `pid` of this port as `post` (the holder, if any, back to the hands). → { success, message, officer } */
+    hire(player, world, ship, post, pid) {
+        const why = this.hireReason(player, world, ship, post, pid);
+        if (why) return { success: false, message: why };
+        const C = this.config();
+        const c = this.portCandidates(world, ship, post, player).find(x => x.pid === pid);
+        const at = FarHire.folkAt(world, c.q, c.r);
+        const p = at && Townsfolk.get(at.folk, pid);
+        if (!p) return { success: false, message: 'They will not go to sea now.' };
+        const berth = this._hireBerth(ship, post);
+        const day = _day(world);
+        // The fee: into their purse, left at home as they go
+        FarHire.pay(player, at.folk, p, c.fee, world);
+        Townsfolk.leavePurse(at.folk, p, world, day);
+        if (player.financeToday) player.financeToday.expenses.crewWages = Utils.cents(_num(player.financeToday.expenses.crewWages) + c.fee);
+        p.away = { d: day, to: ship.name, far: 'sea', q: ship.q, r: ship.r, ship: ship.id, post };
+        delete at.folk._index;
+        // A berth: an empty one, else a hand paid off ashore to make room
+        Ships._ensureCrew(ship);
+        if (berth.adds) ship.crew += 1;
+        else Ships._returnSailors(world, ship.q, ship.r, 1);
+        const st = this._state(ship);
+        const prev = st[post] || null;
+        const officer = {
+            slot: berth.slot, name: c.name, skill: c.skill, loyalty: c.loyalty,
+            since: day, arrears: 0, owedDays: 0, victories: 0, defeats: 0, lastPraise: null, liftedUntil: null,
+            folk: { q: c.q, r: c.r, pid, town: c.town }, years: c.years,
+        };
+        st[post] = officer;
+        const title = C.posts[post].title;
+        // (one signed on ashore before them goes home)
+        if (prev && prev.folk) { this._release(world, prev); if (ship.crew > 0) ship.crew -= 1; }
+        const was = prev ? (prev.folk ? ` ${prev.name} goes ashore for home.` : ` ${prev.name} goes back to the hands.`) : '';
+        return { success: true, officer, message: `${c.name} of ${c.town}, ${c.years} years at sea, signs on as ${title} of the ${ship.name} for ${Utils.formatGold(c.fee)}g.${was}` };
+    },
+
+    /** An officer from ashore leaves the ship: home (alive), or dead at sea (`lost`). */
+    _release(world, o, lost = false) {
+        if (!world || !o || !o.folk) return;
+        const at = FarHire.folkAt(world, o.folk.q, o.folk.r);
+        const p = at && Townsfolk.get(at.folk, o.folk.pid);
+        if (!p || p.died != null || !(p.away && p.away.far === 'sea')) return;
+        if (lost) {
+            Townsfolk._die(at.folk, p, _day(world), 'lost at sea', world);
+            return;
+        }
+        p.away = null;
+        delete at.folk._index;
     },
 
     /* ── What they give ──────────────────────────────────────── */
@@ -262,6 +389,45 @@ export const ShipOfficers = {
             total += max * this._effectiveness(o, world);
         }
         return Math.round(total * 1000) / 1000;
+    },
+
+    /**
+     * An officer's wage (or arrears) sent home: into the purse of the
+     * townsperson they are (officer.folk), left at home with their kin or
+     * their town while they are at sea (Townsfolk.leavePurse), so it stays
+     * counted. → the coin placed (0: no roll record, or nowhere to leave it —
+     * the caller spends it at the port instead).
+     */
+    _payHome(world, o, amount) {
+        const a = Utils.cents(Math.max(0, _num(amount)));
+        if (!(a > 0) || !world || !o || !o.folk) return 0;
+        const { at, p } = FarHire.person(world, o.folk);
+        if (!at || !p || p.died != null) return 0;
+        // (only the wage goes home — what they carry, rolled or not, stays as it was; one
+        // at sea keeps nothing on them: it is left with their kin or town, where it is counted)
+        const before = p.purse;
+        const away = p.away;
+        p.purse = a;
+        p.away = null;
+        const left = Townsfolk.leavePurse(at.folk, p, world, _day(world));
+        p.away = away;
+        if (before === undefined) delete p.purse; else p.purse = before;
+        if (!(left > 0)) return 0;
+        return a;
+    },
+
+    /**
+     * Pay officers' wages (`shares`: [{ o, amount }]) — each into their own
+     * home purse where they have one, the rest to the ship's port. → nothing
+     */
+    _payOfficers(world, ship, shares) {
+        let rest = 0;
+        for (const { o, amount } of shares) {
+            const a = Utils.cents(_num(amount));
+            if (!(a > 0)) continue;
+            rest = Utils.cents(rest + a - this._payHome(world, o, a));
+        }
+        if (rest > 0) Ships._payFleet(world, [ship], rest);
     },
 
     /** Daily wages owed to the ship's officers. */
@@ -388,20 +554,24 @@ export const ShipOfficers = {
         const can = Utils.cents(Math.min(owed, Math.max(0, _num(player && player.gold) - keep)));
         if (!(can > 0)) return { success: false, message: 'You have not the coin to pay them.' };
         player.gold = Utils.cents(_num(player.gold) - can);
-        Ships._payFleet(world, [ship], can);
         if (player.financeToday) player.financeToday.expenses.crewWages = Utils.cents(_num(player.financeToday.expenses.crewWages) + can);
         let left = can;
+        // (what is owed those who have left: no record of who — spent at the port)
         const gone = Math.min(left, _num(ship.officerArrears));
         ship.officerArrears = Utils.cents(_num(ship.officerArrears) - gone);
         left = Utils.cents(left - gone);
+        const shares = [{ o: null, amount: gone }];
         for (const o of this.list(ship)) {
             if (!(left > 0)) break;
             const rec = ship.officers[o.post];
             const pay = Math.min(left, _num(rec.arrears));
             rec.arrears = Utils.cents(_num(rec.arrears) - pay);
             left = Utils.cents(left - pay);
+            shares.push({ o: rec, amount: pay });
             if (rec.arrears <= 0) { rec.arrears = 0; rec.owedDays = 0; rec.loyalty = _clamp(_num(rec.loyalty) + 3, 0, 100); }
         }
+        if (left > 0) shares.push({ o: null, amount: left });
+        this._payOfficers(world, ship, shares);
         return { success: true, paid: can, message: `You pay ${Utils.formatGold(can)}g of what is owed the officers.${can < owed ? ` ${Utils.formatGold(Utils.cents(owed - can))}g is still owing.` : ''}` };
     },
 
@@ -472,6 +642,7 @@ export const ShipOfficers = {
                 if (rosterSlots.has(o.slot)) continue;
                 this._carryArrears(ship, o);
                 delete ship.officers[o.post];
+                this._release(world, o, true);
                 out.notices.push({ icon: '⚓', title: `The ${C.posts[o.post].title} is lost`, text: `${o.name}, ${C.posts[o.post].title} of the ${ship.name}, is gone with the hands she lost.`, type: 'warning' });
             }
             const live = this.list(ship);
@@ -483,7 +654,7 @@ export const ShipOfficers = {
             const paid = pay <= purse;
             if (paid && pay > 0) {
                 player.gold = Utils.cents(_num(player.gold) - pay);
-                Ships._payFleet(world, [ship], pay);
+                this._payOfficers(world, ship, live.map(o => ({ o, amount: _num(C.posts[o.post].pay) })));
                 if (player.financeToday) player.financeToday.expenses.crewWages = Utils.cents(_num(player.financeToday.expenses.crewWages) + pay);
             }
             const hungry = _num(ship.hungryDays) > 0;
@@ -521,6 +692,7 @@ export const ShipOfficers = {
                 if (!atSea && rec.loyalty < _num(L.desertAt, 18) && Utils.random() < _num(L.desertChance, 0.35)) {
                     this._carryArrears(ship, rec);
                     delete ship.officers[o.post];
+                    this._release(world, rec);
                     Ships._ensureCrew(ship);
                     if (ship.crew > 0) ship.crew -= 1;
                     out.notices.push({ icon: '🚪', title: 'An Officer Deserts', text: `${rec.name}, ${C.posts[o.post].title} of the ${ship.name}, has gone ashore and will not come back${_num(rec.arrears) > 0 ? `, owed ${Utils.formatGold(rec.arrears)}g and saying so in every tavern` : ''}.`, type: 'error' });

@@ -410,7 +410,8 @@ export const WorldEvents = {
             case 'training': {
                 // Drills bring raw levies into the line: up to +10%, never past
                 // what the realm can feed (kingdom.militaryCap)
-                const drilled = Kingdom.recruitTroops(kingdom, Math.floor((kingdom.military || 0) * 0.1));
+                // (the raw levies are the realm's own townsfolk: world/realmMuster.js)
+                const drilled = Kingdom.recruitTroops(kingdom, Math.floor((kingdom.military || 0) * 0.1), world);
                 return {
                     category: WorldEvents.CATEGORIES.MILITARY,
                     text: drilled > 0
@@ -422,7 +423,8 @@ export const WorldEvents = {
             }
 
             case 'desertion':
-                kingdom.military = Math.floor(kingdom.military * 0.9);
+                // (the deserters slip home to the realm's towns)
+                Kingdom.demobilise(kingdom, world, (kingdom.military || 0) - Math.floor((kingdom.military || 0) * 0.9));
                 return {
                     category: WorldEvents.CATEGORIES.MILITARY,
                     text: `${kingdom.name}: Mass desertion! Military strength reduced.`,
@@ -432,7 +434,7 @@ export const WorldEvents = {
 
             case 'recruitment_drive':
                 // The realm can only feed so many soldiers (kingdom.militaryCap)
-                const increase = Kingdom.recruitTroops(kingdom, Math.floor(kingdom.population * 0.01));
+                const increase = Kingdom.recruitTroops(kingdom, Math.floor(kingdom.population * 0.01), world);
                 return {
                     category: WorldEvents.CATEGORIES.MILITARY,
                     text: increase > 0
@@ -542,11 +544,12 @@ export const WorldEvents = {
                 };
 
             case 'bountiful_harvest':
-                kingdom.population = Math.floor(kingdom.population * 1.05);
+                // (no head count from nowhere: kingdom.population is the towns' sum, recounted by
+                // world/kingdomAI.js — the harvest fills the crown's chests out of its towns' purses)
                 WorldEvents._gain(world, kingdom, 300);
                 return {
                     category: WorldEvents.CATEGORIES.NATURAL,
-                    text: `${kingdom.name}: Bountiful harvest! Population and wealth increase.`,
+                    text: `${kingdom.name}: Bountiful harvest! The crown's coffers swell.`,
                     kingdom: kingdom.id,
                     impact: 'positive',
                 };
@@ -604,10 +607,11 @@ export const WorldEvents = {
                 };
 
             case 'miracle':
-                kingdom.population = Math.floor(kingdom.population * 1.03);
+                // (a miracle strengthens faith, it does not make people: kingdom.population is the towns' sum)
+                WorldEvents._nudgeStability(kingdom, 2);
                 return {
                     category: WorldEvents.CATEGORIES.RELIGIOUS,
-                    text: `${kingdom.name}: Divine miracle reported! Faith strengthened, population grows.`,
+                    text: `${kingdom.name}: Divine miracle reported! Faith strengthened, the realm steadied.`,
                     kingdom: kingdom.id,
                     impact: 'positive',
                 };

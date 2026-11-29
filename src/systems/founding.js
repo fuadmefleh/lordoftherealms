@@ -27,6 +27,9 @@ import { MarketDynamics } from './marketDynamics.js';
 import { Ledger } from './ledger.js';
 import { Barter } from '../world/barter.js';
 import { Utils } from '../core/utils.js';
+import { Townsfolk } from './townsfolk.js';
+import { Migration } from './migration.js';
+import { FarHire } from './farHire.js';
 
 const _num = (v, d = 0) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
 const SUPPLY_ORDER = ['grain', 'tools', 'wood'];
@@ -62,7 +65,13 @@ export const Founding = {
         out.max = Math.max(0, Math.min(_num(C.maxSettlers, 60), Math.floor(pop * share), pop - minLeft));
         if (!held) {
             out.purse = _num(C.settlerPurse, 8);
-            if (player.q !== t.q || player.r !== t.r) return { ...out, reason: `Go to ${s.name} to ask its people yourself.` };
+            if (player.q !== t.q || player.r !== t.r) {
+                // A town near enough: word is sent ahead, and the party gathers there before it sets out
+                const d = Hex.wrappingDistance(player.q, player.r, t.q, t.r, world.width);
+                if (!(d <= _num(C.farHexes, 12))) return { ...out, reason: `${s.name} is too far off to send word to: go there to ask its people yourself.` };
+                const j = FarHire.journey(d);
+                out.far = { d, days: j.days + _num(C.farGatherDays, 2), travel: j.travel };
+            }
             if (s.kingdom) {
                 const rep = _num(player.reputation && player.reputation[s.kingdom], 0);
                 const k = world.getKingdom(s.kingdom);
@@ -80,6 +89,7 @@ export const Founding = {
         out.terms = held
             ? `Your own people: up to ${out.max} may go.`
             : `They will go for a purse of ${Utils.formatGold(out.purse)}g a head, which they take with them to the new village. Up to ${out.max}.`;
+        if (out.far) out.terms += ` Word must go to ${s.name} (${Utils.formatGold(out.far.travel)}g to the rider); they set out in ${out.far.days} days.`;
         return out;
     },
 
@@ -99,6 +109,15 @@ export const Founding = {
         for (const h of Holdings.list(player, world)) add(h.q, h.r);
         const ruled = VillageFounding.ruledRealm(world);
         if (ruled) for (const v of VillageFounding._views(world)) if (v.kingdom === ruled.id) add(v.q, v.r);
+        // (and the towns nearby, word sent ahead: nowhere is a dead end)
+        const C = Founding.cfg();
+        if (Number.isFinite(player.q)) {
+            const views = typeof world.getSettlementViews === 'function' ? world.getSettlementViews() : [];
+            const near = views.map(v => ({ v, d: Hex.wrappingDistance(player.q, player.r, v.q, v.r, world.width) }))
+                .filter(x => x.d <= _num(C.farHexes, 12)).sort((a, b) => a.d - b.d || a.v.q - b.v.q || a.v.r - b.v.r)
+                .slice(0, _num(C.farTowns, 6));
+            for (const { v } of near) add(v.q, v.r);
+        }
         return out;
     },
 
@@ -153,7 +172,10 @@ export const Founding = {
         for (const x of supplies) if (x.id !== 'grain' && x.short > 0) warnings.push(`Only ${x.need - x.short} of ${x.need} ${x.id} to be had: the village starts short.`);
 
         const F = C.fee || {};
-        const fee = Math.round(_num(F.base, 40) + _num(F.perHex, 4) * Math.max(0, days * speed));
+        // (word sent to a town afar: the rider is paid, and the party gathers before it walks)
+        const farTravel = source.far ? _num(source.far.travel) : 0;
+        const fee = Math.round(_num(F.base, 40) + _num(F.perHex, 4) * Math.max(0, days * speed) + farTravel);
+        const waitDays = source.far ? _num(source.far.days) : 0;
         const purses = source.held ? 0 : people * _num(source.purse);
         const total = Math.round(goodsCost + fee + purses);
         // A town that barters is paid in kind: the goods in the player's packs
@@ -166,7 +188,7 @@ export const Founding = {
         if (!canPay) reasons.push(inKind
             ? `It costs goods worth ${total}; what you carry beyond the supplies is worth ${Math.max(0, Math.floor(means))}.`
             : `It costs ${Utils.formatGold(total)}g; you have ${Utils.formatGold(_num(player.gold))}g.`);
-        return { ok: reasons.length === 0, reasons, warnings, survey, route, days, people, supplies, goodsCost: Math.round(goodsCost), fee, purses, total, canPay, inKind, source };
+        return { ok: reasons.length === 0, reasons, warnings, survey, route, days: days + waitDays, walkDays: days, waitDays, people, supplies, goodsCost: Math.round(goodsCost), fee, purses, total, canPay, inKind, source };
     },
 
     /**
@@ -217,6 +239,8 @@ export const Founding = {
         }
         town.population = Math.max(0, _num(town.population) - plan.people);
         Ledger.record(player, 'villageFounding', -(toTown + plan.purses));
+        // The settlers are the town's named people too: whole households of its roster go
+        const folk = Founding._settlerFolk(world, tile, plan.people);
 
         const realm = VillageFounding.ruledRealm(world);
         const unit = VillageFounding.spawnParty(world, {
@@ -227,10 +251,121 @@ export const Founding = {
             realmId: realm ? realm.id : null,
             name: opts.name ? String(opts.name).trim().slice(0, 40) : null,
             founder: player.name || null,
+            folk, waitDays: plan.waitDays || 0,
         });
+        Founding._markSettlers(world, tile, folk, unit);
         const st = VillageFounding.state(player);
         st.sent = (st.sent || 0) + 1;
         return { success: true, unit, plan, paid: toTown + plan.purses };
+    },
+
+    /**
+     * The households of the source town's roster who go (its roster reckoned now
+     * if it has none): whole families, up to the head count a village roster of
+     * that size would hold. → { q, r, ids: [person ids], key } or null
+     */
+    _settlerFolk(world, tile, people) {
+        const C = Founding.cfg();
+        const s = tile.settlement;
+        if (!s.folk) { try { Townsfolk.seed(s, world, { q: tile.q, r: tile.r }); } catch (e) { /* no roster */ } }
+        const folk = s.folk && Array.isArray(s.folk.people) ? s.folk : null;
+        if (!folk) return null;
+        const day = Math.floor(_num(world.day, 1));
+        const res = Townsfolk.residents(folk).length;
+        const want = Math.max(1, Math.min(Math.floor(people), _num(C.rosterSettlers, 14), Math.floor(res * _num(C.rosterShareMax, 0.25))));
+        const hs = Migration.households(folk, day).filter(g => Migration._mayGo(g, day, null));
+        // (the young families first: they have most to gain; ties by the eldest's id)
+        const eld = g => Math.max(...g.map(p => Townsfolk.age(p, day)));
+        hs.sort((a, b) => eld(a) - eld(b) || a[0].id - b[0].id);
+        const ids = [];
+        for (const g of hs) {
+            if (ids.length >= want) break;
+            if (ids.length && ids.length + g.length > want + 2) continue;
+            for (const p of g) ids.push(p.id);
+        }
+        return ids.length ? { q: tile.q, r: tile.r, ids } : null;
+    },
+
+    /** Mark the settlers away from their town, bound for the new village with the party. */
+    _markSettlers(world, tile, folk, unit) {
+        if (!folk || !unit) return;
+        const f = tile.settlement.folk;
+        const day = Math.floor(_num(world.day, 1));
+        const key = `fnd_${tile.q}_${tile.r}_${day}_${(world.units || []).length}`;
+        folk.key = key;
+        if (unit.expedition) unit.expedition.folk = folk;
+        for (const id of folk.ids) {
+            const p = Townsfolk.get(f, id);
+            if (!p) continue;
+            // (an away one's purse is in no count — systems/coinCensus.js: their heir's or their town's now)
+            Townsfolk.leavePurse(f, p, world, day);
+            p.away = { d: day, to: 'a new village', withPlayer: 'settling', settling: key, q: unit.targetQ, r: unit.targetR };
+            Townsfolk.note(p, day, 'settling', null, unit.name || null);
+        }
+        delete f._index;
+    },
+
+    /**
+     * The daughter villages' settlers are their mother's own named people: a
+     * founded village's budding party (world/villageFounding.js _bud) and a
+     * dawn village's new clan (world/dawn.js _bud, _crossSea) only move a head
+     * count in the world layer — here, once the world has lived the day, whole
+     * households of the mother's roster go with them (marked away, settling;
+     * moved onto the new village's roster when it is founded and first
+     * reckoned: Townsfolk._settlersRoster). A player's village has its roster
+     * reckoned for it; a dawn village only if it keeps one. A party gone home
+     * frees its own (VillageFounding._goHome); a clan gone without founding
+     * frees them here. Draws nothing. → how many parties were named
+     */
+    nameBudSettlers(world) {
+        if (!world || !Array.isArray(world.units)) return 0;
+        let n = 0;
+        for (const u of world.units) {
+            if (!u) continue;
+            const ex = u.expedition;
+            if (ex && ex.bud && !ex.folkNamed && !u.destroyed) {
+                ex.folkNamed = true;
+                if (ex.folk || ex.sourceQ == null) continue;
+                const tile = typeof world.getTile === 'function' ? world.getTile(ex.sourceQ, ex.sourceR) : null;
+                if (!tile || !tile.settlement) continue;
+                const folk = Founding._settlerFolk(world, tile, _num(u.population, 0));
+                if (!folk) continue;
+                Founding._markSettlers(world, tile, folk, u);
+                n++;
+            } else if (u.type === 'clan' && u.budOf && !u.folkNamed && !u.kinOfPlayer) {
+                u.folkNamed = true;
+                if (u.destroyed) continue;
+                const tile = typeof world.getTile === 'function' ? world.getTile(u.budOf.q, u.budOf.r) : null;
+                const f = tile && tile.settlement && tile.settlement.folk;
+                if (!f || !Array.isArray(f.people)) continue;
+                const folk = Founding._settlerFolk(world, tile, _num(u.population, 0));
+                if (!folk) continue;
+                const day = Math.floor(_num(world.day, 1));
+                folk.key = `clan_${tile.q}_${tile.r}_${day}_${u.id != null ? u.id : n}`;
+                for (const id of folk.ids) {
+                    const p = Townsfolk.get(f, id);
+                    if (!p) continue;
+                    // (an away one's purse is in no count — systems/coinCensus.js: their heir's or their town's now)
+                    Townsfolk.leavePurse(f, p, world, day);
+                    p.away = { d: day, to: 'a new village', settling: folk.key };
+                    Townsfolk.note(p, day, 'settling', null, u.name || null);
+                }
+                delete f._index;
+                u.folk = folk;
+                n++;
+            } else if (u.type === 'clan' && u.folk && u.destroyed && !u.folkDone) {
+                // (a clan gone from the world without founding a village: its people are home again)
+                u.folkDone = true;
+                const t = typeof world.getTile === 'function' ? world.getTile(u.q, u.r) : null;
+                const founded = t && t.settlement && t.settlement.settlers && t.settlement.settlers.key === u.folk.key;
+                const rostered = t && t.settlement && t.settlement.folk && !t.settlement.settlers && t.settlement.foundedBy === u.name;
+                if (founded || rostered) continue;
+                const ht = typeof world.getTile === 'function' ? world.getTile(u.folk.q, u.folk.r) : null;
+                const hf = ht && ht.settlement && ht.settlement.folk;
+                if (hf && Array.isArray(hf.people)) for (const p of hf.people) if (p && p.away && p.away.settling === u.folk.key) p.away = null;
+            }
+        }
+        return n;
     },
 
     /** Stars for a 0-5 score: "★★★☆☆" */

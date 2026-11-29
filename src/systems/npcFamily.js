@@ -816,12 +816,18 @@ export const NpcFamily = {
     },
 
     /**
-     * Get what this NPC thinks about another NPC (gossip/opinions)
+     * Get what this NPC thinks about another NPC (gossip/opinions): how they
+     * feel about them, then what they truly know of them — ctx.facts, the
+     * sentences systems/npcKnowledge.js personFacts reads off the roll (their
+     * trade, marriage, children, a grudge, a courtship, their view of your
+     * House), the first one or two said. Picked by a hash of ctx.seed (or
+     * who and whom), not drawn from the shared RNG.
      * @param {object} npc — The talking NPC
      * @param {object} aboutNpc — The NPC being asked about
+     * @param {object} [ctx] { seed, facts: [sentence] }
      * @returns {string} A gossip line
      */
-    getGossipAbout(npc, aboutNpc) {
+    getGossipAbout(npc, aboutNpc, ctx = {}) {
         if (!npc || !aboutNpc) return 'I don\'t know much about them.';
 
         const rel = NpcFamily.getNpcRelationship(npc.id, aboutNpc.id);
@@ -836,16 +842,24 @@ export const NpcFamily = {
             pool = GOSSIP_LINES.neutral;
         }
 
-        const template = pool[Math.floor(Utils.random() * pool.length)];
-        const typeName = aboutNpc.type ? aboutNpc.type.replace('_npc', '').replace('_', ' ') : 'person';
-        const trait = (aboutNpc.personalityTraits && aboutNpc.personalityTraits.length > 0)
-            ? aboutNpc.personalityTraits[0]
-            : 'decent';
+        const seed = ctx.seed != null ? String(ctx.seed) : `${npc.id}|${aboutNpc.id}`;
+        const h = (salt) => Utils.hashStr(`${seed}|${salt}`) >>> 0;
+        const template = pool[h('tpl') % pool.length];
+        // (their real trade, not their dressing type; the first trait they have, by a hash)
+        const typeName = String(aboutNpc.roleTitle || (aboutNpc.type ? aboutNpc.type.replace('_npc', '') : 'person')).replace(/_/g, ' ');
+        const traits = aboutNpc.personalityTraits || [];
+        const trait = traits.length > 0 ? traits[h('trait') % traits.length] : 'decent';
 
-        return template
+        const opinion = template
             .replace(/\{name\}/g, aboutNpc.fullName || aboutNpc.name)
             .replace(/\{type_lower\}/g, typeName)
             .replace(/\{trait\}/g, trait);
+        const facts = Array.isArray(ctx.facts) ? ctx.facts.filter(f => typeof f === 'string' && f) : [];
+        if (!facts.length) return opinion;
+        // The weightiest fact (a grudge, a courtship, their view of you) first, then one more of the rest
+        const rest = facts.slice(1);
+        const second = rest.length ? rest[h('fact') % rest.length] : null;
+        return [opinion, facts[0], second].filter(Boolean).join(' ');
     },
 
     /**

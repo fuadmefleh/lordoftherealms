@@ -16,7 +16,14 @@
 //     out of it, each second hurts and risks a blackout; energy goes.
 //     → { blackout, drowned, outOfBreath, low, cold }
 //   • take(player, find): a find from the bottom into the packs (or the purse),
-//     noted on the dive's haul.
+//     noted on the dive's haul. Coin comes out of the sea's keeping
+//     (world.money.sea: what was lost overboard, sunk, dropped in a river),
+//     never more than it holds — a chest with nothing behind it is empty.
+//     What the water grows (shells, mussels, pearls…: CONFIG natural) is found
+//     as the tables have it; anything else — a boot, tools, a ring — is what
+//     went down there (systems/seaWrecks.js, the stretch of water dived:
+//     dive.at): none went down, none is found; let go in a blackout, it goes
+//     back down.
 //   • surface(player, { blackout }): a blackout loses the haul. The dive is
 //     Diving XP (time under, more for pushing to the limit, finds and
 //     treasure) and Swimming XP; level-ups come back on the result. Then the
@@ -40,6 +47,8 @@ import { Swimming } from './swimming.js';
 import { PracticeSkills } from '../systems/practiceSkills.js';
 import { Endurance } from './endurance.js';
 import { PlayerCoin } from './playerCoin.js';
+import { MoneySupply } from '../world/moneySupply.js';
+import { SeaWrecks } from '../systems/seaWrecks.js';
 
 const DEFAULTS = {
     drainPerSecond: 1,
@@ -58,6 +67,10 @@ const DEFAULTS = {
     bed: { perTile: 0.1, max: 60, looks: {} },
     treasure: { chance: {}, wreckMult: 4, luckPer: 0.05, finds: [] },
     tables: {},
+    // What the water itself grows or lays down (no one lost it): found as the tables have it.
+    // Anything else on the bottom — a boot, rope, tools, iron, a ring, an old coin — is what
+    // went down with a ship or overboard: out of the wreck pool there (systems/seaWrecks.js)
+    natural: ['seaweed', 'shells', 'mussels', 'crabs', 'crab', 'oysters', 'sea_sponge', 'lobster', 'crayfish', 'clay', 'driftwood', 'leeches', 'pearls', 'blue_coral'],
 };
 
 const KINDS = ['sea', 'lake', 'river', 'pond'];
@@ -214,6 +227,8 @@ export const Diving = {
         const C = Diving.config();
         const max = Diving.breath(player);
         player.dive = { breath: max, max, haul: {}, gold: 0, under: 0, past: 0, warned: false, finds: 0, treasures: 0 };
+        // (the world hex dived: what is brought up comes out of that stretch of water, what is let go goes back to it)
+        if (worldTile && Number.isFinite(worldTile.q) && Number.isFinite(worldTile.r)) player.dive.at = { q: worldTile.q, r: worldTile.r };
         player.breathRecovery = null;
         player.dives = _num(player.dives, 0) + 1;
         if (typeof player.modifyNeed === 'function' && player.needs) {
@@ -268,24 +283,74 @@ export const Diving = {
         return out;
     },
 
-    /** A find off the bottom into the packs (gold into the purse) → { ok, reason } */
-    take(player, find, world = null) {
+    /**
+     * Coin off the bottom into the purse: out of the coin the sea (or a river,
+     * a lake) has been given (MoneySupply.seaLost), as far as it holds. With no
+     * world (a headless test) it is found as asked. → what the diver got
+     */
+    coinFromWater(world, player, amount, at = null) {
+        if (!world) return PlayerCoin.found(world, player, amount, 'treasure', 'exploration');
+        // (the coin that went down in this stretch of water first — systems/seaWrecks.js — then the sea's keeping)
+        const here = at ? SeaWrecks.takeCoin(world, at.q, at.r, amount) : 0;
+        const fromHere = here > 0 ? PlayerCoin.receive(world, player, here, { purse: { gold: here } }, 'exploration', { strict: true }) : 0;
+        const rest = Math.max(0, Math.floor(amount) - here);
+        return fromHere + (rest > 0 ? PlayerCoin.receive(world, player, rest, { purse: MoneySupply.state(world), key: 'sea' }, 'exploration', { strict: true }) : 0);
+    },
+
+    /** Is this a thing the water itself grows or lays down (CONFIG natural), not something lost in it? */
+    isNatural(item) {
+        return (Diving.config().natural || DEFAULTS.natural).includes(item);
+    },
+
+    /** Coin let go of under the water: into the sea's keeping (not out of the world). → amount */
+    coinToWater(world, player, amount) {
+        const a = Math.min(Math.max(0, Number(amount) || 0), Utils.centsDown(Math.max(0, Number(player && player.gold) || 0)));
+        if (!(a > 0)) return 0;
+        if (!world) return PlayerCoin.lost(world, player, a, 'lostAtSea', 'exploration');
+        return PlayerCoin.pay(world, player, a, { purse: MoneySupply.state(world), key: 'sea' }, 'exploration');
+    },
+
+    /** A find off the bottom into the packs (gold into the purse) → { ok, reason, gold?, empty? } */
+    take(player, find, world = null, at = null) {
         if (!player || !find) return { ok: false, reason: 'Nothing there.' };
         const d = player.dive;
+        const here = at || (d && d.at) || null;
         if (find.gold > 0) {
-            // (coin off the bottom was in no purse: found, on the books)
-            PlayerCoin.found(world, player, find.gold, 'treasure', 'exploration');
-            if (d) { d.gold += find.gold; if (find.rare) d.treasures++; else d.finds++; }
-            return { ok: true, reason: null };
+            // (coin off the bottom is coin the water was given — overboard, a wreck's strongbox, a
+            // purse in the river — out of the sea's keeping, world.money.sea: never more than it
+            // holds; a chest the water has nothing for is empty, its coin long gone)
+            const got = Diving.coinFromWater(world, player, find.gold, here);
+            if (d) { d.gold += got; if (find.rare) d.treasures++; else d.finds++; }
+            return { ok: true, reason: null, gold: got, empty: !(got > 0) };
         }
-        const res = PlayerInventory.addItem(player, find.item, find.qty);
-        if (!res.success) return { ok: false, reason: res.reason || 'Your packs are full.' };
+        // Something lost in the water comes out of what went down there (that good, else
+        // whatever lies there, the most first) — none went down, none is found
+        let item = find.item, qty = find.qty;
+        const lost = !!world && !Diving.isNatural(item);
+        if (lost) {
+            if (!here) return { ok: true, reason: null, empty: true, item: null, qty: 0 };
+            let got = SeaWrecks.take(world, here.q, here.r, item, qty);
+            if (!Object.keys(got).length) got = SeaWrecks.take(world, here.q, here.r, null, qty);
+            const ids = Object.keys(got);
+            if (!ids.length) return { ok: true, reason: null, empty: true, item: null, qty: 0 };
+            item = ids[0];
+            qty = Math.floor(got[item]);
+            // (more than one kind came up at once: the rest stays on the bottom)
+            const back = {};
+            for (const id of ids.slice(1)) back[id] = got[id];
+            if (Object.keys(back).length) SeaWrecks.sink(world, here.q, here.r, back);
+        }
+        const res = PlayerInventory.addItem(player, item, qty);
+        if (!res.success) {
+            if (lost) SeaWrecks.sink(world, here.q, here.r, { [item]: qty });
+            return { ok: false, reason: res.reason || 'Your packs are full.' };
+        }
         if (d) {
-            d.haul[find.item] = (d.haul[find.item] || 0) + find.qty;
+            d.haul[item] = (d.haul[item] || 0) + qty;
             if (find.rare) d.treasures++; else d.finds++;
         }
         if (find.rare) player.diveTreasures = _num(player.diveTreasures, 0) + 1;
-        return { ok: true, reason: null };
+        return { ok: true, reason: null, item, qty };
     },
 
     /** The Diving XP a dive earned → { xp, limit (pushed to the end of the breath) } */
@@ -323,13 +388,23 @@ export const Diving = {
         player.breathRecovery = rec.seconds > 0 ? { left: rec.seconds, total: rec.seconds, winded: rec.winded, from: share } : null;
         if (blackout) {
             out.lost = Object.keys(d.haul).length > 0 || d.gold > 0;
+            const back = {};
             for (const [id, q] of Object.entries(d.haul)) {
-                const left = _num(player.inventory && player.inventory[id], 0) - q;
+                const had = _num(player.inventory && player.inventory[id], 0);
+                const left = had - q;
                 if (left > 0) player.inventory[id] = left;
                 else if (player.inventory) delete player.inventory[id];
+                back[id] = Math.min(had, q);
             }
-            // (the coin goes back to the deep: lost, on the books)
-            PlayerCoin.lost(world, player, d.gold, 'lostAtSea', 'exploration');
+            // (let go of, it goes back to the bottom where it was found — the water's own as it was,
+            // what was lost in it into the wreck pool again)
+            if (world && d.at) {
+                const lostGoods = {};
+                for (const [id, q] of Object.entries(back)) if (q > 0 && !Diving.isNatural(id)) lostGoods[id] = q;
+                SeaWrecks.sink(world, d.at.q, d.at.r, lostGoods);
+            }
+            // (the coin goes back to the deep: into the sea's keeping again, there to be found)
+            Diving.coinToWater(world, player, d.gold);
         }
         player.dive = null;
         return out;

@@ -574,6 +574,8 @@ export const TownPoor = {
             box: _num(p.box), boxOut: _num(p.boxOut), given: _num(p.given), almshouse: p.almshouse || null,
             relief: TownPoor.relief(world, s), sav: Object.values(p.sav || {}).reduce((a, b) => a + _num(b), 0), pawn: _num(p.pawn),
             cut: p.cut || null, crime: _num(p.crime), boxDays: TownPoor.boxDays(s),
+            // (rents the relief made up for tenants who could not pay them: systems/lots.js _rentRelief)
+            rentAid: _num(p.rentAid), rentAidDay: p.rentAidDay != null ? p.rentAidDay : null,
         };
     },
 

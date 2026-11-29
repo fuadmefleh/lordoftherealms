@@ -285,6 +285,12 @@
     { "id": "sun_moon_schism", "name": "Sun-Moon Schism", "description": "Solar Covenant splits over whether the moon is the sun's equal or enemy", "unityPenalty": -16, "scholarshipBonus": 3, "spreadChance": 0.025 },
     { "id": "living_god", "name": "Living God Movement", "description": "A charismatic preacher claims to be a god incarnate", "unityPenalty": -20, "scholarshipBonus": -2, "spreadChance": 0.04 }
   ],
+  "_worldFaithTemples": "Temples the player raises to the world faith they keep (player/playerReligion.js worldFaithDaily): on consecration the player's standing with the faith rises by standing[type]; where the town's realm keeps that faith it is counted among kingdom.temples as realmType[type] (unity, piety: systems/religion.js KINGDOM_BUILDING_TYPES). ownOnly: kinds raised only to a founded religion.",
+  "worldFaithTemples": {
+    "standing": { "shrine": 5, "temple": 15, "monastery": 12, "cathedral": 30, "default": 8 },
+    "realmType": { "shrine": "chapel", "temple": "chapel", "sacred_grove": "chapel", "pilgrim_hospice": "chapel", "monastery": "monastery_npc", "cathedral": "cathedral", "reliquary_vault": "chapel" },
+    "ownOnly": ["oracle_tower"]
+  },
   "buildingTypes": {
     "SHRINE": {
       "id": "shrine",

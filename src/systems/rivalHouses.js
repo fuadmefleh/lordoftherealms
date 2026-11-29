@@ -90,6 +90,9 @@ import { CadaverSynod } from './cadaverSynod.js';
 // (run time only: a child of theirs taken when their retinue is beaten)
 import { RivalCaptives } from './rivalCaptives.js';
 import { GroundGoods } from './groundGoods.js';
+// (the guards are men of the seat's town: systems/manpower.js)
+import { Manpower } from './manpower.js';
+import { Townsfolk } from './townsfolk.js';
 
 export const RIVAL_TYPE = 'rival_retinue';
 const ERRANDS = ['trade', 'court', 'shadow', 'invest', 'waylay', 'law', 'home'];
@@ -781,13 +784,67 @@ export const RivalHouses = {
     },
 
     // ──────────── GUARDS ────────────
+    // The guards are men of the seat's town (or the towns about it): hired off
+    // its head count, the named among them tagged on its roster (p.band); paid
+    // into their own purses (the rest spent in the seat town); let go, they are
+    // townsmen again; fallen, they die on the roster (rival.guardMen ledger).
+
+    /** Sign up to n men at the seat → men signed. */
+    _signGuards(world, rival, n) {
+        if (!Array.isArray(rival.guardMen)) rival.guardMen = Manpower.unknown(_num(rival.guard));
+        const at = rival.seat || null;
+        if (!at || !(n > 0)) return 0;
+        const part = Manpower.draw(world, at.q, at.r, n, {
+            radius: _num(this.config().guard.radius, 3), share: 0.03, minPop: 60,
+            mode: 'tag', tag: `rh:${this.keyOf(rival)}`, gender: 'male', day: _day(world), minAge: 18, maxAge: 45,
+        });
+        Manpower.add(rival.guardMen, part);
+        return part.n;
+    },
+
+    /** n guards go: 'home' (let go: townsmen again) or 'dead'. */
+    _dropGuards(world, rival, n, how = 'home', cause = 'killed guarding a rival House') {
+        if (!Array.isArray(rival.guardMen)) rival.guardMen = Manpower.unknown(_num(rival.guard) + n);
+        const gone = Manpower.split(rival.guardMen, n);
+        if (how === 'dead') Manpower.bury(world, gone, cause);
+        else Manpower.home(world, gone, { near: rival.seat || null });
+    },
+
+    /** The guard count squares with the guards' ledger (men lost on the road are dead). */
+    _settleGuards(world, rival) {
+        if (!Array.isArray(rival.guardMen)) rival.guardMen = Manpower.unknown(_num(rival.guard));
+        const have = Manpower.count(rival.guardMen);
+        const g = Math.max(0, Math.round(_num(rival.guard)));
+        if (have > g) this._dropGuards(world, rival, have - g, 'dead');
+        else if (g > have) rival.guard = have + this._signGuards(world, rival, g - have);
+    },
+
+    /** Wages to the guards: the named men's shares into their purses, the rest spent at the seat. */
+    _payGuards(world, rival, amount) {
+        let left = Math.round(_num(amount) * 100) / 100;
+        const n = Math.max(1, Manpower.count(rival.guardMen));
+        const each = Math.floor(left / n * 100) / 100;
+        for (const e of rival.guardMen || []) {
+            for (const pid of e.pids || []) {
+                const hit = Manpower.person(world, e, pid);
+                if (!hit || !hit.p || hit.p.died != null || !(each > 0) || left < each) continue;
+                Townsfolk.purse(hit.folk, hit.p, world);
+                hit.p.purse = Math.round((_num(hit.p.purse) + each) * 100) / 100;
+                left = Math.round((left - each) * 100) / 100;
+            }
+        }
+        if (left > 0) this._spendAtSeat(world, rival, left);
+    },
 
     /** Hire guards after an attack (as many as the purse allows, up to `step`). → men hired. */
     _hireGuards(world, rival) {
         const G = this.config().guard;
         rival.lastAttackedDay = _day(world);
         const want = Math.min(_num(G.step, 2), _num(G.max, 8) - _num(rival.guard));
-        const can = Math.min(want, Math.floor(_num(rival.gold) / Math.max(1, _num(G.cost, 60))));
+        let can = Math.min(want, Math.floor(_num(rival.gold) / Math.max(1, _num(G.cost, 60))));
+        if (can <= 0) return 0;
+        // (as many as the seat's towns can spare)
+        can = this._signGuards(world, rival, can);
         if (can <= 0) return 0;
         rival.guard = _num(rival.guard) + can;
         rival.gold -= can * _num(G.cost, 60);
@@ -800,12 +857,17 @@ export const RivalHouses = {
         const G = this.config().guard;
         const day = _day(world);
         this._armWeek(world, rival, player, out);
+        this._settleGuards(world, rival);
         if (!(rival.guard > 0)) return;
         const wages = Math.min(Math.max(0, _num(rival.gold)), rival.guard * _num(G.wage, 6));
         rival.gold -= wages;
-        this._spendAtSeat(world, rival, wages);
+        this._payGuards(world, rival, wages);
         const since = Math.max(_num(rival.lastAttackedDay, -1e9), _num(rival.armedDay, -1e9));
-        if (day - since > _num(G.forgetDays, 240) || rival.gold <= 0) rival.guard--;
+        if (day - since > _num(G.forgetDays, 240) || rival.gold <= 0) {
+            // (let go: he goes back to being a townsman of the seat)
+            rival.guard--;
+            this._dropGuards(world, rival, 1, 'home');
+        }
     },
 
     /**
@@ -822,6 +884,7 @@ export const RivalHouses = {
         if (have >= need) return 0;
         if (have + (_num(G.max, 8) - _num(rival.guard)) * _num(G.per, 8) < need) return 0; // no hope of matching them
         if (_num(rival.gold) < _num(C.invest.reserve, 400) + _num(G.cost, 60) * 3) return 0;
+        if (!(this._signGuards(world, rival, 1) > 0)) return 0; // (none at the seat to hire)
         rival.guard = _num(rival.guard) + 1;
         rival.gold -= _num(G.cost, 60);
         this._spendAtSeat(world, rival, _num(G.cost, 60));
@@ -1612,14 +1675,20 @@ export const RivalHouses = {
      * collect and pay the week's money; ride; do the business at journey's
      * end; on the year's last day, age, wed, bear and bury. Draws only its
      * own seeded stream. → { notices }
+     *
+     * The interregnum (player/afterlife.js): no player, and opts.estate — the
+     * dead ruler's record, whose House holds the rivals. The Houses live on —
+     * money, land, courts, trade, the year's matches, births and burials — but
+     * nothing is done to or with the player: no plots, waylaying, suits or
+     * dealings (every such step already wants a player), no notices kept.
      */
-    processDay(player, world) {
+    processDay(player, world, opts = {}) {
         const out = { notices: [] };
         const C = this.config();
-        // No player (the interregnum): the rivals live on the House's record, so the retinues wait where they are
-        if (!player || !world || C.enabled === false || typeof world.getTile !== 'function') return out;
+        const holder = player || (opts && opts.estate) || null;
+        if (!holder || !world || C.enabled === false || typeof world.getTile !== 'function') return out;
         const day = _day(world);
-        const live = this.rivals(player);
+        const live = this.rivals(holder);
         const keys = new Set(live.map(r => r.houseKey).filter(Boolean));
         Utils.withRng(this._dayRng(world), () => {
             // The year's matches between Houses on good terms come before their children wed elsewhere
@@ -1691,6 +1760,8 @@ export const RivalHouses = {
             }
             // Among themselves: one favourite to a court; regard won and lost between the Houses
             if (day > 0 && day % 7 === 0) this._courts(player, world, live, out);
+            // ...and the month's law and leagues between them: suits, quarrels, pacts (hashed rolls; no stream drawn)
+            if (day > 0 && day % 30 === 19) this._houseLawMonth(player, world, live, out);
             // A retinue whose House is no longer the player's rival rides off the map
             for (const u of this.retinues(world)) {
                 if (!keys.has(u.houseKey)) u.destroyed = true;
@@ -1831,7 +1902,10 @@ export const RivalHouses = {
             this._note(rival, world, 'Waylaid you on the road, and let you go.');
         } else if (how === 'beaten') {
             const menBefore = this.men(rival);
+            const g0 = Math.round(_num(rival.guard));
             rival.guard = Math.floor(_num(rival.guard) * _num(Wy.beatenGuards, 0.5));
+            // (the fallen guards die on their town's roster)
+            if (g0 > rival.guard) this._dropGuards(world, rival, g0 - rival.guard, 'dead', `killed waylaying ${player && player.name ? player.name : 'a traveller'}`);
             // The fallen guards' arms, and some of the rest, are left on the field
             const kept = (this.men(rival) / Math.max(1, menBefore)) * (1 - _num(this.armsConfig().lostShare, 0.3));
             rival.armsDropped = this._loseArms(rival, 1 - kept);
@@ -1966,6 +2040,138 @@ export const RivalHouses = {
                 out.notices.push({ icon: '💍', title: 'Rival Houses Wed', text: `${text}${this.tie(a, b) >= _num(T.allyAt, 50) ? ' They stand together now: a wrong to one is a wrong to both.' : ''}`, type: 'info' });
             }
         }
+    },
+
+    // ──────────── AT LAW AND IN LEAGUE, AMONG THEMSELVES ────────────
+    // (2026-11-28) The Houses wed among themselves (_yearOfHouses) but never
+    // went to law, came to blows or swore pacts with each other. Once a month,
+    // for each pair of Houses with heads:
+    //   SUIT     two Houses at odds (tie ≤ suitAt) may go to law at the court
+    //            where the plaintiff stands best: a filing fee into that
+    //            capital's purse, damages out of the loser's purse into the
+    //            winner's (by diplomacy and standing), and more bad blood.
+    //   QUARREL  Houses deeper at odds (tie ≤ quarrelAt): the more martial one's
+    //            men rob the other's carts — coin from purse to purse; the
+    //            victim hires guards.
+    //   PACT     Houses past allyAt swear a pact (it lapses as regard fades):
+    //            while it stands, one that hates the player's House draws its
+    //            ally into the feud a little each month; a House at odds with
+    //            one that hates the player cools toward the player.
+    // Word goes out as world events (the news the towns pass on) and, to the
+    // player, a notice (one a month at most). Hashed rolls only: no stream is
+    // drawn, so nothing else this day moves. Tuned in data/rivalHouses.json
+    // houseLaw (laid over HOUSE_LAW_DEFAULTS). State: rival.pacts, rival.stats.suits/quarrels.
+
+    HOUSE_LAW_DEFAULTS: {
+        enabled: true,
+        suitAt: -30, suitChance: 0.3, suitFee: 40, damageShare: 0.1, maxDamages: 800, perDiplomacy: 0.05, perStanding: 0.01, suitTie: -8,
+        quarrelAt: -50, quarrelChance: 0.2, robShare: 0.05, maxRob: 300, quarrelTie: -6,
+        pactAt: 50, lapseAt: 30, takePartFeud: 60, takePart: 3, enemyEase: 2,
+    },
+
+    _houseLawCfg() {
+        return { ...this.HOUSE_LAW_DEFAULTS, ...((this.config().houseLaw && typeof this.config().houseLaw === 'object') ? this.config().houseLaw : {}) };
+    },
+
+    /** A unit roll for the month's dealings between two Houses (no stream drawn). */
+    _lawRoll(world, a, b, what) {
+        return (_hash(`${_seed(world)}:houseLaw:${a.houseKey || a.kingdomId}:${b.houseKey || b.kingdomId}:${what}:${_day(world)}`) % 100000) / 100000;
+    },
+
+    /** Word of a dealing between Houses: the world's news, and the player's chronicle. */
+    _houseNews(player, world, text, icon, kid, tags) {
+        if (Array.isArray(world.events)) world.events.push({ text: `${icon} ${text}`, type: 'diplomatic', category: 'POLITICAL', kingdom: kid });
+        if (player && player.house) House._chronicle(player.house, world, text, ['rival', ...tags]);
+    },
+
+    _houseLawMonth(player, world, live, out) {
+        const L = this._houseLawCfg();
+        if (L.enabled === false || !Array.isArray(live) || live.length < 2) return;
+        const heard = [];
+        const cutPurse = (from, to, amount) => {
+            const paid = Math.floor(Math.min(Math.max(0, _num(from.gold)), amount));
+            if (!(paid > 0)) return 0;
+            from.gold = _round2(_num(from.gold) - paid);
+            to.gold = _round2(_num(to.gold) + paid);
+            return paid;
+        };
+        for (let i = 0; i < live.length; i++) {
+            for (let j = i + 1; j < live.length; j++) {
+                const a = live[i];
+                const b = live[j];
+                if (!a.head || !b.head || a.cadet || b.cadet) continue;
+                const t = this.tie(a, b);
+                for (const r of [a, b]) {
+                    if (!r.pacts || typeof r.pacts !== 'object') r.pacts = {};
+                    if (!r.stats) r.stats = {};
+                }
+                // Pacts sworn and lapsed
+                const pact = a.pacts[b.kingdomId] != null;
+                if (!pact && t >= _num(L.pactAt, 50)) {
+                    a.pacts[b.kingdomId] = _day(world);
+                    b.pacts[a.kingdomId] = _day(world);
+                    const text = `${a.name} and ${b.name} swear a pact: a friend to one is a friend to both, and a foe a foe.`;
+                    this._note(a, world, `Swore a pact with ${b.name}.`);
+                    this._note(b, world, `Swore a pact with ${a.name}.`);
+                    this._houseNews(player, world, text, '🤝', a.kingdomId, ['pact']);
+                    heard.push({ icon: '🤝', title: 'Rival Houses Allied', text });
+                } else if (pact && t < _num(L.lapseAt, 30)) {
+                    delete a.pacts[b.kingdomId];
+                    delete b.pacts[a.kingdomId];
+                    this._note(a, world, `The pact with ${b.name} lapses.`);
+                    this._note(b, world, `The pact with ${a.name} lapses.`);
+                }
+                // A pact draws an ally into a feud with the player's House; a House's enemy cools toward it
+                if (player && player.house) {
+                    const hot = _num(L.takePartFeud, 60);
+                    for (const [x, y] of [[a, b], [b, a]]) {
+                        if (_num(x.feud) < hot) continue;
+                        if (a.pacts[b.kingdomId] != null && _num(y.feud) < _num(x.feud)) y.feud = Math.min(100, _num(y.feud) + Math.min(_num(L.takePart, 3), _num(x.feud) - _num(y.feud)));
+                        else if (t <= _num(this.config().ties.enemyAt, -50)) y.feud = Math.max(0, _num(y.feud) - _num(L.enemyEase, 2));
+                    }
+                }
+                // A suit between Houses at odds
+                if (t <= _num(L.suitAt, -30) && this._lawRoll(world, a, b, 'suit') < _num(L.suitChance, 0.3)) {
+                    const weight = (r) => _num(r.head.diplomacy, 5) + _num((this.bestStanding(r) || {}).standing) / 5;
+                    const [pl, df] = weight(a) > weight(b) || (weight(a) === weight(b) && this._lawRoll(world, a, b, 'who') < 0.5) ? [a, b] : [b, a];
+                    const venue = this.bestStanding(pl);
+                    const k = Estates.kingdom(world, venue ? venue.kingdomId : pl.kingdomId) || Estates.kingdom(world, pl.kingdomId);
+                    if (k && k.capital) {
+                        const fee = Math.min(Math.max(0, _num(pl.gold)), _num(L.suitFee, 40));
+                        if (fee > 0) { pl.gold = _round2(_num(pl.gold) - fee); this._spendAtSeat(world, pl, fee, k.capital); }
+                        const odds = Math.max(0.15, Math.min(0.85, 0.5 + (_num(pl.head.diplomacy, 5) - _num(df.head.diplomacy, 5)) * _num(L.perDiplomacy, 0.05)
+                            + (_num(pl.standing && pl.standing[k.id]) - _num(df.standing && df.standing[k.id])) * _num(L.perStanding, 0.01)));
+                        const won = this._lawRoll(world, a, b, 'verdict') < odds;
+                        const [w, l] = won ? [pl, df] : [df, pl];
+                        const damages = cutPurse(l, w, Math.min(_num(L.maxDamages, 800), _num(l.gold) * _num(L.damageShare, 0.1)));
+                        this.bond(a, b, _num(L.suitTie, -8));
+                        pl.stats.suits = _num(pl.stats.suits) + 1;
+                        const court = k.name || 'a court';
+                        const text = `${pl.name} sues ${df.name} before the court of ${court}${won ? ' and wins' : ', and loses'}${damages ? `: ${l.name} pays ${Utils.formatGold(damages)}g in damages to ${w.name}` : ''}.`;
+                        this._note(pl, world, text, won ? 'triumph' : 'loss');
+                        this._note(df, world, text, won ? 'loss' : 'gloat');
+                        this._houseNews(player, world, text, '⚖️', k.id, ['law']);
+                        heard.push({ icon: '⚖️', title: 'Houses at Law', text });
+                    }
+                }
+                // A quarrel on the roads between Houses deep at odds
+                if (t <= _num(L.quarrelAt, -50) && this._lawRoll(world, a, b, 'quarrel') < _num(L.quarrelChance, 0.2)) {
+                    const [agg, vic] = _num(a.head.martial, 5) >= _num(b.head.martial, 5) ? [a, b] : [b, a];
+                    const took = cutPurse(vic, agg, Math.min(_num(L.maxRob, 300), _num(vic.gold) * _num(L.robShare, 0.05)));
+                    if (took > 0) {
+                        const hired = this._hireGuards(world, vic);
+                        this.bond(a, b, _num(L.quarrelTie, -6));
+                        agg.stats.quarrels = _num(agg.stats.quarrels) + 1;
+                        const text = `Men of ${agg.name} fall on the carts of ${vic.name} and carry off ${Utils.formatGold(took)}g${hired ? `; ${vic.name} hires ${hired} guard${hired > 1 ? 's' : ''}` : ''}.`;
+                        this._note(agg, world, `Robbed the carts of ${vic.name} (${Utils.formatGold(took)}g).`, 'profit');
+                        this._note(vic, world, `Robbed on the road by ${agg.name} (${Utils.formatGold(took)}g).`, 'attacked');
+                        this._houseNews(player, world, text, '🗡️', vic.kingdomId, ['quarrel']);
+                        heard.push({ icon: '🗡️', title: 'Houses at Blows', text });
+                    }
+                }
+            }
+        }
+        if (heard.length) out.notices.push({ ...heard[0], text: heard.length > 1 ? `${heard[0].text} (and ${heard.length - 1} more dealing${heard.length > 2 ? 's' : ''} between the Houses: see the House chronicle)` : heard[0].text, type: 'info' });
     },
 
     // ──────────── THE PERSON ────────────

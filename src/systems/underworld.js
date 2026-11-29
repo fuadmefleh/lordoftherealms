@@ -76,6 +76,10 @@ const DEFAULTS = {
         ranks: [{ id: 'footpad', name: 'Footpad', icon: '👣', standing: 0 }],
         knownMemberRank: 2, guildmasterCut: { base: 150, perRacket: 25 },
         bribeDiscountPerRank: 0.05, fenceRateBase: 0.5, fenceRatePerRank: 0.04,
+        // Walking out on the guild (Underworld.leaveGuild): a buy-out to the guild's
+        // purse by rank; what you cannot pay, and the rank you held, the guild
+        // repays in heat (a word to the watch); known for a while still; no oath again for a time
+        leave: { feeBase: 40, feePerRank: 60, heatBase: 5, heatPerRank: 6, heatPerUnpaidGold: 0.1, heatMax: 45, knownDays: 120, rejoinDays: 180 },
     },
     bribe: { maxRelief: 30, goldPerHeatPerGuard: 2.5, failChance: 0.1, failHeat: 5, charismaPerPoint: 0.01 },
     blackMarket: {
@@ -762,8 +766,116 @@ export const Underworld = {
     isKnownMember(player) {
         if (!player || !player.underworld) return false;
         const g = player.underworld.guild;
-        if (!g || !g.member) return false;
+        if (!g) return false;
+        // (one who walked out is still known for a while — until the talk fades: guild.leave.knownDays)
+        if (!g.member) return g.knownUntil != null && _num(g.knownUntil) > 0;
         return !!g.exposed || g.rank >= _num(Underworld.cfg('guild').knownMemberRank, 2);
+    },
+
+    /** The guild's leave terms (data/underworld.json guild.leave over the defaults). */
+    _leaveCfg() {
+        return { ...DEFAULTS.guild.leave, ...(Underworld.cfg('guild').leave || {}) };
+    },
+
+    /** What walking out would cost now: { fee, heat, known, rejoin } (heat assuming the fee is paid). */
+    leaveQuote(player) {
+        const st = Underworld.ensure(player);
+        const L = Underworld._leaveCfg();
+        const rank = _num(st.guild.rank);
+        return {
+            fee: Math.round(_num(L.feeBase) + _num(L.feePerRank) * rank),
+            heat: Math.round(Math.min(_num(L.heatMax, 45), _num(L.heatBase) + _num(L.heatPerRank) * rank)),
+            known: Underworld.isKnownMember(player) ? _num(L.knownDays) : 0,
+            rejoin: _num(L.rejoinDays),
+        };
+    },
+
+    /**
+     * Walk out on the guild: the buy-out (by rank) goes into the guild's purse
+     * here; what you cannot pay the guild takes in heat — a word to the watch
+     * where you stand — on top of the heat your rank earns; your rackets go
+     * back to the guild, the heist is called off, the fence and the black
+     * market close to you; known as a guild man still for a while; no oath
+     * again until rejoinDays have passed.
+     */
+    leaveGuild(player, world, tile = null) {
+        const st = Underworld.ensure(player);
+        if (!st.guild.member) return { success: false, reason: 'You have sworn no oath to the guild.' };
+        const L = Underworld._leaveCfg();
+        const q = Underworld.leaveQuote(player);
+        const day = (world && world.day) || 0;
+        const paid = Math.max(0, Math.min(q.fee, Math.floor(_num(player.gold) * 100) / 100));
+        if (paid > 0) {
+            player.gold = Math.round((_num(player.gold) - paid) * 100) / 100;
+            Ledger.record(player, 'guild', -paid);
+            Underworld.payGuild(world, tile, paid);
+        }
+        const unpaid = Math.max(0, q.fee - paid);
+        const heat = Math.round(Math.min(_num(L.heatMax, 45), q.heat + unpaid * _num(L.heatPerUnpaidGold)));
+        const s = tile && tile.settlement;
+        const kid = s && s.kingdom != null ? s.kingdom : null;
+        if (kid != null && heat > 0) Underworld.addHeat(player, kid, heat, world);
+        const wasKnown = Underworld.isKnownMember(player);
+        const rank = Underworld.getRank(player);
+        const rackets = st.rackets.length;
+        st.guild.member = false;
+        st.guild.contactMet = false;
+        st.guild.rank = 0;
+        st.guild.standing = 0;
+        st.guild.exposed = false;
+        st.guild.leftDay = day;
+        st.guild.rejoinDay = day + _num(L.rejoinDays);
+        st.guild.knownUntil = wasKnown ? day + _num(L.knownDays) : null;
+        st.rackets = [];
+        st.heist = null;
+        const name = Underworld.cfg('guild').name;
+        Underworld._log(player, world, `Walked out on ${name} (${rank ? rank.name : 'member'}); paid ${Utils.formatGold(paid)}g${unpaid > 0 ? `, ${Utils.formatGold(unpaid)}g short` : ''}.`);
+        const bits = [];
+        if (paid > 0) bits.push(`${Utils.formatGold(paid)}g buys your way out`);
+        if (unpaid > 0) bits.push(`the ${Utils.formatGold(unpaid)}g you could not pay they take out of your hide: a word to the watch`);
+        if (heat > 0 && kid != null) bits.push(`+${heat} heat here`);
+        if (rackets) bits.push(`${rackets === 1 ? 'your racket goes' : `your ${rackets} rackets go`} back to the guild`);
+        if (wasKnown) bits.push(`known as a guild man for ${_num(L.knownDays)} days yet`);
+        return {
+            success: true, paid, unpaid, heat, rackets,
+            text: `You give back the oath of ${name}. ${bits.length ? `${bits.join('; ')}.` : ''} The fence and the black market will not know you now.`.replace(/\s+$/, ''),
+        };
+    },
+
+    /**
+     * An heir takes the seat (Relationships.succeedAsHeir): the late ruler's
+     * oath to the thieves, their rank, rackets, heist and lying low die with
+     * them, as do the crowns' heat and posters on their face (the charges
+     * lapse: systems/wanted.js). Hot goods in the packs stay hot. The street
+     * crews they ran with or bossed choose another (Gangs.leave).
+     * → { line } what was let go, or null.
+     */
+    onSuccession(player, world, opts = {}) {
+        if (!player || !player.underworld) return null;
+        const st = Underworld.ensure(player);
+        const was = st.guild.member;
+        const rank = was ? Underworld.getRank(player) : null;
+        st.guild = { ...Underworld._blank().guild };
+        st.rackets = [];
+        st.heist = null;
+        st.lyingLow = null;
+        st.heat = {};
+        st.posters = {};
+        let crews = 0;
+        if (st.gangs && typeof st.gangs === 'object') {
+            for (const key of Object.keys(st.gangs)) {
+                const [q, r] = key.split(',').map(Number);
+                const tile = world && typeof world.getTile === 'function' ? world.getTile(q, r) : null;
+                if (tile) Gangs.leave(player, world, tile);
+                else delete st.gangs[key];
+                crews++;
+            }
+        }
+        const parts = [];
+        if (was) parts.push(`the oath to ${Underworld.cfg('guild').name}${rank ? ` (${rank.name})` : ''}`);
+        if (crews) parts.push(crews === 1 ? 'a place in a street crew' : `places in ${crews} street crews`);
+        if (parts.length) Underworld._log(player, world, `${opts.oldName || 'The late head of the House'} is dead: ${parts.join(' and ')} died with them.`);
+        return parts.length ? { line: parts.join(' and ') } : null;
     },
 
     _gainStanding(player, world, amount) {
@@ -789,6 +901,7 @@ export const Underworld = {
         const cost = _num(Underworld.cfg('guild').contactCost, 30);
         if ((player.gold || 0) < cost) return { success: false, reason: `Loosening the right tongue costs ${Utils.formatGold(cost)}g.` };
         player.gold -= cost;
+        Ledger.record(player, 'guild', -cost);
         Underworld.payGuild(world, tile, cost); // (the barkeep's word and the contact's drink)
         st.guild.contactMet = true;
         Traits.recordDeed(player, 'cunning', 0.5);
@@ -799,11 +912,13 @@ export const Underworld = {
     joinGuild(player, world, tile) {
         const st = Underworld.ensure(player);
         if (st.guild.member) return { success: false, reason: 'You are already one of us.' };
+        if (st.guild.rejoinDay != null && _num((world && world.day) || 0) < _num(st.guild.rejoinDay)) return { success: false, reason: `You walked out on us. Come back after day ${st.guild.rejoinDay}, if you still have the nerve.` };
         if (!st.guild.contactMet) return { success: false, reason: 'You need a contact to vouch for you first.' };
         if (tile && !Underworld.hasGuildPresence(tile.settlement)) return { success: false, reason: 'The guild meets in towns and cities.' };
         const fee = _num(Underworld.cfg('guild').joinFee, 100);
         if ((player.gold || 0) < fee) return { success: false, reason: `The initiation costs ${Utils.formatGold(fee)}g.` };
         player.gold -= fee;
+        Ledger.record(player, 'guild', -fee);
         Underworld.payGuild(world, tile, fee);
         st.guild.member = true;
         st.guild.joinedDay = (world && world.day) || 0;
@@ -1044,6 +1159,7 @@ export const Underworld = {
         if ((player.gold || 0) < _num(step.gold)) return { success: false, reason: `That costs ${Utils.formatGold(step.gold)}g.` };
         if (!Underworld._spendAP(player, _num(step.ap, 1))) return { success: false, reason: `That takes ${step.ap} action points.` };
         player.gold -= _num(step.gold);
+        if (_num(step.gold)) Ledger.record(player, 'guild', -_num(step.gold));
         Underworld.payGuild(world, tile, _num(step.gold)); // (the inside man, the tools, the palms greased in town)
         st.heist.steps.push(stepId);
         Traits.recordDeeds(player, { cunning: 0.5, ...(step.deeds || {}) });
@@ -1314,6 +1430,11 @@ export const Underworld = {
         }
 
         st.hot = st.hot.filter(e => e.untilDay > day && e.qty > 0);
+        // One who walked out on the guild: the talk of it fades (isKnownMember)
+        if (!st.guild.member && st.guild.knownUntil != null && day >= _num(st.guild.knownUntil)) {
+            st.guild.knownUntil = null;
+            out.notices.push('Few remember now that you ran with the guild.');
+        }
 
         if (st.heist) {
             const days = _num((Underworld.jobDef('heist') || {}).planDays, 14);

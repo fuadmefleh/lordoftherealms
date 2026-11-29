@@ -25,7 +25,8 @@
         "recall": { "refuseChance": 0.5, "refusePower": 60, "refuseLoyalty": 30 },
         "succession": { "houseStay": true, "personStayLoyalty": 60, "personStayHonesty": 0.75, "loyaltyShift": -8, "defyPower": 55 },
         "allowanceSteps": [0, 100, 250, 500, 1000],
-        "worksPad": 0.25
+        "worksPad": 0.25,
+        "far": { "_doc": "Sent for from another town when no one in the place will do (systems/farHire.js; journey cost and days per data/farHire.json): the nearest `towns` towns are asked, `perTown` of the ablest each, the best `listCap` offered (ablest stewards, then larger towns). Their wage is wageMult the local one; sending costs the journey plus earnestWeeks of the wage, into their own purse. The seat stays as it is until they arrive.", "towns": 6, "perTown": 2, "listCap": 8, "wageMult": 1.25, "earnestWeeks": 1 }
     },
     "titles": {
         "holding": ["Reeve", "Reeve", "Steward", "Governor"],

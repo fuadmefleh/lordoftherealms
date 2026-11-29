@@ -168,15 +168,17 @@ describe('a culture lays out its towns its own way (terrainGen 4)', () => {
                 const tiles = type === 'town' ? towns[c].tiles : town(c, type);
                 const s = type === 'town' ? towns[c].s : survey(tiles);
                 expect(s.buildings.length, `${c} ${type}`).toBeGreaterThan(15);
-                const seen = new Set();
+                // (only ground floors block: upper storeys may hang over a lane's near row or another's storeys)
+                const seen = new Set(), over = new Set();
                 for (const b of s.buildings) {
                     for (const m of b.def.meta || []) {
                         const k = `${b.q + m.q},${b.r + m.r}`;
+                        const ft = tiles[b.r + m.r][b.q + m.q];
+                        expect(!!(ft.customObject || ft.customObjectPart), `${c} ${type}: ${b.def.id} under a prop`).toBe(false);
+                        if (m.walkBehind) { over.add(k); continue; }
                         expect(seen.has(k), `${c} ${type}: overlap at ${k}`).toBe(false);
                         seen.add(k);
-                        const ft = tiles[b.r + m.r][b.q + m.q];
                         expect(!!(ft.isRoad && !m.door), `${c} ${type}: ${b.def.id} on a road`).toBe(false);
-                        expect(!!(ft.customObject || ft.customObjectPart), `${c} ${type}: ${b.def.id} under a prop`).toBe(false);
                     }
                     const door = (b.def.meta || []).find(m => m.door);
                     if (!door) continue;
@@ -184,6 +186,7 @@ describe('a culture lays out its towns its own way (terrainGen 4)', () => {
                     expect(below.isRoad, `${c} ${type}: ${b.def.id} at ${b.q},${b.r}`).toBe(true);
                     expect(below.subTerrain.passable, `${c} ${type}: ${b.def.id} door blocked`).toBe(true);
                 }
+                for (const k of over) expect(seen.has(k), `${c} ${type}: storeys over a ground floor at ${k}`).toBe(false);
                 expect(roadsJoined(tiles, s.roads), `${c} ${type}: streets joined`).toBe(true);
             }
         }

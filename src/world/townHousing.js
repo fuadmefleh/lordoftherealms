@@ -64,8 +64,12 @@ const DEFAULTS = {
     daysPerYear: 120,
     build: { every: 7, aim: 1.05, perWeek: { village: 1, town: 1, city: 2, capital: 3 }, perThousand: 0.5, maxQueue: 40, denseBelow: 0.12, denseCrowd: 1.05, bareDays: 1.6 },
     land: { enabled: true, hexPlots: 2000, terrain: {}, wood: {}, water: { river: 0.06, side: 0.06 }, neighbours: { settlement: 0.07, field: 0.04, max: 0.45 }, wallSlack: 1.25, stoneSlack: 1.1, clear: { perWeek: {}, days: 5, crew: 2, woodPerPlot: 6 }, recountDays: 120 },
-    redev: { enabled: true, from: ['hovel', 'cottage', 'house'], to: {}, village: {}, gain: 1.15, perWeek: { village: 0, town: 1, city: 2, capital: 3 }, perThousand: 0.15, maxBuilding: 12, minCrowd: 1.0, crew: 3, noticeEvery: 120 },
-    suburb: { enabled: true, minPlots: 60, minCrowd: 1.0, mix: { cottage: 1 }, crime: 0.06, raidMult: 2.2, dwellingsPerStreet: 14, maxStreets: 4, settlers: 0.05, min: 40, max: 600, names: ['{p} Without'] },
+    redev: { enabled: true, from: ['hovel', 'cottage', 'house'], to: {}, village: {}, gain: 1.15, perWeek: { village: 0, town: 1, city: 2, capital: 3 }, perThousand: 0.15, maxBuilding: 12, minCrowd: 1.0, insideCrowd: 0.95, crew: 3, noticeEvery: 120 },
+    suburb: {
+        enabled: true, minPlots: 60, minCrowd: 1.0, mix: { cottage: 1 }, crime: 0.06, raidMult: 2.2, dwellingsPerStreet: 10, maxStreets: 4, lotsPerStreet: 10, lot: { w: 5, h: 5 },
+        insideRent: 0.15, raid: { people: 0.12, houses: 0.3, stores: 0.35, happiness: 8, everyDays: 30 }, marketFriction: 0.15, marketCapacity: 3,
+        settlers: 0.05, min: 40, max: 600, names: ['{p} Without'],
+    },
     satellite: { enabled: true, minCrowd: 1.05, everyYears: 10, maxPerTown: 3, share: 0.06, min: 40, max: 500, grainDays: 30, woodPer: 0.05, names: ['Little {p}'], never: [] },
     effects: { rentPer: 1.5, rentMax: 2.5, rentMin: 0.75, sickPer: 2, sickMax: 1.8, firePer: 2.5, fireMax: 2.2, welfare: 0.6, welfareMax: 0.25, lodgerWeight: 0.3, growthStop: 0.12 },
     player: { kinds: {}, roomShare: 0.35, tenantChance: 0.1, leaveChance: 0.01, missChance: 0.04 },
@@ -111,6 +115,16 @@ export const TownHousing = {
         if (!d) return false;
         if (TYPES.indexOf(_type(s && s.type)) < TYPES.indexOf(_type(d.minType))) return false;
         return !Array.isArray(d.eras) || d.eras.includes(TownHousing.era(s));
+    },
+
+    /**
+     * May this type go up outside the walls (the suburb's mix)? Its size allows it; the
+     * era does not stop it — the poor outside the gates build hovels in any age.
+     */
+    allowedOutside(s, id) {
+        const d = TownHousing.def(id);
+        if (!d) return false;
+        return TYPES.indexOf(_type(s && s.type)) >= TYPES.indexOf(_type(d.minType));
     },
 
     /** People one dwelling of a type houses in this town's era. */
@@ -347,7 +361,7 @@ export const TownHousing = {
             const n = Object.values(sd).reduce((a, b) => a + _num(b), 0) + 1;
             let best = null, gap = -Infinity;
             for (const [id, w] of Object.entries(_obj(C.suburb.mix) || {})) {
-                if (!TownHousing.allowed(s, id)) continue;
+                if (!TownHousing.allowedOutside(s, id)) continue;
                 const g = _num(w) - _num(sd[id]) / n;
                 if (g > gap) { gap = g; best = id; }
             }
@@ -390,6 +404,69 @@ export const TownHousing = {
         return n;
     },
 
+    /**
+     * The street map's plan and the count agree (world/townRebuilds.js notePlan, each time the map
+     * is laid): the plan draws the town's houses, row-house terraces and tenements (`drawn`:
+     * { house, rowhouse, tenement } designs of the plan itself — not its lots' houses, not its
+     * rebuilt ones), and the town's dwellings, less those rebuilt denser since (housing.rd: the
+     * rebuilt houses on the map stand for them) and its faubourg's, are brought to the same shares:
+     * houses, cottages and hovels counted as tenements (or terraces) where the plan has more of
+     * them, tenements back as houses where it has fewer. Done once a plan (housing.plan: its
+     * signature and what was changed, undone first when the plan changes), so a revisit never
+     * counts it twice. → the change by type ({ id: n }), {} when there was none.
+     */
+    notePlan(s, drawn) {
+        const h = TownHousing.ensure(s);
+        if (!h || !drawn || !TownHousing.on()) return {};
+        const D = { house: Math.max(0, Math.floor(_num(drawn.house))), rowhouse: Math.max(0, Math.floor(_num(drawn.rowhouse))), tenement: Math.max(0, Math.floor(_num(drawn.tenement))) };
+        const all = D.house + D.rowhouse + D.tenement;
+        const sig = `${D.house}|${D.rowhouse}|${D.tenement}`;
+        const P = _obj(h.plan);
+        if (P && P.sig === sig) return {};
+        // (the last plan's change undone first)
+        if (P && _obj(P.adj)) for (const [id, n] of Object.entries(P.adj)) { h.d[id] = Math.max(0, _num(h.d[id]) - _num(n)); if (h.d[id] <= 0) delete h.d[id]; }
+        const adj = {};
+        h.plan = { sig, adj };
+        if (all < 4) { TownHousing._cache(s, h); return adj; }
+        const rd = TownHousing.redeveloped(s).by;
+        const sub = _obj(h.land) && _obj(h.land.sub) && _obj(h.land.sub.d) ? h.land.sub.d : {};
+        // (the town as it was planned: its dwellings less those rebuilt since and its faubourg's)
+        const base = id => Math.max(0, _num(h.d[id]) - _num(rd[id]) - _num(sub[id]));
+        const ids = Object.keys(h.d);
+        const total = ids.reduce((a, id) => a + base(id), 0);
+        if (!(total > 0)) { TownHousing._cache(s, h); return adj; }
+        const move = (from, to, n) => {
+            if (!(n > 0)) return 0;
+            const k = Math.min(n, base(from));
+            if (!(k > 0)) return 0;
+            h.d[from] -= k;
+            if (h.d[from] <= 0) delete h.d[from];
+            h.d[to] = _num(h.d[to]) + k;
+            adj[from] = _num(adj[from]) - k;
+            adj[to] = _num(adj[to]) + k;
+            return k;
+        };
+        const plain = ['house', 'cottage', 'hovel', 'townhouse'];
+        for (const [design, to] of [['tenement', 'tenement'], ['rowhouse', 'row']]) {
+            const of = id => TownHousing.designOf(id) === design;
+            const have = Object.keys(h.d).filter(of).reduce((a, id) => a + base(id), 0);
+            const want = Math.round(total * D[design] / all);
+            if (want > have) {
+                let left = want - have;
+                for (const from of plain) left -= move(from, to, left);
+            } else if (want < have) {
+                // (fewer drawn than counted: back as plain houses — the era's own, else cottages)
+                const back = TownHousing.allowed(s, 'house') ? 'house' : 'cottage';
+                let left = have - want;
+                for (const from of [to, ...Object.keys(h.d).filter(id => of(id) && id !== to)]) left -= move(from, back, left);
+            }
+        }
+        // (the changes kept net: a type moved and moved back is no change)
+        for (const id of Object.keys(adj)) if (!adj[id]) delete adj[id];
+        TownHousing._cache(s, h);
+        return { ...adj };
+    },
+
     /** Building plots added (a street laid at the town's edge, its lots). */
     addPlots(s, n) {
         const h = TownHousing.ensure(s);
@@ -422,16 +499,38 @@ export const TownHousing = {
         return lost;
     },
 
+    /** A share of the faubourg's dwellings lost (raided before the walls: world/townLand.js raidQuarters); the town inside untouched. → dwellings lost */
+    loseOutside(s, share) {
+        const h = TownHousing.ensure(s);
+        const f = _clamp(_num(share), 0, 1);
+        const sub = h && _obj(h.land) && _obj(h.land.sub) && _obj(h.land.sub.d) ? h.land.sub.d : null;
+        if (!sub || !(f > 0)) return 0;
+        let lost = 0;
+        for (const id of Object.keys(sub)) {
+            const k = Math.min(Math.floor(_num(sub[id]) * f + 0.5), _num(h.d[id]));
+            if (!(k > 0)) continue;
+            sub[id] -= k;
+            if (sub[id] <= 0) delete sub[id];
+            h.d[id] -= k;
+            if (h.d[id] <= 0) delete h.d[id];
+            lost += k;
+        }
+        if (lost) TownHousing._cache(s, h);
+        return lost;
+    },
+
     // ── What crowding does ─────────────────────────────────
 
-    /** Rent × (crowded dear, empty houses cheap). */
+    /** Rent × (crowded dear, empty houses cheap; inside the walls dearer while the town builds outside them). */
     rentMult(s) {
         const E = TownHousing.config().effects;
         const cap = TownHousing.capacity(s);
         if (!(cap > 0)) return 1;
         const c = Math.max(0, _num(s.population)) / cap;
-        if (c >= 1) return Math.round(Math.min(_num(E.rentMax, 2.5), 1 + _num(E.rentPer, 1.5) * (c - 1)) * 100) / 100;
-        return Math.round(Math.max(_num(E.rentMin, 0.75), 1 - (1 - c) * 1.5) * 100) / 100;
+        // (a faubourg outside the walls: a roof inside them is dearer — suburb.insideRent)
+        const inside = TownHousing.buildsOutside(s) ? 1 + _num(TownHousing.config().suburb.insideRent, 0.15) : 1;
+        if (c >= 1) return Math.round(Math.min(_num(E.rentMax, 2.5), 1 + _num(E.rentPer, 1.5) * (c - 1)) * inside * 100) / 100;
+        return Math.round(Math.max(_num(E.rentMin, 0.75), 1 - (1 - c) * 1.5) * inside * 100) / 100;
     },
 
     /** Sickness × from crowding. */
@@ -541,14 +640,20 @@ export const TownHousing = {
             short -= TownHousing.people(s, id);
             out.begun++;
         }
-        // Its ground gone and its people crowded: old dwellings pulled down for denser ones
+        // Its ground gone and its people crowded: old dwellings pulled down for denser ones.
+        // A walled town building outside its walls goes on rebuilding inside them while its
+        // people still crowd (past redev.insideCrowd), however much ground the faubourg has:
+        // they would rather live within the walls, and pay dearer rents for it (rentMult)
         const R = C.redev;
-        if (R.enabled !== false && short > 0 && TownHousing.landFull(s) && TownHousing.crowd(s) >= _num(R.minCrowd, 1)) {
+        const inside = TownHousing.buildsOutside(s);
+        const crowdNow = TownHousing.crowd(s);
+        const redevNow = inside ? crowdNow >= _num(R.insideCrowd, 0.95) : short > 0 && TownHousing.landFull(s) && crowdNow >= _num(R.minCrowd, 1);
+        if (R.enabled !== false && redevNow) {
             const n = Math.floor(_num(R.perWeek[type], 0) + _num(R.perThousand, 0.15) * pop / 1000);
             const busy = TownHousing.redeveloping(s);
             const room = Math.max(0, Math.floor(_num(R.maxBuilding, 12)) - busy);
             const sub = _obj(h.land) && _obj(h.land.sub) && _obj(h.land.sub.d) ? h.land.sub.d : {};
-            for (let i = 0; i < Math.min(n, room) && short > 0; i++) {
+            for (let i = 0; i < Math.min(n, room) && (short > 0 || inside); i++) {
                 // (the oldest and meanest first: hovels, then cottages, then houses — inside the town, not its suburb's poor)
                 let from = null, to = null;
                 for (const id of Array.isArray(R.from) ? R.from : []) {

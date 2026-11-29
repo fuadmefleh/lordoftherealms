@@ -37,6 +37,9 @@
 //     houses (settlement.finds); a trader on the hex loads it in its cargo; in
 //     the wilds outlaws near (an active lair within lairRange) bank it in the
 //     lair's hoard; refuse is eaten by the beggars who clear it (books.eaten).
+//   - earthed: a durable pile left earthDays in the wilds is grown over and
+//     buried by the seasons: booked out (books.earthed) into the world's lost
+//     hoards (world/lostHoards.js), there for a treasure map to find.
 //   - refuse: a town's market now and then throws out a little of its rotting
 //     food (out of its stock: it was spoiling there anyway).
 //
@@ -51,6 +54,9 @@ import { PlayerInventory } from '../core/inventory.js';
 import { SettlementMarket } from '../world/settlementMarket.js';
 import { Seasons } from '../world/seasons.js';
 import { Economy } from '../world/economy.js';
+import { LostHoards } from '../world/lostHoards.js';
+import { MoneySupply } from '../world/moneySupply.js';
+import { SeaWrecks } from './seaWrecks.js';
 import { Arms } from './arms.js';
 import { Containers } from './containers.js';
 
@@ -63,6 +69,8 @@ const DEFAULTS = {
     valueAt: 40,
     valueMax: 2.5,
     graceDays: 1,
+    // a durable pile left this long in the wilds is taken by the earth: a lost hoard there (world/lostHoards.js)
+    earthDays: 720,
     rotMult: 3,
     lairRange: 3,
     perHex: 16,
@@ -136,7 +144,7 @@ export const GroundGoods = {
         if (!st.hexes || typeof st.hexes !== 'object') st.hexes = {};
         if (!st.gone || typeof st.gone !== 'object') st.gone = {};
         const b = st.books && typeof st.books === 'object' ? st.books : (st.books = {});
-        for (const k of ['left', 'picked', 'destroyed', 'rotted', 'eaten', 'reclaimed', 'cleared', 'sunk']) if (!b[k] || typeof b[k] !== 'object') b[k] = {};
+        for (const k of ['left', 'picked', 'destroyed', 'rotted', 'eaten', 'reclaimed', 'cleared', 'sunk', 'earthed']) if (!b[k] || typeof b[k] !== 'object') b[k] = {};
         if (!b.taken || typeof b.taken !== 'object') b.taken = {};
         if (!b.finds || typeof b.finds !== 'object') b.finds = { toMarket: 0, used: 0, sold: 0 };
         // The ledger's flows (units, by source and by end): a store kept before the
@@ -647,8 +655,21 @@ export const GroundGoods = {
                     if (day - _num(pile.day) > _num(C.kinds.salvage && C.kinds.salvage.sinkDays, 90)) {
                         _add(st.books.sunk, pile.good, pile.qty);
                         _flow(st, 'out', 'sunk', pile.qty);
+                        // (the silt has it: its coin lies in this stretch of water again, counted
+                        // sea coin there for a diver or a net to bring up — systems/seaWrecks.js)
+                        if (SeaWrecks.sinkCoin(world, q, r, _num(pile.gold)) > 0) MoneySupply.leak(world, _num(pile.gold), 'salvage');
                         GroundGoods._remove(world, q, r, pile);
                     }
+                    continue;
+                }
+                // Left long enough in the wilds, the earth takes it: grown over, silted, buried —
+                // not gone, a lost hoard there for a treasure map to find (world/lostHoards.js)
+                if (place === 'wilds' && !pile.inside && !pile.refuse && !(spoil > 0) && _num(C.earthDays) > 0
+                    && day - _num(pile.day) >= _num(C.earthDays) && !GroundGoods.claimed(pile, day, null)) {
+                    LostHoards.lose(world, q, r, { items: { [pile.good]: pile.qty } }, 'earth', { day: _num(pile.day) });
+                    _add(st.books.earthed, pile.good, pile.qty);
+                    _flow(st, 'out', 'earthed', pile.qty);
+                    GroundGoods._remove(world, q, r, pile);
                     continue;
                 }
                 // Others: past its grace, not someone's set down, a hash against the day's chance
@@ -704,6 +725,78 @@ export const GroundGoods = {
      * claimed till the day's end. o: { kind, owner, name, from: { kind:
      * 'market', q, r } | { kind: 'caravan', unitId }, day, backHour }. → the pile or null
      */
+    /**
+     * What floats free of a ship struck down on a street map (world/innerMap/harbour.js
+     * scatterWreck rolls the pieces). Her timbers, rope, sail and iron fittings are her own
+     * hull breaking up. A crate and a strongbox are what she held, and come from somewhere
+     * real: a crate out of her hold (opts.cargo — a player's ship's: what was not crated goes
+     * down with her, into the wreck pool there), else out of what lies in the water there
+     * (systems/seaWrecks.js); a strongbox's coin out of her owners' purse (opts.town: a
+     * harbour ship is its merchants') or the coin lying in the water there. None there, none
+     * floats: the piece is dropped. A strongbox's coin is out of every counted purse while it
+     * floats (booked 'salvage'; found again when it is prised open, or back in the water when
+     * the silt has it). (q, r): the world hex. pieces: [{ item }] (groundItems, adjusted in
+     * place) → the pieces that float.
+     */
+    wreckSalvage(world, q, r, pieces, opts = {}) {
+        const out = [];
+        if (!Array.isArray(pieces)) return out;
+        const cargo = opts.cargo && typeof opts.cargo === 'object' ? opts.cargo : null;
+        const crated = {};
+        for (const pc of pieces) {
+            const gi = pc && pc.item;
+            if (!gi) continue;
+            const kind = gi.salvage && gi.salvage.kind;
+            if (kind === 'chest' || _num(gi.gold) > 0) {
+                const want = Math.floor(_num(gi.gold));
+                let got = 0;
+                if (opts.town && opts.town.economy) got = Math.floor(Economy.drawTown(opts.town, want) || 0);
+                if (got < want && world) got += SeaWrecks.takeCoin(world, q, r, want - got);
+                if (!(got > 0)) continue;
+                if (world) MoneySupply.leak(world, -got, 'salvage');
+                gi.gold = got;
+                gi.name = `Strongbox (${got} gold)`;
+                out.push(pc);
+                continue;
+            }
+            if (kind === 'crate') {
+                const want = Math.max(1, Math.floor(_num(gi.quantity, 1)));
+                if (cargo) {
+                    const have = Math.floor(_num(cargo[gi.itemId]) - _num(crated[gi.itemId]));
+                    const n = Math.min(want, have);
+                    if (!(n > 0)) continue;
+                    crated[gi.itemId] = _num(crated[gi.itemId]) + n;
+                    gi.quantity = n;
+                } else {
+                    let got = world ? SeaWrecks.take(world, q, r, gi.itemId, want) : {};
+                    if (!Object.keys(got).length && world) got = SeaWrecks.take(world, q, r, null, want);
+                    const ids = Object.keys(got);
+                    if (!ids.length) continue;
+                    const id = ids[0];
+                    for (const other of ids.slice(1)) SeaWrecks.sink(world, q, r, { [other]: got[other] });
+                    gi.itemId = id;
+                    gi.quantity = Math.floor(got[id]);
+                    const g = GroundGoods._goodDef(id);
+                    if (g) { gi.name = g.name; if (g.icon) gi.icon = g.icon; }
+                }
+                if (gi.quantity > 1) gi.name = `${String(gi.name || gi.itemId).replace(/ ×\d+$/, '')} ×${gi.quantity}`;
+                out.push(pc);
+                continue;
+            }
+            out.push(pc);
+        }
+        // (what of her hold was not crated goes down with her)
+        if (cargo && world) {
+            const rest = {};
+            for (const [id, n] of Object.entries(cargo)) {
+                const k = _num(n) - _num(crated[id]);
+                if (k > 0) rest[id] = k;
+            }
+            SeaWrecks.sink(world, q, r, rest);
+        }
+        return out;
+    },
+
     setDown(world, q, r, good, qty, o = {}) {
         const day = o.day != null ? o.day : _day(world);
         const owner = o.owner || `${o.kind || 'someone'}:${q},${r}:${day}`;

@@ -250,15 +250,17 @@ export const Economy = {
         if (resId === 'oil') { add('OIL', 0.01); add('LAMP_OIL', 0.01); }
         if (resId === 'cattle') { add('MEAT', 0.04); add('HIDE', 0.02); }
         // Whatever else the town has in store: flour from the mill, fish off
-        // the boats, iron from the mine, cloth from the weavers...
+        // the boats, iron from the mine, cloth from the weavers... and whatever
+        // was sold or carted in: any whole unit in store is on the stall, as at
+        // a market stall (world/marketStalls.js wares) — a scarce good sold in
+        // is shown at its dear price, not hidden until two days' need piles up
         const m = settlement.market;
         if (m && m.stock) {
             const listed = new Set(out.map(g => g.key));
             for (const id in m.stock) {
                 const key = id.toUpperCase();
                 if (listed.has(key)) continue;
-                const have = m.stock[id];
-                if (!(have >= 3) || have < SettlementMarket.refNeed(settlement, id) * 2) continue;
+                if (!(SettlementMarket.available(settlement, id) >= 1)) continue;
                 add(key, 0);
             }
         }
@@ -851,7 +853,9 @@ export const Economy = {
         // own rule (world/dawn.js, world/villageFounding.js).
         villageCap: 600,
         // per day, before the capacity taper: 1.8% a year at most (0.0003 tripled the world's
-        // people in a century of the long game, every town climbing toward its cap)
+        // people in a century of the long game, every town climbing toward its cap — while
+        // colonies and harmony still made people from nowhere). data/economy.json food.maxGrowth
+        // sets it: 0.0008 since births became the world's only source of people (2026-11-28)
         maxGrowth: 0.00015,
         starvation: 0.003,             // daily loss at a 100% shortfall
         stockDays: 10,                 // granary holds this many days' needs

@@ -1,0 +1,15 @@
+{
+    "_doc": "Clergy of the player's own religion (player/faithClergy.js). The player ordains a devout, lettered grown convert of a town where the faith has a hold (presence >= minPresence; the person's faith is the player's: systems/townWorship.js faithOf; devotion >= minDevotion; letters >= minLiteracy). They are marked p.clergy and paid a monthly stipend from the player's purse into their own (first month at ordination); months unpaid and they renounce. Each day each priest preaches in their town: presence share (x the faith's conversion multiplier, less where you are banned from preaching) and followers (population x followerShare, slowing as the town fills). A priest may be sent as a missionary to another town (systems/farHire.js: travel paid into their purse, days by distance); on arrival their first sermons seed seedPresence there. How many priests: base + perDevoted x devoted towns + followers / followersPer, at most max.",
+    "stipend": 6,
+    "payDays": 30,
+    "missedToLeave": 2,
+    "minAge": 18,
+    "maxAge": 65,
+    "minPresence": 0.03,
+    "minDevotion": 0.5,
+    "minLiteracy": 40,
+    "candidates": 6,
+    "cap": { "base": 1, "perDevoted": 1, "followersPer": 500, "max": 12 },
+    "preach": { "presence": 0.0025, "followerShare": 0.0008, "bannedMult": 0.4 },
+    "mission": { "seedPresence": 0.02, "targets": 6, "alone": false, "travelPerHex": 0.4, "travelMin": 3, "hexesPerDay": 4 }
+}

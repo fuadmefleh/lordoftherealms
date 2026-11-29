@@ -49,6 +49,7 @@ import { WorldUnit } from '../world/units.js';
 import { SocialSkills } from '../systems/socialSkills.js';
 import { Economy } from '../world/economy.js';
 import { PlayerCoin } from './playerCoin.js';
+import { Townsfolk } from '../systems/townsfolk.js';
 
 const DEFAULTS = {
     cellmates: { count: [2, 3], firstNames: ['Odo'], epithets: ['the Grey'] },
@@ -186,12 +187,64 @@ export const Prison = {
                 archetype, rapport: 0, friend: false, talkedDay: null, sold: false,
             });
         }
+        // The town's own people in its cells: those its watch already holds, then
+        // those of a criminal bent, kept in the cells for the stay (systems/townsfolk.js)
+        Prison._bindCellmates(world, where, cellmates, _num(jail.daysRemaining, _num(jail.totalDays, 10)));
         jail.prison = {
             startDay: _day(world), type: where.type, kingdom: where.kingdom, q: where.q, r: where.r,
             cellmates, tools: 0, tunnel: 0, toolsDueDay: null, lookAwayDay: null, lastBreakDay: null,
             failedBreaks: 0, workDays: 0, log: [],
         };
         return jail.prison;
+    },
+
+    /**
+     * Put real townspeople to the cellmates' names: the jailed of the jail's town
+     * first (p.jailedUntil, as systems/npcTheft.js and brawls.js keep it), then
+     * the poor driven to crime (p.crime), those with a past in the cells, the
+     * beggars. Each is held for the stay. No dice: a sorted list.
+     */
+    _bindCellmates(world, where, cellmates, days) {
+        if (!world || typeof world.getTile !== 'function' || !Number.isFinite(where.q) || !cellmates.length) return 0;
+        const t = world.getTile(where.q, where.r);
+        const s = t && t.settlement;
+        if (!s) return 0;
+        let folk = s.folk && Array.isArray(s.folk.people) ? s.folk : null;
+        if (!folk) { try { folk = Townsfolk.seed(s, world, { q: where.q, r: where.r }); } catch (e) { folk = null; } }
+        if (!folk || !Array.isArray(folk.people)) return 0;
+        const day = _day(world);
+        const held = p => _num(p.jailedUntil) > day;
+        const past = p => (p.log || []).some(e => e && e.k === 'jailed');
+        const score = p => (held(p) ? 100 : 0) + _num(p.crime) * 50 + (past(p) ? 10 : 0) + (p.role === 'beggar' ? 5 : 0);
+        // (and where the town has too few of those, others the watch took up — the
+        // poorest first: every cellmate is one of the town's own people)
+        const pool = Townsfolk.residents(folk).filter(p => {
+            const a = Townsfolk.age(p, day);
+            return a >= 16 && a <= 65 && p.role !== 'child' && p.role !== 'noble' && p.role !== 'priest' && !p.wedHouse && !p.office && !p.court
+                && !p.camp && !p.farCall;
+        }).sort((a, b) => score(b) - score(a) || _num(a.purse) - _num(b.purse) || a.id - b.id);
+        let n = 0;
+        for (const m of cellmates) {
+            const p = pool.shift();
+            if (!p) break;
+            m.name = Townsfolk.name(p);
+            m.folk = { q: folk.q, r: folk.r, id: p.id };
+            m.female = p.gender === 'female';
+            if (!held(p)) Townsfolk.note(p, day, 'jailed', null, 'what the watch would not say');
+            p.jailedUntil = Math.max(_num(p.jailedUntil), day + Math.max(1, Math.round(days)));
+            n++;
+        }
+        return n;
+    },
+
+    /** The townsperson behind a cellmate, if one → { folk, p, s } */
+    _cellmatePerson(world, m) {
+        const ref = m && m.folk;
+        if (!ref || !world || typeof world.getTile !== 'function') return null;
+        const t = world.getTile(ref.q, ref.r);
+        const f = t && t.settlement && t.settlement.folk;
+        const p = f && Array.isArray(f.people) ? Townsfolk.get(f, ref.id) : null;
+        return p && p.died == null ? { folk: f, p, s: t.settlement } : null;
     },
 
     /**
@@ -663,12 +716,21 @@ export const Prison = {
         const where = Prison._where(player, world);
         const s = where.settlement || { name: 'the road', kingdom: where.kingdom };
         if (!world || typeof world.getKingdom !== 'function') return null;
-        const npc = Relationships.generateNPC(s, world);
-        const [first, ...rest] = m.name.split(' ');
-        npc.firstName = first;
-        npc.dynasty = rest.join(' ') || npc.dynasty;
+        // A real townsperson of the cells walks out with you (freed with you: their stay ends too)
+        const real = Prison._cellmatePerson(world, m);
+        const res = real ? Relationships.fromTownsperson(player, world, real.folk, real.p, real.s) : null;
+        let npc = res && res.success ? res.npc : null;
+        if (npc) {
+            real.p.jailedUntil = null;
+        } else {
+            // (only a cell in no town keeping a roster has a stranger in it)
+            npc = Relationships.generateNPC(s, world);
+            const [first, ...rest] = m.name.split(' ');
+            npc.firstName = first;
+            npc.dynasty = rest.join(' ') || npc.dynasty;
+            npc.gender = 'male';
+        }
         npc.occupation = 'soldier';
-        npc.gender = 'male';
         npc.metDay = _day(world);
         if (!player.relationships) player.relationships = {};
         const rel = Relationships.getRelationship(player, npc.id);

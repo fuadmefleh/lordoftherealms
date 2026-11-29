@@ -3,6 +3,8 @@ import { Espionage } from './_ref.js';
 import { Traits } from '../traits.js';
 // (a ruler's blood on the House's hands: systems/bloodFeuds.js; run time only)
 import { BloodFeuds } from '../bloodFeuds.js';
+import { FarHire } from '../farHire.js';
+import { Townsfolk } from '../townsfolk.js';
 import { DataLoader, Utils, Technology, Hex, Tavern, Characters, House, Schemes, RealmWars, NPCLords, Economy, MoneySupply } from './_imports.js';
 
 // A realm's chests lose `amount` to a spy's work (unrest put down, stores wrecked, a
@@ -40,8 +42,15 @@ Object.assign(Espionage, {
                 player.gold -= spy.upkeep;
                 results.upkeepPaid += spy.upkeep;
                 // (the spy lives on it where posted: spent in the nearest town)
-                const at = spy.location || player;
-                if (!Economy.payNearest(world, at.q, at.r, spy.upkeep)) MoneySupply.leak(world, -spy.upkeep, 'spyUpkeep');
+                // (a spy who is a townsperson keeps it in their own purse)
+                const who = spy.home ? FarHire.person(world, spy.home) : null;
+                if (who && who.p && who.p.died == null) {
+                    Townsfolk.purse(who.at.folk, who.p, world);
+                    who.p.purse = Math.round((Number(who.p.purse) || 0) * 100 + spy.upkeep * 100) / 100;
+                } else {
+                    const at = spy.location || player;
+                    if (!Economy.payNearest(world, at.q, at.r, spy.upkeep)) MoneySupply.leak(world, -spy.upkeep, 'spyUpkeep');
+                }
             } else {
                 // Can't pay — spy loyalty drops sharply
                 spy.loyalty = Math.max(0, spy.loyalty - 5);
@@ -676,7 +685,11 @@ Object.assign(Espionage, {
                     if (rec && rec.isAlive !== false && !rec.isPlayer && world) {
                         Characters.handleSuccession(kingdom, world);
                     } else if (!kingdom.characterData) {
-                        const newRuler = Characters.generateCharacter({ culture: kingdom.culture, isRuler: true });
+                        // (a realm keeping no royal records: the best-standing of its own
+                        // towns' people takes the seat — invented only when there is no one)
+                        const newRuler = (world && Characters.gentry(world, kingdom, { purpose: 'ruler', minAge: 20, maxAge: 65, sources: ['folk', 'abroad'] }))
+                            || Characters.inventGentry(world, kingdom, { isRuler: true }, 'ruler');
+                        newRuler.isRuler = true;
                         kingdom.ruler = Characters.getDisplayName(newRuler, kingdom);
                         if (kingdom.lord) kingdom.lord.name = kingdom.ruler;
                     } else {

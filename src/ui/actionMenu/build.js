@@ -1,16 +1,19 @@
 // ActionMenu — build methods (split from the original monolith).
 import { ActionMenu } from './_ref.js';
 import { DevotionPanel } from './devotion.js';
+import { Devotion } from '../../systems/devotion.js';
 import { Hospitality } from '../../systems/hospitality.js';
 import { SettlementSize } from '../../core/settlementSize.js';
 import { PlayerActions, PlayerEconomy, Trading, PlayerMilitary, Hex, Utils, Banking, MarketDynamics, Taxation, Technology, Titles, Quests, Terrain, Kingdom, NPCLords, Peoples, LegendaryArtifacts, BountyHunting, Religion, Espionage, Infrastructure, Tavern, Ships, Housing, Cartography, Colonization, Relationships, Councils, SaveLoad, Economy, DataLoader, PlayerReligion, InnerMap, PlayerInventory } from './_imports.js';
 import { Wilds } from '../../player/wilds.js';
 import { InnerMapLots } from '../innerMapLots.js';
 import { Lots } from '../../systems/lots.js';
+import { LotBook } from '../../world/lotBook.js';
 import { PlayerCoin } from '../../player/playerCoin.js';
+import { BuildStores } from '../../systems/buildStores.js';
 import { LandRegions } from '../../world/landRegions.js';
 import { showWildsEncounter } from '../wildsEncounter.js';
-import { BTN_GOLD, BTN_PLAIN, BTN_OFF, lede, chips, purse, sectionHead, kv, card, actRow, rowList, price } from './uiKit.js';
+import { BTN_GOLD, BTN_PLAIN, BTN_OFF, lede, chips, purse, sectionHead, kv, card, actRow, rowList, price, esc as escHtml } from './uiKit.js';
 import { ParentsGuard } from '../parentsGuard.js';
 import { worksCard } from './worksUI.js';
 import { lineTypes } from './roadPlan.js';
@@ -61,6 +64,7 @@ Object.assign(ActionMenu, {
         { id: 'crafts', label: 'Crafts', icon: '🔨' },
         { id: 'commerce', label: 'Commerce', icon: '💰' },
         { id: 'hospitality', label: 'Hospitality', icon: '🛏️' },
+        { id: 'letting', label: 'To Let', icon: '🏘️' },
         { id: 'tech', label: 'Tech', icon: '🔬' },
     ],
 
@@ -86,7 +90,7 @@ Object.assign(ActionMenu, {
         }
         const size = SettlementSize.meets(prop, tile.settlement);
         if (!size.ok) return { canBuild: false, reason: size.reason };
-        const cost = PlayerEconomy.getBuildCost(game.player, prop, tile, game.world);
+        const cost = PlayerEconomy.getBuildPayment(game.player, prop, tile, game.world).cost;
         if (game.player.gold < cost) return { canBuild: false, reason: `Need ${Utils.formatGold(cost)} gold (have ${Math.floor(game.player.gold)})` };
         return { canBuild: true };
     },
@@ -127,6 +131,7 @@ Object.assign(ActionMenu, {
         if (prop.id === 'mine') return tile.resource ? goodName(tile.resource.id) : 'Tile resource';
         if (prop.id === 'tavern') return '💰 Gold from patrons';
         if (Hospitality.isKind(prop.id)) return '🛏️ Guests from the travellers';
+        if (prop.id === 'stable') return '🐴 Horses sold to the town';
         if (prop.id === 'trading_post') return '🐪 Attracts merchants';
         if (!prop.produces) return 'Special';
         // (the base rate: the season, the hands the town can spare, the harvest and the level move it)
@@ -156,21 +161,50 @@ Object.assign(ActionMenu, {
         const constructionHint = ActionMenu._constructionHint(game.world, tile);
 
         const state = window._buildMenuState || (window._buildMenuState = { cat: 'all', onlyBuildable: true, query: '' });
-        const buildableCount = rows.filter(r => r.check.canBuild).length;
+        // Buildings to let in town: row houses, a tenement, a lodging house, apartments, a townhouse —
+        // on a bare lot of yours, else a free lot bought with it (systems/lots.js buildToLet)
+        const lets = [];
+        if (tile.settlement) {
+            const lot = Lots.lotForProperty(player, tile.settlement, { lotId: _pendingLotFor(tile) });
+            // (every kind, the ones the town's size or age bars greyed with why: the tab is never missing in a town)
+            for (const k of Lots.tenementKinds(tile.settlement, player, { all: true })) {
+                const lotPrice = lot.ok && !LotBook.lot(tile.settlement, lot.lotId) ? (lot.price || 0) : 0;
+                const total = k.cost + lotPrice;
+                const why = k.blocked || (!lot.ok ? lot.reason : player.gold < total ? `Need ${Utils.formatGold(total)} gold` : '');
+                lets.push({ k, lotPrice, total, ok: !why, why });
+            }
+        }
+        const buildableCount = rows.filter(r => r.check.canBuild).length + lets.filter(l => l.ok).length;
 
         let html = '<div class="bp-menu">';
         // Search, tabs and filter stay pinned while the list scrolls with the panel
         html += '<div style="position: sticky; top: 0; z-index: 2; background: rgb(17, 18, 24); padding-bottom: 2px;">';
         html += chips([
             purse(player.gold),
-            { icon: '🏗️', label: 'Can build here', value: `${buildableCount} of ${rows.length}`, cls: buildableCount ? 'gold' : 'dim' },
+            { icon: '🏗️', label: 'Can build here', value: `${buildableCount} of ${rows.length + lets.length}`, cls: buildableCount ? 'gold' : 'dim' },
             tile.hasRiver ? ['🌊', 'River tile', '(mills +50%)'] : null,
         ]);
         if (constructionHint) html += `<div style="font-size: 11px; color: #8fd18a; margin: -4px 0 8px;" title="Stone and timber within 2 hexes">${constructionHint}</div>`;
+        // Your own building goods on this hex (a store-room in the town, a build yard), and carters to bring more (player/buildCarts.js)
+        {
+            const place = tile.settlement || tile;
+            const here = {};
+            for (const o of [BuildStores.storeAt(player, place), BuildStores.yardAt(player, place)]) {
+                for (const [id, n] of Object.entries((o && o.goods) || {})) if (['planks', 'stone', 'wood', 'bricks'].includes(id) && n >= 1) here[id] = (here[id] || 0) + Math.floor(n);
+            }
+            const dest = tile.settlement && BuildStores.storeAt(player, tile.settlement)
+                ? { kind: 'warehouse', id: BuildStores.storeAt(player, tile.settlement).id, q: tile.q, r: tile.r }
+                : { kind: 'yard', q: tile.q, r: tile.r };
+            const has = Object.keys(here).length ? `🧱 Yours here: ${escHtml(BuildStores.describe(here))}` : '🧱 None of your own building goods here';
+            const canCart = !!(player.merchantPrince && (player.merchantPrince.warehouses || []).length);
+            html += `<div style="font-size: 11px; color: #c9bfa6; margin: -2px 0 8px; display:flex; align-items:center; gap:8px; flex-wrap:wrap;"><span>${has}</span>`
+                + (canCart ? `<button type="button" data-am-act="showBuildCarts" data-am-args="${esc(JSON.stringify([dest]))}" style="padding:2px 8px; font-size:11px; background: rgba(255,255,255,0.05); border:1px solid rgba(255,255,255,0.12); border-radius:6px; color:#ece2c8; cursor:pointer;">🚚 Cart goods here from a store-room</button>` : '')
+                + '</div>';
+        }
         html += `<input id="bpSearch" type="text" placeholder="Search by name or product… (e.g. flour, wool, forest)" value="${esc(state.query)}" oninput="window._bpFilter()" style="width: 100%; box-sizing: border-box; padding: 7px 10px; margin-bottom: 8px; background: rgba(0,0,0,0.3); border: 1px solid rgba(245,197,66,0.22); border-radius: 6px; color: #ece2c8; font-size: 13px;">`;
         html += '<div class="panel-subtabs">';
         for (const c of ActionMenu.BUILD_CATEGORIES) {
-            const n = c.id === 'all' ? rows.length : rows.filter(r => r.category === c.id).length;
+            const n = c.id === 'all' ? rows.length + lets.length : c.id === 'letting' ? lets.length : rows.filter(r => r.category === c.id).length;
             if (n === 0) continue;
             html += `<button class="panel-subtab bp-tab${state.cat === c.id ? ' active' : ''}" data-cat="${c.id}" onclick="window._bpTab('${c.id}')">${c.icon} ${c.label} <span style="opacity: 0.6;">${n}</span></button>`;
         }
@@ -181,7 +215,10 @@ Object.assign(ActionMenu, {
         html += '<div id="bpList" class="pk-rows">';
         for (const r of rows) {
             const { prop, check } = r;
-            const cost = PlayerEconomy.getBuildCost(player, prop, tile, game.world);
+            // (less what the player's store-room in this town gives of its timber and stone: systems/buildStores.js)
+            const pay = PlayerEconomy.getBuildPayment(player, prop, tile, game.world);
+            const cost = pay.cost;
+            const storeNote = pay.saved > 0 ? `<br><small style="color:#8fd18a;" title="Taken from your store-room in this town instead of coin">📦 ${escHtml(BuildStores.describe(pay.cover))} from ${tile.settlement && BuildStores.storeAt(player, tile.settlement) ? 'your store-room' : 'your build yard'}</small>` : '';
             const buildDays = PlayerEconomy.getConstructionDays(prop, tile, game.world);
             const output = ActionMenu._buildOutputText(prop, tile);
             const haystack = `${prop.name} ${output} ${prop.description || ''} ${(prop.requiredTerrain || []).join(' ')}`.toLowerCase();
@@ -198,8 +235,22 @@ Object.assign(ActionMenu, {
                 off: !check.canBuild, why: esc(check.reason || ''),
                 attrs: `onclick="${action}"`,
                 title: prop.description || '',
-                side: `${price(cost, player.gold >= cost)}<br><small style="color:#9d937c;">🏗️ ${buildDays}d · 🔧 ${Utils.formatGold(prop.upkeep || 0)}g/d</small>`,
+                side: `${price(cost, player.gold >= cost)}<br><small style="color:#9d937c;">🏗️ ${buildDays}d · 🔧 ${Utils.formatGold(prop.upkeep || 0)}g/d</small>${storeNote}`,
             }).replace('class="pk-row', `data-cat="${r.category}" data-ok="${check.canBuild ? 1 : 0}" data-text="${esc(haystack)}" class="bp-row pk-row`);
+        }
+        for (const l of lets) {
+            const k = l.k;
+            const by = k.letBy === 'flat' ? 'by the flat' : k.letBy === 'bed' ? 'by the bed' : k.letBy === 'house' ? 'whole' : 'by the room';
+            const haystack = `${k.name} to let rent rental tenants ${by} ${k.desc} housing lodgers apartments flats`.toLowerCase();
+            html += actRow({
+                icon: k.icon,
+                name: `${escHtml(k.name)} <span style="font-size: 9.5px; letter-spacing: 1px; color: #8fc7ff;">TO LET</span>`,
+                desc: `${escHtml(k.desc)}${l.lotPrice ? ` · a lot bought for it (${Utils.formatGold(l.lotPrice)}g)` : ''}`,
+                off: !l.ok, why: escHtml(l.why || ''),
+                attrs: `onclick="window.buildToLet('${k.id}')"`,
+                title: `Let ${by} to the town's people; the rent from their own purses`,
+                side: `${price(l.total, player.gold >= l.total)}<br><small style="color:#9d937c;">🏗️ ${k.days}d</small>`,
+            }).replace('class="pk-row', `data-cat="letting" data-ok="${l.ok ? 1 : 0}" data-text="${esc(haystack)}" class="bp-row pk-row`);
         }
         html += '<div id="bpEmpty" style="display: none; padding: 16px; text-align: center; font-size: 12px; color: #9d937c;"></div>';
         html += '</div></div>';
@@ -250,16 +301,33 @@ Object.assign(ActionMenu, {
             if (result.success) {
                 // In town it stands on its lot, a building of its kind (ui/innerMapLots.js, world/innerMap/lots.js)
                 if (result.lotId) InnerMapLots.afterBuild(game, tile, result.property);
-                const lotNote = result.lotId && result.lotPrice > 0 ? ` A building lot was bought for it (${Utils.formatGold(result.lotPrice)}g).` : '';
+                const lotNote = (result.lotId && result.lotPrice > 0 ? ` A building lot was bought for it (${Utils.formatGold(result.lotPrice)}g).` : '')
+                    + (result.storeText ? ` ${result.storeText[0].toUpperCase()}${result.storeText.slice(1)} went into it.` : '');
                 if (result.underConstruction) {
                     game.ui.showNotification('🏗️ Construction Started!', `${result.property.name} is under construction — ${result.constructionDays} days to completion.${lotNote}`, 'info');
                 } else {
-                    game.ui.showNotification('Property Built!', `${result.property.name} is now operational`, 'success');
+                    game.ui.showNotification('Property Built!', `${result.property.name} is now operational.${lotNote}`, 'success');
                 }
                 game.ui.updateStats(game.player, game.world);
                 ActionMenu.close();
                 // (the Build Property panel too: it would stand open on a stale purse)
                 if (game.ui.hideCustomPanel) game.ui.hideCustomPanel();
+            } else {
+                game.ui.showNotification('Cannot Build', result.reason, 'error');
+            }
+        };
+
+        // A building to let (systems/lots.js buildToLet): its lot bought if need be, then the Lots panel
+        window.buildToLet = (kind) => {
+            if (!tile.settlement) return;
+            if (!ActionMenu.commitPendingAP(game)) return;
+            const result = Lots.buildToLet(game.player, game.world, tile.settlement, kind, { lotId: _pendingLotFor(tile) });
+            InnerMap._pendingLot = null;
+            if (result.success) {
+                game.ui.showNotification('🏗️ Going Up', result.text, 'info');
+                game.ui.updateStats(game.player, game.world);
+                ActionMenu.close();
+                ActionMenu.showTownLots(game, { ok: true, text: result.text });
             } else {
                 game.ui.showNotification('Cannot Build', result.reason, 'error');
             }
@@ -274,7 +342,8 @@ Object.assign(ActionMenu, {
                 return;
             }
             if (!ActionMenu.commitPendingAP(game)) return;
-            const buildCost = PlayerEconomy.getBuildCost(game.player, building, tile, game.world);
+            const pay = PlayerEconomy.getBuildPayment(game.player, building, tile, game.world);
+            const buildCost = pay.cost;
             const techBuildDays = PlayerEconomy.getConstructionDays(building, tile, game.world);
             // In town it stands on a building lot (systems/lots.js)
             const lot = tile.settlement ? Lots.lotForProperty(game.player, tile.settlement, { lotId: _pendingLotFor(tile) }) : null;
@@ -285,8 +354,10 @@ Object.assign(ActionMenu, {
                 return;
             }
 
-            // (the builders and the timber merchants are the town's, or the nearest one's)
-            PlayerCoin.pay(game.world, game.player, buildCost, tile.settlement || { q: tile.q, r: tile.r }, 'propertyBought');
+            // (the builders and the timber merchants are the town's, or the nearest one's;
+            // the player's own timber and stone from their store-room here at no coin: systems/buildStores.js)
+            BuildStores.draw(game.player, tile.settlement || tile, pay.cover);
+            if (buildCost > 0) PlayerCoin.pay(game.world, game.player, buildCost, tile.settlement || { q: tile.q, r: tile.r }, 'propertyBought');
 
             const newProperty = {
                 type: building.id,
@@ -450,6 +521,7 @@ Object.assign(ActionMenu, {
                     <div style="font-size: 32px; margin-bottom: 6px;">🙏</div>
                     <div style="font-size: 13px; color: #e0846a;">You need at least 10 karma to found a religion.</div>
                     <div style="font-size: 12px; color: #9d937c; margin-top: 4px;">Current karma: ${karma}</div>
+                    <div style="font-size: 12px; color: #b9ae94; margin-top: 8px; line-height: 1.5;">To found a faith you need karma (or build a temple to a faith you keep instead: take one up at a church). Karma comes of good deeds: alms and prayer at a church or shrine (Faith &amp; Healing), quests done for others, forgiving a friend's debt.</div>
                     <button data-am-act="closePanel" style="${BTN_PLAIN} margin-top: 12px;">Close</button>
                 </div>`);
                 html += '</div>';
@@ -541,29 +613,82 @@ Object.assign(ActionMenu, {
     },
 
     /**
+     * No faith yet: take up the one kept here (systems/devotion.js adoptFaith), or
+     * found your own (karma) — then the temple menu.
+     */
+    _showTempleFaithChoice(game, tile) {
+        const { player, world } = game;
+        const localId = Devotion.placeFaith(world, tile, 'temple', player);
+        const f = localId && Religion.FAITHS[localId];
+        const chk = f ? Devotion.canAdopt(player, world, localId) : { can: false, reason: 'No faith is kept here: take one up where a realm keeps it (Faith & Healing).' };
+        let html = '<div>';
+        html += lede('⛪ A temple is raised to a faith: one you keep, or one of your own founding.');
+        const rows = [];
+        if (f) {
+            rows.push(actRow({ icon: f.icon || '⛪', name: `Take up ${f.name}, then build`, desc: `The faith kept here. Your temple to it is counted among the realm's temples`,
+                off: !chk.can, why: escHtml(chk.reason || ''), attrs: chk.can ? 'onclick="window._templeFaith(\'adopt\')"' : '' }));
+        } else {
+            rows.push(actRow({ icon: '⛪', name: 'Take up a faith of the land', desc: escHtml(chk.reason || ''), off: true }));
+        }
+        rows.push(actRow({ icon: '🕯️', name: 'Found a religion of your own', desc: `Needs 10 karma (you have ${Math.floor(player.karma || 0)})`, attrs: 'onclick="window._templeFaith(\'found\')"' }));
+        html += rowList(rows);
+        html += '</div>';
+        game.ui.showCustomPanel('Build Temple', html);
+        window._templeFaith = (op) => {
+            if (op === 'found') { ActionMenu._showFoundReligionModal(game, tile); return; }
+            const r = Devotion.adoptFaith(player, world, localId);
+            if (!r.success) { game.ui.showNotification('🙏 Faith', r.reason, 'error'); return; }
+            game.ui.showNotification('🙏 Faith', `You take up ${r.faith.name}.`, 'success');
+            game.ui.updateStats(player, world);
+            ActionMenu._templeFor = 'world';
+            ActionMenu.showBuildTempleMenu(game, tile);
+        };
+    },
+
+    /**
      * Show build temple menu
      */
     showBuildTempleMenu(game, tile) {
-        if (!game.player.religion) {
-            ActionMenu._showFoundReligionModal(game, tile);
+        const own = game.player.religion;
+        const wf = PlayerReligion.worldFaith(game.player);
+        // Neither a faith taken up nor one founded: the two roads to a temple
+        if (!own && !wf) {
+            ActionMenu._showTempleFaithChoice(game, tile);
             return;
         }
+        // (a house to the world faith you keep, unless your own religion already is that faith)
+        const toWorld = wf && !(own && own.worldFaithId === wf.id);
+        const mode = toWorld && (!own || ActionMenu._templeFor === 'world') ? 'world' : 'own';
 
         let html = '<div>';
-        html += lede(`Raise a house of <b>${game.player.religion.name || 'your faith'}</b>: it wins followers in the land around it.`);
+        if (mode === 'world') {
+            html += lede(`Raise a house of <b>${wf.icon || '⛪'} ${wf.name}</b>, the faith you keep. Finished and consecrated, it raises your standing with the faith; where the realm keeps ${wf.name} it is counted among the realm's temples (its unity and piety), and its pilgrims pay their way.`);
+        } else {
+            html += lede(`Raise a house of <b>${own.name || 'your faith'}</b>: it wins followers in the land around it.`);
+        }
         html += chips([purse(game.player.gold)]);
+        if (own && toWorld) {
+            html += rowList([mode === 'world'
+                ? actRow({ icon: '🕯️', name: `Raise it to ${own.name || 'your own religion'} instead`, desc: 'The faith you founded', attrs: 'onclick="window._templeFor(\'own\')"' })
+                : actRow({ icon: wf.icon || '⛪', name: `Raise it to ${wf.name} instead`, desc: 'The world faith you keep', attrs: 'onclick="window._templeFor(\'world\')"' })]);
+        }
+        window._templeFor = (m) => { ActionMenu._templeFor = m; ActionMenu.showBuildTempleMenu(game, tile); };
         const rows = [];
         for (const [key, building] of Object.entries(PlayerReligion.BUILDING_TYPES)) {
+            if (mode === 'world' && !PlayerReligion.worldFaithAllows(building.id)) continue;
             const extras = [
                 building.karmaBonus ? `+${building.karmaBonus} karma/day` : '',
                 building.incomeBonus ? `~${Math.floor(building.incomeBonus * 0.1)}–${Math.floor(building.incomeBonus * 0.3)} pilgrim gold/day` : '',
                 building.renownPerDay ? `+${building.renownPerDay} renown/day` : '',
-                building.scholarshipBonus ? `+${building.scholarshipBonus * 2}% research speed` : '',
+                building.scholarshipBonus && mode === 'own' ? `+${building.scholarshipBonus * 2}% research speed` : '',
+                mode === 'world' ? `+${PlayerReligion.worldTemplesConfig().standing[building.id] ?? PlayerReligion.worldTemplesConfig().standing.default} standing with ${wf.name}` : '',
             ].filter(Boolean).join(' | ');
             rows.push({
                 icon: building.icon, name: building.name, desc: building.description,
-                note: `Faith: +${building.faithGain} followers/day, ×${PlayerReligion.faithMultiplier(building).toFixed(2)} conversion | Radius: ${building.influenceRadius}${extras ? `<br>${extras}` : ''}`,
-                attrs: `onclick="window.buildTemple('${key}')"`,
+                note: mode === 'world'
+                    ? (extras || 'Consecrated to the faith')
+                    : `Faith: +${building.faithGain} followers/day, ×${PlayerReligion.faithMultiplier(building).toFixed(2)} conversion | Radius: ${building.influenceRadius}${extras ? `<br>${extras}` : ''}`,
+                attrs: `onclick="window.buildTemple('${key}', ${mode === 'world' ? `'${wf.id}'` : 'null'})"`,
                 side: `${price(building.cost, game.player.gold >= building.cost)}<br><small style="color:#9d937c;">🏗️ ${building.constructionDays || 0} days</small>`,
                 title: `Build time: ${building.constructionDays || 0} days`,
             });
@@ -572,14 +697,14 @@ Object.assign(ActionMenu, {
         html += '</div>';
         game.ui.showCustomPanel('Build Temple', html);
 
-        window.buildTemple = (buildingType) => {
+        window.buildTemple = (buildingType, faithId = null) => {
             if (!ActionMenu.commitPendingAP(game)) return;
-            const result = PlayerReligion.buildReligiousBuilding(game.player, buildingType, tile, game.world);
+            const result = PlayerReligion.buildReligiousBuilding(game.player, buildingType, tile, game.world, faithId ? { faithId } : {});
             if (result.success) {
                 if (result.underConstruction) {
                     game.ui.showNotification('🏗️ Construction Started!', `${result.building.name} is under construction — ${result.constructionDays} days to completion.`, 'info');
                 } else {
-                    game.ui.showNotification('Building Constructed!', `${result.building.name} will spread your faith`, 'success');
+                    game.ui.showNotification('Building Constructed!', `${result.building.name} ${faithId ? `is consecrated to ${result.building.religion}` : 'will spread your faith'}`, 'success');
                 }
                 game.ui.updateStats(game.player, game.world);
                 ActionMenu.close();
@@ -1387,13 +1512,21 @@ Object.assign(ActionMenu, {
         if (informants.length > 0) {
             html += `<div style="margin-bottom: 14px; padding: 10px; background: rgba(52,152,219,0.1); border: 1px solid rgba(52,152,219,0.3); border-radius: 4px;">`;
             html += `<div style="font-weight: bold; color: #3498db; margin-bottom: 6px;">🕵️ Active Informants (${informants.length})</div>`;
-            for (const inf of informants) {
+            informants.forEach((inf, i) => {
                 const days = currentDay - inf.hiredDay;
-                html += `<div style="font-size: 11px; color: var(--text-secondary); margin-bottom: 2px;">
-                    • ${inf.settlementName} — ${days} days active, ${Utils.formatGold(inf.upkeep)}g/day upkeep</div>`;
-            }
+                const who = inf.name ? `${inf.name}${inf.role ? `, ${inf.role}` : ''}, in ` : '';
+                html += `<div style="font-size: 11px; color: var(--text-secondary); margin-bottom: 2px; display: flex; align-items: center; gap: 6px;">
+                    <span style="flex: 1;">• ${who}${inf.settlementName} — ${days} days active, ${Utils.formatGold(inf.upkeep)}g/day upkeep</span>
+                    <button class="btn-small" style="font-size: 10px; padding: 1px 6px;" onclick="window.dismissInformant(${i})" title="Stop paying them; no more word from there">Let go</button></div>`;
+            });
             html += `</div>`;
         }
+        // Let an informant go (player/tavern/intel.js dismissInformant)
+        window.dismissInformant = (i) => {
+            const res = Tavern.dismissInformant(game.player, game.world, i);
+            game.ui.showNotification(res.success ? 'Informant Let Go' : 'Informants', res.success ? res.text : res.reason, res.success ? 'info' : 'error');
+            ActionMenu.showIntelJournal(game);
+        };
 
         // Summary bar
         const totalRumors = player.intel ? player.intel.rumors.length : 0;

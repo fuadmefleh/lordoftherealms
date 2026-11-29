@@ -10,11 +10,20 @@
 //     (pirates bury on beaches, tombs lie in deserts and mountains). No
 //     Utils draw at generation time, so world generation and the goldens are
 //     untouched; the origin is fixed per hex and noted on tile.buried.origin.
-//   • The origin decides the loot added to the map's gold and items, and the
-//     ENCOUNTER at the dig (also a hash): nothing, a trap (disarm / work
-//     around it slowly / force it), a guardian (fight / sneak / bribe /
-//     pray — a tomb's keeper takes no coin) or rivals digging first (race /
-//     negotiate a split / fight / let them have it).
+//   • What a cache holds is a real loss (world/lostHoards.js): goods the earth
+//     took, a sacked town's hidden stores, a dead man's forgotten cache or a
+//     grave's goods (taken out of world.caches / world.burials when dug, b.ref),
+//     laid with tile.buried.laid and their coin booked back under the book it
+//     was lost to (b.book). Only the old world's finite hoards (b.from 'old')
+//     have their origin's goods and measure of coin laid in — once, when first
+//     dug (_settle), fixed by a hash of the hex — so a hoard is the same hoard
+//     to whoever digs it and no table pays twice.
+//   • The origin decides the ENCOUNTER at the dig (also a hash): nothing, a
+//     trap (disarm / work around it slowly / force it), a guardian (fight /
+//     sneak / bribe / pray — a tomb's keeper takes no coin) or rivals digging
+//     first (race / negotiate a split / fight / let them have it). What a trap
+//     ruins is not gone: the coin lies scattered in the earth (the land's loose
+//     coin), the goods broken (booked destroyed).
 //   • The items are really given (PlayerInventory.addItem, respecting the
 //     packs' capacity); what doesn't fit stays buried as a smaller cache on
 //     the hex (tile.buried.loot) to come back for.
@@ -32,6 +41,9 @@ import { Ledger } from './ledger.js';
 import { Heirlooms } from './heirlooms.js';
 import { Economy } from '../world/economy.js';
 import { MoneySupply } from '../world/moneySupply.js';
+import { SettlementMarket } from '../world/settlementMarket.js';
+import { LostHoards } from '../world/lostHoards.js';
+import { Burials } from '../world/burials.js';
 
 const DEFAULTS = {
     legacyItems: { ancient_relic: 'ancient_artifact' },
@@ -145,7 +157,76 @@ export const TreasureDigs = {
         return !!(tile && tile.buried && !tile.buried.discovered);
     },
 
-    /** The cache's goods as { id: qty }: the map's items, its origin's loot, and anything left behind before. */
+    /**
+     * Settle what the cache holds, once: its contents become fixed goods and coin
+     * on tile.buried (b.laid). A cache laid from a loss in play (world/lostHoards.js)
+     * is settled already; one pointing to a dead man's cache or a grave's goods
+     * (b.ref) takes them out of there now (gone already: it is empty); an old
+     * world's hoard lays in its origin's goods and measure of coin (withOrigin —
+     * the scene's dig; the old one-step dig takes the map's coin and items only),
+     * fixed by a hash of the hex: laid once, so a hoard is the same hoard to
+     * whoever digs it, and finite. → tile.buried
+     */
+    _settle(world, tile, withOrigin = true) {
+        const b = tile && tile.buried;
+        if (!b || b.discovered) return b;
+        if (b.ref) TreasureDigs._fromRef(world, tile);
+        if (b.laid) return b;
+        const cfg = TreasureDigs.config();
+        if (!b.loot || typeof b.loot !== 'object') b.loot = {};
+        const originId = withOrigin && !b.leftover ? (b.origin || TreasureDigs.originAt(world, tile.q, tile.r)) : null;
+        if (originId) {
+            b.origin = originId;
+            const o = TreasureDigs.origin(originId);
+            b.gold = Math.max(0, Math.round(_num(b.gold) * _num(o.goldMult, 1)));
+            for (const [id, range] of Object.entries(o.loot || {})) {
+                const lo = Array.isArray(range) ? range[0] : _num(range);
+                const hi = Array.isArray(range) ? range[1] : _num(range);
+                const n = lo + (_hash(_seed(world), 'cache-loot', tile.q, tile.r, id) % (Math.max(0, hi - lo) + 1));
+                const real = cfg.legacyItems[id] || id;
+                if (n > 0) b.loot[real] = _num(b.loot[real]) + n;
+            }
+        }
+        b.laid = true;
+        if (!b.from) b.from = 'old';
+        if (!b.book) b.book = 'treasure';
+        return b;
+    },
+
+    /** A cache pointing to the dead's own (world.caches) or a grave's goods (world.burials): take them out into it. */
+    _fromRef(world, tile) {
+        const b = tile.buried;
+        const ref = b.ref;
+        delete b.ref;
+        if (!world || !ref) return;
+        if (!b.loot || typeof b.loot !== 'object') b.loot = {};
+        const put = (c) => {
+            b.gold = Math.floor(_num(b.gold) + _num(c && c.gold));
+            for (const [id, n] of Object.entries((c && c.items) || {})) if (_num(n) > 0) b.loot[id] = _num(b.loot[id]) + _num(n);
+        };
+        if (ref.kind === 'cache') {
+            const c = Burials.cacheAt(world, ref.hex, ref.q, ref.r);
+            if (c && c.taken) b.takenBefore = c.taken.by || 'someone';
+            else if (c && !c.open) put(c);
+            if (c && !c.open) Burials.dropCache(world, ref.hex, ref.q, ref.r);
+        } else if (ref.kind === 'grave') {
+            const g = Burials.at(world, ref.hex, ref.q, ref.r);
+            if (g && g.open == null) put(Burials.openGrave(g, _num(world.day), true));
+        }
+    },
+
+    /**
+     * Coin of a cache that goes back into the land (scattered by a trap, buried
+     * again by rivals with no town to spend it in): found under the cache's book,
+     * lost into the lost hoards' (world/lostHoards.js) — the census closes either way.
+     */
+    _reLose(world, b, gold, fn) {
+        if (!(gold > 0) || !world) return;
+        MoneySupply.leak(world, gold, (b && b.book) || 'treasure');
+        fn(gold);
+    },
+
+    /** The cache's goods as { id: qty }: the map's items, what it holds, and its origin's goods (an old hoard not yet settled: a preview). */
     lootOf(world, tile, originId = null) {
         const b = tile && tile.buried;
         if (!b) return {};
@@ -158,7 +239,7 @@ export const TreasureDigs = {
         };
         for (const id of Array.isArray(b.items) ? b.items : []) add(id, 1);
         for (const [id, n] of Object.entries(b.loot || {})) add(id, _num(n));
-        if (originId && !b.leftover) {
+        if (originId && !b.leftover && !b.laid) {
             for (const [id, range] of Object.entries(TreasureDigs.origin(originId).loot || {})) {
                 const lo = Array.isArray(range) ? range[0] : _num(range);
                 const hi = Array.isArray(range) ? range[1] : _num(range);
@@ -171,43 +252,103 @@ export const TreasureDigs = {
     /**
      * Hand over a share of the cache: gold (on the Ledger) and the goods that
      * fit in the packs. What doesn't fit stays buried here (tile.buried.loot).
-     * opts.originLoot adds the origin's loot (the scene), off for the old dig.
-     * Returns { gold, added, left }.
+     * opts.originLoot: an old world's hoard is settled with its origin's goods
+     * (the scene), not for the old one-step dig. opts.rivalsShare: the rivals'
+     * part of a split (to them). Whatever is neither yours nor theirs — what a
+     * trap ruined — is not gone: its coin lies scattered in the earth (the land's
+     * loose coin, world/lostHoards.js), its goods broken (booked destroyed).
+     * Returns { gold, added, left, heirloom, takenBefore }.
      */
     giveLoot(player, world, tile, share = 1, opts = {}) {
-        const b = tile && tile.buried;
-        if (!b || b.discovered) return { gold: 0, added: {}, left: {} };
-        const originId = opts.originLoot ? (b.origin || TreasureDigs.originAt(world, tile.q, tile.r)) : null;
-        const mult = originId && !b.leftover ? _num(TreasureDigs.origin(originId).goldMult, 1) : 1;
-        const gold = Math.max(0, Math.round(_num(b.gold) * mult * share));
-        const goods = TreasureDigs.lootOf(world, tile, originId);
+        const b0 = tile && tile.buried;
+        if (!b0 || b0.discovered) return { gold: 0, added: {}, left: {} };
+        const b = TreasureDigs._settle(world, tile, !!opts.originLoot);
+        const s = Math.max(0, Math.min(1, _num(share, 1)));
+        const rs = Math.max(0, Math.min(1 - s, _num(opts.rivalsShare)));
+        const total = Math.max(0, Math.floor(_num(b.gold)));
+        const goods = TreasureDigs.lootOf(world, tile);
+        const gold = s >= 1 ? total : Math.floor(total * s);
         const take = {};
         for (const [id, n] of Object.entries(goods)) {
-            const q = share >= 1 ? n : Math.floor(n * share);
+            const q = s >= 1 ? n : Math.floor(n * s);
             if (q > 0) take[id] = q;
         }
         if (gold > 0) {
             player.gold = _num(player.gold) + gold;
             Ledger.record(player, 'exploration', gold);
-            // (coin out of the ground, in no purse since it was buried: found, and booked so)
-            if (world) MoneySupply.leak(world, gold, 'treasure');
+            // (coin out of the ground, in no purse since it was lost: found again, under the book it was lost to)
+            if (world) MoneySupply.leak(world, gold, b.book || 'treasure');
+        }
+        // (a split: the rivals' part goes with them)
+        const rival = rs > 0 ? TreasureDigs._toRivals(world, tile, rs, { gold: total, goods }) : { gold: 0, goods: {} };
+        // (what a trap ruined: the coin scattered in the earth, the goods broken)
+        if (s + rs < 1 && world) {
+            TreasureDigs._reLose(world, b, total - gold - _num(rival.gold), (n) => LostHoards.dropLoose(world, n, 'ruined'));
+            const broken = {};
+            for (const [id, n] of Object.entries(goods)) {
+                const k = n - _num(take[id]) - _num(rival.goods[id]);
+                if (k > 0) broken[id] = k;
+            }
+            LostHoards.burned(world, broken, 'trap');
         }
         const res = PlayerInventory.addItems(player, take);
         const left = res.dropped;
         if (Object.keys(left).length) {
-            tile.buried = { gold: 0, items: [], loot: left, discovered: false, origin: b.origin || originId || null, leftover: true, encounterDone: true };
+            tile.buried = {
+                gold: 0, items: [], loot: left, discovered: false, origin: b.origin || null, leftover: true, encounterDone: true,
+                laid: true, from: b.from || null, book: b.book || 'treasure',
+            };
         } else {
             b.discovered = true;
             if (tile.improvement && tile.improvement.type === 'treasure_cache') tile.improvement = null;
         }
-        // A cache dug up for the first time may hold a named thing for the House (systems/heirlooms.js)
-        const heirloom = b.leftover ? null : Heirlooms.onDig(player, world, tile);
-        return { gold, added: res.added, left, heirloom };
+        // One of the goods of a cache dug up for the first time may be a named thing for the House (systems/heirlooms.js)
+        const heirloom = b.leftover ? null : Heirlooms.onDig(player, world, tile, res.added);
+        return { gold, added: res.added, left, heirloom, takenBefore: b.takenBefore || null };
+    },
+
+    /**
+     * Rival diggers carry off `share` of the cache: they spend the coin and
+     * sell the goods in the nearest town, so none of it vanishes (with no town
+     * near, they bury it again elsewhere: back in the land's lost hoards).
+     * whole: the cache's totals before anyone took from it. → { gold, goods } they took
+     */
+    _toRivals(world, tile, share = 1, whole = null) {
+        const out = { gold: 0, goods: {} };
+        const b = tile && tile.buried;
+        if (!world || !b || b.discovered || !(share > 0)) return out;
+        TreasureDigs._settle(world, tile, true);
+        const total = whole ? whole.gold : Math.max(0, Math.floor(_num(b.gold)));
+        const goods = whole ? whole.goods : TreasureDigs.lootOf(world, tile);
+        out.gold = share >= 1 ? total : Math.floor(total * share);
+        for (const [id, n] of Object.entries(goods)) {
+            const q = share >= 1 ? n : Math.floor(n * share);
+            if (q > 0) out.goods[id] = q;
+        }
+        const town = Economy.nearestPurse(world, tile.q, tile.r);
+        if (!town) {
+            // (no town to spend it in: they carry it off and bury it again)
+            TreasureDigs._reLose(world, b, out.gold, () => {});
+            LostHoards.lose(world, tile.q, tile.r, { gold: out.gold, items: out.goods }, 'cache');
+            return out;
+        }
+        if (out.gold > 0) {
+            Economy.payTown(town, out.gold);
+            // (coin out of the ground, as when you dig it: found, and booked so)
+            MoneySupply.leak(world, out.gold, b.book || 'treasure');
+        }
+        for (const [id, q] of Object.entries(out.goods)) {
+            if (SettlementMarket.tracks(id) && SettlementMarket.add(town, id, q) > 0) continue;
+            if (!town.finds || typeof town.finds !== 'object') town.finds = {};
+            town.finds[id] = (town.finds[id] || 0) + q;
+        }
+        return out;
     },
 
     /** The cache is lost to someone else (rivals got it). */
-    _lose(tile) {
+    _lose(tile, world = null) {
         if (!tile || !tile.buried) return;
+        TreasureDigs._toRivals(world, tile, 1);
         tile.buried.discovered = true;
         tile.buried.takenByRivals = true;
         if (tile.improvement && tile.improvement.type === 'treasure_cache') tile.improvement = null;
@@ -249,6 +390,13 @@ export const TreasureDigs = {
         if (!TreasureDigs.hasCache(tile)) return { error: 'Nothing buried here.' };
         const origin = TreasureDigs.originAt(world, q, r);
         tile.buried.origin = origin;
+        // What it holds is fixed now (a dead man's cache or a grave's goods taken out of where they lie)
+        const b = TreasureDigs._settle(world, tile, true);
+        if (!(_num(b.gold) > 0) && !Object.keys(TreasureDigs.lootOf(world, tile)).length) {
+            b.discovered = true;
+            if (tile.improvement && tile.improvement.type === 'treasure_cache') tile.improvement = null;
+            return { error: b.takenBefore ? `Someone dug here before you — ${b.takenBefore}, by the look of the old spoil heap. The hole is empty.` : 'You dig where the map says, and find only an empty hole: someone got here first.' };
+        }
         const encounter = tile.buried.encounterDone ? 'none' : TreasureDigs.encounterAt(world, q, r, origin);
         return { state: { q, r, origin, encounter, phase: encounter === 'none' ? 'dig' : 'encounter', share: 1, log: [] } };
     },
@@ -265,7 +413,7 @@ export const TreasureDigs = {
         const leftover = !!tile.buried.leftover;
         const view = {
             icon: o.icon, title: leftover ? 'The Rest of the Cache' : `${o.name}`,
-            stats: [`❤️ ${Math.round(_num(player.health, 100))}`, `💰 ${Math.floor(_num(player.gold))}`, `🎒 ${PlayerInventory.getFreeSlots(player)} free slots`],
+            stats: [`❤️ ${Math.round(_num(player.health, 100))}`, `💰 ${Utils.formatGold(Math.floor(_num(player.gold)))}g`, `🎒 ${PlayerInventory.getFreeSlots(player)} free slots`],
             log: st.log, options: [],
         };
         if (st.phase === 'dig') {
@@ -330,7 +478,7 @@ export const TreasureDigs = {
         }
         const tile = TreasureDigs._tile(world, st);
         if (st.encounter === 'rivals') {
-            TreasureDigs._lose(tile);
+            TreasureDigs._lose(tile, world);
             return { endDay: true, notification: { title: '💀 Beaten to It', body: `${lead}They beat you off (−${hurt} health) and carried the cache away.`, type: 'error' } };
         }
         return { endDay: true, notification: { title: '💀 Driven Off', body: `${lead}You were driven off (−${hurt} health). The cache is still down there.`, type: 'error' } };
@@ -347,7 +495,7 @@ export const TreasureDigs = {
         if (st.phase === 'dig') {
             if (choice !== 'dig') return { invalid: true };
             const firstTime = !tile.buried.leftover;
-            const res = TreasureDigs.giveLoot(player, world, tile, st.share, { originLoot: true });
+            const res = TreasureDigs.giveLoot(player, world, tile, st.share, { originLoot: true, rivalsShare: st.rivalCut });
             TreasureDigs._train(player, 'cartography', 0.3);
             if (firstTime) {
                 Quests.track(player, 'treasures_found');
@@ -365,7 +513,7 @@ export const TreasureDigs = {
             case 'leave':
                 return { notification: { title: 'You Walk Away', body: 'The cache stays buried. You can come back for it.', type: 'info' } };
             case 'yield':
-                TreasureDigs._lose(tile);
+                TreasureDigs._lose(tile, world);
                 return { notification: { title: '🏳️ Let Them Have It', body: 'You leave the rivals to their digging. The cache is theirs.', type: 'warning' } };
             case 'disarm': {
                 const ok = roll('disarm');
@@ -417,13 +565,13 @@ export const TreasureDigs = {
             case 'race': {
                 const ok = roll('race');
                 if (ok) return toDig('You got there first.');
-                TreasureDigs._lose(tile);
+                TreasureDigs._lose(tile, world);
                 return { endDay: true, notification: { title: '🏃 Too Slow', body: 'They reached it first and were gone with the cache before you caught your breath.', type: 'error' } };
             }
             case 'negotiate': {
                 const ok = roll('negotiate');
                 TreasureDigs._train(player, 'diplomacy', ok ? 0.2 : 0.05);
-                if (ok) return toDig('They agreed to split it: half each.', { share: st.share * 0.5 });
+                if (ok) return toDig('They agreed to split it: half each.', { share: st.share * 0.5, rivalCut: _num(st.rivalCut) + st.share * 0.5 });
                 return TreasureDigs._fightRoll(player, world, st, 'They would not share. ');
             }
             default:

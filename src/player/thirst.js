@@ -35,6 +35,7 @@
 // hash of the world seed for the foul water's flux.
 
 import { DataLoader } from '../core/dataLoader.js';
+import { TravelModes } from '../core/travelModes.js';
 import { Interrupts } from '../core/interrupts.js';
 import { Utils } from '../core/utils.js';
 import { Climate } from '../world/climate.js';
@@ -238,7 +239,8 @@ export const Thirst = {
     passHex(player, world, tile) {
         if (!Thirst.on(player) || !tile) return;
         const t = (player._thirstDay && player._thirstDay.d === _day(world)) ? player._thirstDay : (player._thirstDay = { d: _day(world), hexes: 0, fights: 0 });
-        t.hexes++;
+        // (a rider or carter is spared the walk: a hex counts at a share, core/travelModes.js)
+        t.hexes += TravelModes.mounted(player) ? TravelModes.mountedThirst() : 1;
         const src = Water.sourceAt(world, tile.q, tile.r);
         if (src && !src.foul) Thirst._slakeAt(player, world, src);
     },

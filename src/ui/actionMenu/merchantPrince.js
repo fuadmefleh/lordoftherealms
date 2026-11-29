@@ -124,6 +124,8 @@ function warehouseTab(game, tile) {
         });
         html += rowList(stored, 'In store');
         if (!stored.length) html += `<div style="${NOTE}">The store-room is empty.</div>`;
+        // Carted to where you build: another store-room, a build yard in the country (player/buildCarts.js)
+        html += rowList([{ icon: '🚚', name: 'Cart goods to a building site', desc: 'Planks, stone and the rest sent by carters to another store-room or a build yard on any hex, for what you build there', act: 'showBuildCarts', side: '›' }]);
         // From the packs
         const room = MerchantPrince.room(w) > 0;
         const carried = Object.entries(player.inventory || {}).filter(([id, n]) => n >= 1 && MerchantPrince._good(id));

@@ -23,6 +23,13 @@
 // and the reward (larger hauls). A delve is one-time per POI: when it ends the
 // POI is marked explored and delved.
 //
+// What a site holds is FINITE (stockOf → poi.stock): laid once per site from
+// its kind's chambers and its history (a fallen fort's garrison's arms, an old
+// mine's ore), by a hash of the seed and the site. Every find — yours, or a
+// rival adventurer's (rivalTake, systems/rivals.js) — comes out of it; picked
+// clean, a chamber yields nothing more of it; an offering left with the dead
+// goes into it for the next comer.
+//
 // Content lives in data/delves.json (DataLoader → Delves.load). State lives
 // on player.delves (serialized by saveLoad). All randomness flows through
 // Utils; no import-time side effects; world/player are passed in.
@@ -41,6 +48,9 @@ import { Cartography } from './cartography.js';
 import { Relationships } from './relationships.js';
 import { PlayerEffects } from '../player/playerEffects.js';
 import { Ailments } from './ailments.js';
+import { GroundGoods } from './groundGoods.js';
+import { Heirlooms } from './heirlooms.js';
+import { SettlementMarket } from '../world/settlementMarket.js';
 
 const DEFAULT_CONFIG = {
     minChambers: 3,
@@ -62,6 +72,40 @@ const DEFAULT_CONFIG = {
     cursePenalty: 0.05,
     clearRenown: 10,
 };
+
+/**
+ * What a site holds (Delves.stockOf): a finite stock, laid once per site from
+ * its kind's chambers (share × depthMult of the best every chamber and finale
+ * could give, each within ±spread by a hash of the site) and its history (a
+ * fallen fort holds its garrison's arms, an old mine its tools and the ore
+ * never hauled out, a lost town its households' things — world/landHistory.js).
+ * Over it, data/delves.json → stock.
+ */
+const DEFAULT_STOCK = {
+    share: 0.5,
+    depthMult: 1.25,
+    spread: 0.25,
+    history: {
+        fort: { weapons: [4, 10], spear: [2, 6], leather_armor: [2, 5], shield: [1, 4], helmet: [1, 3], arrows: [10, 30] },
+        mine: { tools: [1, 3], _ore: [6, 16] },
+        town: { pottery: [2, 6], tools: [1, 3], ancient_coin: [1, 4], candles: [2, 5] },
+    },
+    oreGoods: { iron: 'iron', copper: 'copper', silver: 'silver_ore', gold_ore: 'gold_ore', gems: 'gems', coal: 'coal' },
+};
+
+/** A well-mixed hash of the parts, in [0, 1) (a site's stock: no shared RNG). */
+function _frac(...parts) {
+    const s = parts.join('|');
+    let h = 2166136261;
+    for (let i = 0; i < s.length; i++) {
+        h ^= s.charCodeAt(i);
+        h = Math.imul(h, 16777619);
+    }
+    h ^= h >>> 16;
+    h = Math.imul(h, 0x85ebca6b);
+    h ^= h >>> 13;
+    return (h >>> 0) / 4294967296;
+}
 
 /** Attributes a check may test. */
 export const DELVE_STATS = ['strength', 'charisma', 'intelligence', 'faith', 'luck'];
@@ -203,6 +247,120 @@ export const Delves = {
         return !!(poi && !poi.explored && Delves.kindFor(tile));
     },
 
+    // ──────────── WHAT A SITE HOLDS ────────────
+
+    stockConfig() {
+        Delves._ensureLoaded();
+        const data = DataLoader.delves || (DataLoader.get && DataLoader.get('delves')) || null;
+        const S = (data && data.stock) || {};
+        return {
+            ...DEFAULT_STOCK, ...S,
+            history: { ...DEFAULT_STOCK.history, ...(S.history || {}) },
+            oreGoods: { ...DEFAULT_STOCK.oreGoods, ...(S.oreGoods || {}) },
+        };
+    },
+
+    /**
+     * The site's finite stock: { gold, items: { id: n }, history: { id: n } }
+     * (poi.stock, saved with the tile), laid the first time it is asked for —
+     * by a hash of the world seed and the site, never the shared RNG, so it is
+     * the same whenever it is first read: the stock the site was laid with at
+     * the world's making. Chambers' finds come out of `gold`/`items`; `history`
+     * (its garrison's arms, its ore) is found at the bottom (finish). Whoever
+     * delves it — you or a rival adventurer (rivalTake) — takes from the same
+     * stock, and an offering left with its dead goes into it. → stock, or null
+     */
+    stockOf(world, tile) {
+        const poi = tile && tile.improvement;
+        if (!poi) return null;
+        if (poi.stock && typeof poi.stock === 'object') return poi.stock;
+        const kindId = Delves.kindFor(tile);
+        const kind = kindId && Delves.KINDS[kindId];
+        if (!kind) return null;
+        const S = Delves.stockConfig();
+        const seed = (world && world.generationParams && world.generationParams.seed) || 0;
+        const site = `${tile.q},${tile.r}`;
+        const hi = (v) => (Array.isArray(v) ? _num(v[1]) : _num(v));
+        const jitter = (tag) => 1 - _num(S.spread) + 2 * _num(S.spread) * _frac(seed, 'delveStock', site, tag);
+        let gold = 0;
+        const best = {};
+        for (const id of [...(kind.chambers || []), ...(kind.finales || [])]) {
+            const ch = Delves.CHAMBERS[id];
+            if (!ch) continue;
+            let g = 0;
+            const it = {};
+            for (const c of ch.choices || []) {
+                for (const o of [c.success, c.failure]) {
+                    if (!o) continue;
+                    g = Math.max(g, hi(o.gold));
+                    for (const [item, r] of Object.entries(o.items || {})) it[item] = Math.max(_num(it[item]), hi(r));
+                }
+            }
+            gold += g;
+            for (const [item, n] of Object.entries(it)) best[item] = _num(best[item]) + n;
+        }
+        const scale = _num(S.share, 0.5) * _num(S.depthMult, 1.25);
+        const items = {};
+        for (const [item, n] of Object.entries(best)) {
+            const k = Math.max(1, Math.round(n * scale * jitter(item)));
+            if (n > 0) items[item] = k;
+        }
+        const history = {};
+        const H = poi.history && S.history[poi.history];
+        for (const [id0, range] of Object.entries(H || {})) {
+            const id = id0 === '_ore' ? S.oreGoods[poi.ore] : id0;
+            if (!id) continue;
+            const lo = Array.isArray(range) ? _num(range[0]) : _num(range);
+            const n = lo + Math.floor(_frac(seed, 'delveHistory', site, id) * (Math.max(0, hi(range) - lo) + 1));
+            if (n > 0) history[id] = _num(history[id]) + n;
+        }
+        poi.stock = { gold: Math.max(0, Math.round(gold * scale * jitter('gold'))), items, history, laid: true };
+        return poi.stock;
+    },
+
+    /** The stock of the site being delved, or null (no world / no tile: an unbounded test site). */
+    _stockOfActive(world, a) {
+        const tile = world && typeof world.getTile === 'function' && a && Number.isFinite(a.q) ? world.getTile(a.q, a.r) : null;
+        return tile ? Delves.stockOf(world, tile) : null;
+    },
+
+    /**
+     * A rival adventurer delves the site (systems/rivals.js): they carry off
+     * `share` of its stock (all of it, history and all, when they clear it).
+     * The coin goes in their purse (booked found, as yours is); the goods are
+     * sold into the nearest town's market, or kept in its folk's houses. → { gold, items }
+     */
+    rivalTake(world, tile, share, rival = null) {
+        const out = { gold: 0, items: {} };
+        const st = Delves.stockOf(world, tile);
+        if (!st || !(share > 0)) return out;
+        const s = Math.min(1, share);
+        const g = s >= 1 ? Math.floor(_num(st.gold)) : Math.floor(_num(st.gold) * s);
+        if (g > 0) {
+            st.gold = _num(st.gold) - g;
+            out.gold = g;
+            if (rival) rival.gold = _num(rival.gold) + g;
+            else if (!Economy.payNearest(world, tile.q, tile.r, g)) { st.gold += g; out.gold = 0; }
+            if (out.gold > 0) MoneySupply.leak(world, g, 'delveTreasure');
+        }
+        const town = Economy.nearestPurse(world, tile.q, tile.r);
+        const takeFrom = (store, all) => {
+            for (const [id, n] of Object.entries(store || {})) {
+                const k = all ? Math.floor(_num(n)) : Math.floor(_num(n) * s);
+                if (!(k > 0) || !town) continue;
+                store[id] = _num(n) - k;
+                if (!(store[id] > 0)) delete store[id];
+                out.items[id] = _num(out.items[id]) + k;
+                if (SettlementMarket.tracks(id) && SettlementMarket.add(town, id, k) > 0) continue;
+                if (!town.finds || typeof town.finds !== 'object') town.finds = {};
+                town.finds[id] = _num(town.finds[id]) + k;
+            }
+        };
+        takeFrom(st.items, s >= 1);
+        if (s >= 1) takeFrom(st.history, true);
+        return out;
+    },
+
     /** Display info for a site's kind ({ name, icon, intro }). */
     siteInfo(tile) {
         const id = Delves.kindFor(tile);
@@ -256,6 +414,8 @@ export const Delves = {
             haul: { gold: 0, items: {}, leftBehind: {}, renown: 0, karma: 0, lore: [], maps: [], fragments: [], injuries: [], curse: false, guardian: null },
             log: [],
         };
+        // What the site holds, laid now if no one asked before (the same stock either way)
+        Delves.stockOf(world, tile);
         // Partly looted by a rival adventurer: thinner hauls (systems/rivals.js)
         if (poi.rivalLooted && poi.rivalLooted.lootFactor > 0) {
             st.active.lootFactor = poi.rivalLooted.lootFactor;
@@ -415,10 +575,13 @@ export const Delves = {
         }
         if (cost.health > 0) player.health = Math.max(1, _num(player.health) - cost.health);
         if (cost.gold > 0) {
-            // (an offering left with the dead: coin out of the world, booked lost)
+            // (an offering left with the dead: out of every purse, booked lost — and left in the
+            // site, its stock, for the next to delve it to carry off)
             const paid = Math.min(Math.max(0, _num(player.gold)), cost.gold);
             player.gold = _num(player.gold) - cost.gold;
             if (paid > 0) MoneySupply.leak(world, -paid, 'delveOfferings');
+            const stock = Delves._stockOfActive(world, a);
+            if (stock && paid > 0) stock.gold = _num(stock.gold) + paid;
         }
         for (const [item, qty] of Object.entries(cost.items || {})) {
             player.inventory[item] -= qty;
@@ -485,18 +648,25 @@ export const Delves = {
         const a = player.delves.active;
         const haul = a.haul;
         const lines = [];
-        // A site a rival adventurer already picked over yields less (systems/rivals.js)
-        const mult = Delves._rewardMult(depth) * (a.lootFactor > 0 ? a.lootFactor : 1);
+        // What the site holds (its finite stock, Delves.stockOf): a find is at most what is
+        // left of it, a rival adventurer's plundering already taken out of it (systems/rivals.js).
+        // A site with no stock (no world to hold one) yields less once picked over, as before
+        const stock = Delves._stockOfActive(world, a);
+        const mult = Delves._rewardMult(depth) * (!stock && a.lootFactor > 0 ? a.lootFactor : 1);
         const out = { lines, collapse: false };
 
         if (o.gold) {
-            const g = Math.round(_roll(o.gold) * mult);
+            const want = Math.round(_roll(o.gold) * mult);
+            const g = want > 0 && stock ? Math.min(want, Math.floor(Math.max(0, _num(stock.gold)))) : want;
             if (g > 0) {
-                // (coin of the dead, in no purse: found, booked as rivals' delve finds are)
+                // (coin of the dead, in no purse: the site's own, found, booked as rivals' delve finds are)
+                if (stock) stock.gold = _num(stock.gold) - g;
                 player.gold = _num(player.gold) + g;
                 haul.gold += g;
                 MoneySupply.leak(world, g, 'delveTreasure');
                 lines.push(`+${Utils.formatGold(g)} gold`);
+            } else if (want > 0) {
+                lines.push('Whoever came before you left no coin here.');
             } else if (g < 0) {
                 // (the outlaws who take your purse spend it in the nearest town)
                 const lost = Math.min(Math.max(0, _num(player.gold)), -g);
@@ -505,8 +675,21 @@ export const Delves = {
                 lines.push(`${Utils.formatGold(g)} gold`);
             }
         }
+        // The goods are the old place's own (its stock): what its dead (the old town, fort or
+        // mine world/landHistory.js laid down) left in it, finite, taken as found. What the
+        // packs will not take stays there, on the ground at the site (systems/groundGoods.js),
+        // to come back for — not lost
         for (const [item, range] of Object.entries(o.items || {})) {
-            const qty = Math.max(1, Math.round(_roll(range) * mult));
+            const want = Math.max(1, Math.round(_roll(range) * mult));
+            const qty = stock ? Math.min(want, Math.floor(Math.max(0, _num(stock.items && stock.items[item])))) : want;
+            if (!(qty > 0)) {
+                lines.push(`No ${item.replace(/_/g, ' ')} left — the place has been picked clean of it`);
+                continue;
+            }
+            if (stock) {
+                stock.items[item] = _num(stock.items[item]) - qty;
+                if (!(stock.items[item] > 0)) delete stock.items[item];
+            }
             if (!player.inventory) player.inventory = {};
             const r = PlayerInventory.addItem(player, item, qty);
             if (r.success) {
@@ -514,6 +697,7 @@ export const Delves = {
                 lines.push(`+${qty} ${item.replace(/_/g, ' ')}`);
             } else {
                 haul.leftBehind[item] = (haul.leftBehind[item] || 0) + qty;
+                if (world && Number.isFinite(a.q)) GroundGoods.leave(world, a.q, a.r, item, qty, { by: 'ruin', byName: a.name || 'the old place', src: 'delve' });
                 lines.push(`${qty} ${item.replace(/_/g, ' ')} left behind — your packs are full`);
             }
         }
@@ -744,6 +928,26 @@ export const Delves = {
                 }
                 poi.loot = [];
             }
+            // What its history left at the bottom of it (a fort's garrison's arms, a mine's ore,
+            // a lost town's things): found by whoever got deep enough (half the way), the rest
+            // of what the packs won't hold left on the ground at the site
+            const stock = Delves.stockOf(world, tile);
+            if (stock && stock.history && a.index >= Math.max(2, Math.ceil(a.plan.length / 2))) {
+                for (const [item, n0] of Object.entries(stock.history)) {
+                    const n = Math.floor(_num(n0));
+                    if (!(n > 0)) continue;
+                    delete stock.history[item];
+                    const r = PlayerInventory.addItem(player, item, n);
+                    if (r.success) {
+                        a.haul.items[item] = _num(a.haul.items[item]) + n;
+                        summary.extra.push(`Found what the old place left: ${n} ${item.replace(/_/g, ' ')}`);
+                    } else {
+                        a.haul.leftBehind[item] = _num(a.haul.leftBehind[item]) + n;
+                        GroundGoods.leave(world, a.q, a.r, item, n, { by: 'ruin', byName: a.name || 'the old place', src: 'delve' });
+                        summary.extra.push(`${n} ${item.replace(/_/g, ' ')} left at the site — your packs are full`);
+                    }
+                }
+            }
             // The relic roll the old single Explore made, for any delve that got somewhere
             if (a.index > 0) {
                 const found = LegendaryArtifacts.discoverFromPOI(player, world, tile, poi);
@@ -766,6 +970,9 @@ export const Delves = {
             a.haul.renown += bonus;
             summary.extra.push(`+${bonus} renown for reaching the bottom`);
             Traits.recordDeeds(player, { valor: 1, travel: 1 });
+            // A thing at the bottom with a name: one of the site's own goods (systems/heirlooms.js)
+            const named = Heirlooms.onDelve(player, world, tile ? Delves.stockOf(world, tile) : null, a.haul.items, a.key);
+            if (named) summary.extra.push(`Among the bones at the bottom lay ${named.name}: it is the House's now`);
         } else {
             Traits.recordDeed(player, 'travel', 1);
             // Turning back at once from a delve is a coward's choice

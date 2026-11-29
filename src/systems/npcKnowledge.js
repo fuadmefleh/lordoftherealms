@@ -48,6 +48,10 @@ import { Names } from '../core/names.js';
 import { Economy } from '../world/economy.js';
 import { MoneySupply } from '../world/moneySupply.js';
 import { Infrastructure } from './infrastructure.js';
+// (what one townsperson can truly say of another: their grudges, courtships, and what they think of your House)
+import { Brawls } from './brawls.js';
+import { Romance } from './romance.js';
+import { NpcMemory } from './npcMemory.js';
 
 const DEFAULTS = {
     expertise: {
@@ -128,9 +132,10 @@ export const NpcKnowledge = {
         return _cfg;
     },
 
-    expertise(type) {
+    /** What an NPC knows of the realm: by their trade (an occupation, systems/townJobs.js) where the data has one, else their type. */
+    expertise(type, job = null) {
         const E = NpcKnowledge.config().expertise;
-        return E[type] || E.villager || DEFAULTS.expertise.villager;
+        return (job && E[job]) || E[type] || E.villager || DEFAULTS.expertise.villager;
     },
 
     /** How many things an NPC will tell, by how they feel about the player. */
@@ -273,7 +278,7 @@ export const NpcKnowledge = {
     aboutKingdom(world, player, npc, kingdom, opts = {}) {
         const C = NpcKnowledge.config();
         const type = (npc && npc.type) || 'villager';
-        const ex = NpcKnowledge.expertise(type);
+        const ex = NpcKnowledge.expertise(type, npc && npc.job);
         const disp = _num(opts.disposition, 50);
         const seed = opts.seed || `${npc && (npc.uid || npc.id)}|${kingdom && kingdom.id}`;
         const facts = NpcKnowledge.facts(world, player, kingdom, opts.settlement || null);
@@ -324,7 +329,7 @@ export const NpcKnowledge = {
      */
     aboutTown(world, player, npc, settlement, opts = {}) {
         const type = (npc && npc.type) || 'villager';
-        const ex = NpcKnowledge.expertise(type);
+        const ex = NpcKnowledge.expertise(type, npc && npc.job);
         const disp = _num(opts.disposition, 50);
         const seed = opts.seed || `${npc && (npc.uid || npc.id)}|town`;
         const revealed = { lairs: [], sites: [] };
@@ -621,9 +626,21 @@ export const NpcKnowledge = {
     /**
      * A rumour drawn from the world as it is (or null): a shortage nearby, a
      * lair raiding, an old place, a war, a failing harvest, word of folk the
-     * player knows.
+     * player knows. The text only; rumourInfo has where and who.
      */
     rumour(world, player, npc, opts = {}) {
+        const info = NpcKnowledge.rumourInfo(world, player, npc, opts);
+        return info ? info.text : null;
+    },
+
+    /**
+     * A rumour as the dialog can follow it up: { text, kind, place, source }.
+     * place: { q, r, name, kind ('town'|'lair'|'site'), lairId? } — real, so
+     * "Where exactly?" can mark it (null for a war or a harvest); source: who
+     * they had it from (newsSource). opts.exclude: texts already told, passed
+     * over while there is anything else.
+     */
+    rumourInfo(world, player, npc, opts = {}) {
         if (!world) return null;
         const at = opts.settlement || null;
         const q = at ? at.q : player && player.q;
@@ -632,7 +649,7 @@ export const NpcKnowledge = {
         const type = (npc && npc.type) || 'villager';
         const seed = opts.seed || `${npc && (npc.uid || npc.id)}|rumour`;
         const C = NpcKnowledge.config();
-        const hedge = (h) => (NpcKnowledge.expertise(type).places >= 2 ? '' : ' ' + _pick(C.hedges, h).replace(/^[—,]\s*/, '(') + ')');
+        const hedge = (h) => (NpcKnowledge.expertise(type, npc && npc.job).places >= 2 ? '' : ' ' + _pick(C.hedges, h).replace(/^[—,]\s*/, '(') + ')');
         const lines = [];
         const views = typeof world.getSettlementViews === 'function' ? world.getSettlementViews() : [];
 
@@ -642,14 +659,17 @@ export const NpcKnowledge = {
             const d = _dist(world, q, r, s.q, s.r);
             if (d > 10) continue;
             const short = SettlementMarket.worstShortage(s, 1.8);
-            if (short) { lines.push({ w: TRADERS.includes(type) ? 3 : 1, text: `They say ${s.name} is short of ${_good(short.id)}. A body with a cart could do well there.` }); break; }
+            if (short) {
+                lines.push({ w: TRADERS.includes(type) ? 3 : 1, kind: 'shortage', from: ['carter', 'merchant', 'stallkeeper'], place: { q: s.q, r: s.r, name: s.name, kind: 'town' }, text: `They say ${s.name} is short of ${_good(short.id)}. A body with a cart could do well there.` });
+                break;
+            }
         }
         // Outlaws
         for (const l of OutlawLairs.active(player)) {
             const d = _dist(world, q, r, l.q, l.r);
             if (d > 12) continue;
             const dir = NpcTasks.direction(world, q, r, l.q, l.r);
-            lines.push({ w: type === 'guard' ? 3 : 2, text: l.raids > 0 ? `Riders out of ${l.name} have been raiding the farms${dir ? ` ${dir} of here` : ''}. ${l.leader && !l.leader.slain ? `${l.leader.name} leads them.` : ''}`.trim() : `Folk whisper of an outlaw band holed up ${NpcTasks.distanceWords(d)}${dir ? ` to the ${dir}` : ''}.` });
+            lines.push({ w: type === 'guard' ? 3 : 2, kind: 'lair', from: ['carter', 'herder', 'guard', 'shepherd'], place: { q: l.q, r: l.r, name: l.name, kind: 'lair', lairId: l.id }, text: l.raids > 0 ? `Riders out of ${l.name} have been raiding the farms${dir ? ` ${dir} of here` : ''}. ${l.leader && !l.leader.slain ? `${l.leader.name} leads them.` : ''}`.trim() : `Folk whisper of an outlaw band holed up ${NpcTasks.distanceWords(d)}${dir ? ` to the ${dir}` : ''}.` });
             l.rumoured = true;
             break;
         }
@@ -657,29 +677,198 @@ export const NpcKnowledge = {
         const site = NpcTasks.delveSites(world, q, r, 10)[0];
         if (site) {
             const dir = NpcTasks.direction(world, q, r, site.q, site.r);
-            lines.push({ w: ['traveler', 'child', 'farmer'].includes(type) ? 3 : 1, text: `There's an old ${site.kind === 'mine' ? 'mine' : site.kind === 'cave' ? 'cave' : 'ruin'} ${NpcTasks.distanceWords(site.d)}${dir ? ` to the ${dir}` : ''} — ${site.name}. Nobody who went to the bottom came back the same.${hedge(_h(seed + 's'))}` });
+            lines.push({ w: ['traveler', 'child', 'farmer'].includes(type) ? 3 : 1, kind: 'site', from: ['shepherd', 'woodcutter', 'herder', 'miner'], place: { q: site.q, r: site.r, name: site.name, kind: 'site' }, text: `There's an old ${site.kind === 'mine' ? 'mine' : site.kind === 'cave' ? 'cave' : 'ruin'} ${NpcTasks.distanceWords(site.d)}${dir ? ` to the ${dir}` : ''} — ${site.name}. Nobody who went to the bottom came back the same.${hedge(_h(seed + 's'))}` });
         }
         // War
         const kid = at ? at.kingdom : null;
         const k = _kingdom(world, kid);
         if (k && (k.wars || []).length) {
             const foe = _kingdom(world, k.wars[0]);
-            if (foe) lines.push({ w: ['guard', 'noble', 'blacksmith_npc'].includes(type) ? 3 : 2, text: `They're raising levies for the war with ${foe.name}.${hedge(_h(seed + 'w'))}` });
+            if (foe) lines.push({ w: ['guard', 'noble', 'blacksmith_npc'].includes(type) ? 3 : 2, kind: 'war', from: ['guard', 'smith', 'carter'], place: null, text: `They're raising levies for the war with ${foe.name}.${hedge(_h(seed + 'w'))}` });
         }
         // A harvest failing elsewhere
         if (world.harvests) {
             const regions = Harvests.regions(world).filter(x => x && x.est < 0.82 && x.conf > 0.3);
-            if (regions.length) lines.push({ w: ['farmer', 'merchant'].includes(type) ? 3 : 1, text: `The harvest's failing round ${regions[0].name}. Bread will be dear there by winter.` });
+            if (regions.length) lines.push({ w: ['farmer', 'merchant'].includes(type) ? 3 : 1, kind: 'harvest', from: ['farmer', 'miller', 'merchant'], place: null, text: `The harvest's failing round ${regions[0].name}. Bread will be dear there by winter.` });
         }
         // Word of folk the player knows
         const word = Townsfolk.recentWord(world, 3).find(x => x && x.text && (!at || x.town !== at.name));
-        if (word) lines.push({ w: 1, text: `Word from ${word.town}: ${word.text}` });
-
-        if (!lines.length) return null;
-        const total = lines.reduce((s, l) => s + l.w, 0);
+        if (word) {
+            const wt = views.find(s => s && s.name === word.town);
+            lines.push({ w: 1, kind: 'word', from: ['carter', 'innkeeper', 'merchant'], place: wt ? { q: wt.q, r: wt.r, name: wt.name, kind: 'town' } : null, text: `Word from ${word.town}: ${word.text}` });
+        }
+        const told = Array.isArray(opts.exclude) ? opts.exclude : [];
+        const fresh = lines.filter(l => !told.includes(l.text));
+        const pool = fresh.length ? fresh : lines;
+        if (!pool.length) return null;
+        const total = pool.reduce((s, l) => s + l.w, 0);
         let roll = _h(seed) % total;
-        for (const l of lines) { if (roll < l.w) return l.text; roll -= l.w; }
-        return lines[0].text;
+        let got = pool[0];
+        for (const l of pool) { if (roll < l.w) { got = l; break; } roll -= l.w; }
+        return { text: got.text, kind: got.kind, place: got.place, source: NpcKnowledge.newsSource(world, at, npc, `${seed}|src`, got.from) };
+    },
+
+    /**
+     * Who a piece of news came from: a real person of this town (by the trades
+     * that hear such things first), else a stranger by trade. → { name, first,
+     * role, uid, real, ago } — ago: how long since they heard it (0 today, 1, 2+).
+     */
+    newsSource(world, settlement, npc, seed, jobs = null) {
+        const L = ((DataLoader._gamedata && DataLoader._gamedata.npcDialog) || {}).news || {};
+        const prefer = Array.isArray(jobs) && jobs.length ? jobs : (L.sourceJobs || ['innkeeper', 'carter', 'merchant']);
+        const folk = settlement && settlement.folk;
+        const day = _num(world && world.day, 1);
+        const h = _h(seed);
+        const self = npc && npc._person ? npc._person.id : null;
+        if (folk && Array.isArray(folk.people)) {
+            const adults = Townsfolk.residents(folk).filter(p => p && p.id !== self && p.died == null && p.role !== 'child' && Townsfolk.age(p, day) >= 14);
+            const byJob = adults.filter(p => p.job && prefer.includes(p.job.id));
+            const pool = byJob.length ? byJob : adults;
+            if (pool.length) {
+                const p = pool[h % pool.length];
+                return { name: Townsfolk.name(p), first: p.first, role: String((p.job && p.job.id) || Townsfolk.roleTitle(p)).replace(/_/g, ' '), uid: `${folk.q},${folk.r}#${p.id}`, real: true, ago: (h >>> 4) % 3 };
+            }
+        }
+        return { name: null, first: null, role: String(_pick(prefer, h >>> 2) || 'traveller').replace(/_/g, ' '), uid: null, real: false, ago: (h >>> 4) % 3 };
+    },
+
+    // ──────────── REAL PLACES ────────────
+    // What a promise in a line ("I know where the outlaws camp"), a news
+    // follow-up ("Where exactly?") or a task hook can point at: the nearest of
+    // each, with how far and which way, or null when the world has none.
+
+    /** The nearest active outlaw lair within `radius`: { lair, d, dir, dist } or null. */
+    nearestLair(world, player, q, r, radius = 12) {
+        if (!world || q == null) return null;
+        let best = null;
+        for (const l of OutlawLairs.active(player)) {
+            const d = _dist(world, q, r, l.q, l.r);
+            if (d <= radius && (!best || d < best.d)) best = { lair: l, d };
+        }
+        if (!best) return null;
+        return { ...best, name: best.lair.name, dir: NpcTasks.direction(world, q, r, best.lair.q, best.lair.r) || 'east', dist: NpcTasks.distanceWords(best.d) };
+    },
+
+    /** The nearest old place nobody has been to the bottom of: { site, d, dir, dist, name } or null. */
+    nearestSite(world, q, r, radius = 10) {
+        if (!world || q == null) return null;
+        const site = NpcTasks.delveSites(world, q, r, radius)[0];
+        if (!site) return null;
+        return { site, d: site.d, name: site.name.replace(/^The /, 'the '), dir: NpcTasks.direction(world, q, r, site.q, site.r) || 'east', dist: NpcTasks.distanceWords(site.d) };
+    },
+
+    /** What a market is glutted with and short of: { glut, short } (good names, or null each). */
+    marketTip(settlement) {
+        if (!settlement || !settlement.market) return { glut: null, short: null };
+        const glut = SettlementMarket.biggestGlut(settlement, 0.75);
+        const short = SettlementMarket.worstShortage(settlement, 1.4);
+        return { glut: glut ? _good(glut.id) : null, short: short ? _good(short.id) : null, glutId: glut ? glut.id : null, shortId: short ? short.id : null };
+    },
+
+    // ──────────── TASKS FROM THE TOWN'S OWN TROUBLES ────────────
+
+    /**
+     * The favours this person could ask that come out of the town as it is
+     * (data/npcDialog.json worldHooks): outlaws on the roads close by (a real
+     * lair), what the market has run out of (a good to bring, sized by a hash),
+     * their own child gone into the wild (a real son or daughter of the roster).
+     * Each is an NPC_QUEST_HOOKS-shaped hook ({ text, type, task, reward,
+     * find? }) that Quests.createNpcTask makes concrete. [] when nothing fits.
+     */
+    worldHooks(world, player, npc, settlement, seed = '') {
+        const W = (((DataLoader._gamedata && DataLoader._gamedata.npcDialog) || {}).worldHooks) || {};
+        const out = [];
+        if (!world || !npc || !settlement) return out;
+        const type = npc.type || 'villager';
+        const job = npc.job || (npc._person && npc._person.job && npc._person.job.id) || null;
+        const h = (s) => _h(`${seed}|${npc.uid || npc.id}|${s}`);
+        // Outlaws on the roads
+        const lair = NpcKnowledge.nearestLair(world, player, settlement.q, settlement.r, 10);
+        if (lair && ((W.lairTypes || []).includes(type) || (W.lairJobs || []).includes(job))) {
+            out.push({ text: _fill(_pick(W.lair, h('lair')), { lair: lair.name, dir: lair.dir, dist: lair.dist }), type: 'clear_bandits', task: 'clear_lair', reward: 'reputation', real: 'lair' });
+        }
+        // The market's out of something their trade (or their table) needs
+        const short = settlement.market ? SettlementMarket.worstShortage(settlement, 1.6) : null;
+        if (short) {
+            const wants = (W.shortageJobs || {})[short.id] || [];
+            if (wants.includes(job) || wants.includes(type) || (TRADERS.includes(type) && type !== 'traveler')) {
+                const n = 3 + (h('n') % 5);
+                const good = _good(short.id);
+                out.push({ text: _fill(_pick(W.shortage, h('short')), { good, good_cap: _cap(good), n }), type: 'gather_resource', task: 'market_shortage', find: [`bring:${short.id}:${n}`], reward: 'gold', real: 'shortage' });
+            }
+        }
+        // Their own child, old enough to wander (systems/npcTasks.js pickKid: the giver's real kid)
+        const p = npc._person;
+        if (p && npc.uid && type !== 'child' && (p.kids || []).length) {
+            const kid = NpcTasks.pickKid(world, { uid: npc.uid }, `${seed}|kin`);
+            if (kid && kid.real) {
+                const kin = kid.gender === 'female' ? 'daughter' : 'son';
+                out.push({ text: _fill(_pick(W.kin, h('kin')), { kin, person: kid.name, them: kid.gender === 'female' ? 'her' : 'him' }), type: 'rescue_person', task: 'missing_son', reward: 'reputation', real: 'kin' });
+            }
+        }
+        return out;
+    },
+
+    // ──────────── WHAT THEY SAY OF ONE ANOTHER ────────────
+
+    /**
+     * What one townsperson can truly say of another (the dialog's "What can
+     * you tell me about X?"): their trade, their spouse (or the one they lost),
+     * the children at home, a grudge from the town's brawls (systems/brawls.js),
+     * a courtship (systems/romance.js), and what that person thinks of the
+     * player's House (systems/npcMemory.js). → [sentence], strongest first, by
+     * data/npcDialog.json gossip.* templates, picked by a hash (no draws on the
+     * shared RNG). [] when the other is no townsperson of a roll.
+     */
+    personFacts(world, speaker, other, player = null, seed = '') {
+        const G = (((DataLoader._gamedata && DataLoader._gamedata.npcDialog) || {}).gossip) || {};
+        const p = other && other._person;
+        const folk = other && other._folk;
+        if (!p || !folk) return [];
+        const day = _num(world && world.day, 1);
+        const name = other.name || p.first;
+        const h = (s) => _h(`${seed}|${other.uid || other.id}|${s}`);
+        const fill = (pool, salt, vars) => _fill(_pick(pool, h(salt)), { name, ...vars });
+        const they = p.gender === 'female' ? 'her' : 'his';
+        const out = [];
+        const tile = world && typeof world.getTile === 'function' && Number.isFinite(folk.q) ? world.getTile(folk.q, folk.r) : null;
+        const s = tile && tile.settlement;
+        // A grudge from the brawls, hottest first
+        try {
+            const feuds = Brawls.feudsOf(s, p.id).sort((a, b) => _num(b.feud.heat) - _num(a.feud.heat));
+            const f = feuds.find(x => Townsfolk.get(folk, x.other) && _num(x.feud.heat) >= 5);
+            if (f) {
+                const foe = Townsfolk.get(folk, f.other);
+                const who = speaker && speaker._person && foe.id === speaker._person.id ? 'me' : foe.first;
+                out.push(fill(_num(f.feud.heat) >= 40 ? G.feudHot : G.feudCold, 'feud', { foe: who, why: Brawls.whyText(f.feud) }));
+            }
+        } catch { /* no brawls kept here */ }
+        // A courtship
+        try {
+            const c = Romance.courtOf(folk, p.id);
+            const o = c ? Townsfolk.get(folk, c.a === p.id ? c.b : c.a) : null;
+            if (o && o.died == null) out.push(fill(G.courting, 'court', { other: o.first }));
+        } catch { /* no book of hearts */ }
+        // What they make of the player's House
+        if (player) {
+            const op = NpcMemory.opinion(world, other, player);
+            if (op >= 8) out.push(fill(G.thinksPlayerWell, 'opinion', {}));
+            else if (op <= -8) out.push(fill(G.thinksPlayerIll, 'opinion', {}));
+        }
+        // Their trade
+        const job = other.roleTitle || Townsfolk.roleTitle(p);
+        if (job) out.push(fill(G.job, 'job', { job, article: /^[aeiou]/i.test(job) ? 'an' : 'a', place: s && s.name ? ` here in ${s.name}` : '' }));
+        // Spouse, or the one they lost
+        const sp = Townsfolk.get(folk, p.spouse);
+        if (sp && sp.died == null) {
+            const years = Number.isFinite(p.wedDay) ? Math.max(0, Math.floor((day - p.wedDay) / (Townsfolk.config().daysPerYear || 120))) : null;
+            out.push(fill(G.spouse, 'spouse', { spouse: sp.first, years: years ? `${years} year${years === 1 ? '' : 's'} now` : 'not long since' }));
+        } else if (sp && sp.died != null) {
+            out.push(fill(G.widowed, 'widowed', { their: they, kin: Townsfolk.kinWord(sp, 'spouse'), when: Townsfolk.when(sp.died, world) }));
+        }
+        const kids = (p.kids || []).map(id => Townsfolk.get(folk, id)).filter(Townsfolk.isHere);
+        if (kids.length) out.push(fill(G.kids, 'kids', { kids: kids.length === 1 ? 'One little one' : `${kids.length} children` }));
+        return out.filter(Boolean);
     },
 
     // ──────────── SWAYING THEM ────────────
@@ -775,8 +964,16 @@ export const NpcKnowledge = {
             }
         }
         if (type === 'farmer' || type === 'villager') {
-            const res = PlayerInventory.addItem(player, 'grain', 3);
-            if (res && res.success) return { kind: 'goods', text: '*presses a sack into your arms* Take this — there\'s more where it came from.', summary: '+3 grain' };
+            // (the sack is real: their own grain, out of the town's stores on its stalls —
+            // none there, no sack; without a world, the old way)
+            const tile = world && typeof world.getTile === 'function' ? world.getTile(q, r) : null;
+            const s = (tile && tile.settlement) || null;
+            const n = !world ? 3 : s && s.market ? Math.min(3, SettlementMarket.available(s, 'grain')) : 0;
+            const res = n > 0 ? PlayerInventory.addItem(player, 'grain', n) : null;
+            if (res && res.success) {
+                if (world && s) SettlementMarket.take(s, 'grain', n);
+                return { kind: 'goods', text: '*presses a sack into your arms* Take this — there\'s more where it came from.', summary: `+${n} grain` };
+            }
         }
         if (type === 'priest') {
             const max = _num(player.maxHealth, 100);

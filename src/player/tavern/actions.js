@@ -14,6 +14,7 @@ import { BackRooms } from '../../systems/backRooms.js';
 import { Utils, Hex, PlayerEconomy, MarketDynamics, Characters, Cartography, Religion, Gossip, Quests, Peoples, Sagas } from './_imports.js';
 import { Names } from '../../core/names.js';
 import { PlayerCoin } from '../playerCoin.js';
+import { Townsfolk } from '../../systems/townsfolk.js';
 import { Thirst } from '../thirst.js';
 
 Object.assign(Tavern, {
@@ -611,26 +612,36 @@ Object.assign(Tavern, {
      * Hire an informant — places a permanent spy in this city
      */
     _hireInformant(player, tile, world) {
-        PlayerCoin.pay(world, player, Tavern.HIRE_INFORMANT_COST, tile.settlement, 'informants');
-
         if (!player.intel) player.intel = { rumors: [], informants: [] };
         if (!player.intel.informants) player.intel.informants = [];
 
-        player.intel.informants.push({
+        // A real townsperson takes the coin (systems/townsfolk.js): the fee and the
+        // daily pay go into their own purse (Tavern._payInformant)
+        const who = Tavern._findInformant(world, tile, player);
+        const informant = {
             q: tile.q,
             r: tile.r,
             settlementName: tile.settlement.name,
             kingdom: tile.kingdom || null,
             hiredDay: world.day,
             upkeep: 10, // gold per day
-        });
+        };
+        if (who) {
+            informant.folk = { q: who.folk.q, r: who.folk.r, id: who.p.id };
+            informant.name = Townsfolk.name(who.p);
+            informant.role = Townsfolk.roleTitle(who.p);
+            who.p.informant = { d: world.day };
+            Townsfolk.note(who.p, world.day, 'informant', null, null);
+        }
+        Tavern._payInformant(world, player, informant, Tavern.HIRE_INFORMANT_COST, 'informants');
+        player.intel.informants.push(informant);
         Quests.track(player, 'informants_hired');
 
         return [{
             category: Tavern.CATEGORIES.RUMORS_GOSSIP,
             icon: '🕵️',
             title: 'Informant Hired',
-            text: `You've placed an informant in ${tile.settlement.name}. They will feed you intelligence daily for 10 gold/day.`,
+            text: `You've placed an informant in ${tile.settlement.name}${informant.name ? ` (${informant.name}, ${informant.role})` : ''}. They will feed you intelligence daily for 10 gold/day.`,
             reliability: Tavern.RELIABILITY.INFORMANT,
             accurate: true,
             day: world.day,

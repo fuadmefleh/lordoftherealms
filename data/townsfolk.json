@@ -40,9 +40,22 @@
         "chance": 0.05,
         "crowdedChance": 0.15
     },
+    "_arrival": "a town short of people (below belowShare of its usual head count) asks for newcomers; with real on, a real household of another town keeping a roster comes (nearer within nearHexes, poorer and more crowded the likelier; the source at least minSource people and fuller than this town by fillerBy, never below minSourceFill; households of at most maxHousehold); none free anywhere: the nearest town keeping no roster within seedHexes (of seedMinPop people or more) has its people reckoned and sends one of theirs (at most seedTowns a call, seedPerDay a day); no town able to send anyone: a household of the town's own people its roster does not yet name (only while it names fewer than its share, never past its head count). Nobody is made up; real false brings back the old invented wanderers from wanderersFrom. A match met elsewhere (marriage.outsiderChance) is a real unwed person of another town, sent for the same way, else one of the town's own. At most maxCalls asked at once. 2026-11-28 soak: chance 0.9 → 0.99 and minSourceFill 0.6 → 1.0 (a town sends only from the people its roster names over its share; a short town otherwise names its own) — with 0.6 the calls only moved named people between towns equally short, and the rosters fell to 43% of their share by year 10 (seed 101; 71% with these).",
     "arrival": {
         "belowShare": 0.85,
-        "chance": 0.9
+        "chance": 0.99,
+        "real": true,
+        "maxCalls": 4,
+        "nearHexes": 8,
+        "minSource": 6,
+        "minSourceFill": 1.0,
+        "fillerBy": 0.1,
+        "maxHousehold": 6,
+        "wanderersFrom": "the countryside",
+        "seedHexes": 16,
+        "seedTowns": 2,
+        "seedPerDay": 2,
+        "seedMinPop": 60
     },
     "retireAge": 62,
     "retiringRoles": ["guard", "farmer", "blacksmith_npc"],
@@ -59,7 +72,7 @@
     "distant": { "enabled": true, "nearHexes": 6, "tradeEvery": 3, "illnessEvery": 2, "farHexes": 12, "farTradeEvery": 6, "farIllnessEvery": 4 },
     "compact": {
         "afterYears": 1,
-        "drop": ["practiceSkills", "skillAge", "imm", "ill", "job", "brawled", "atService", "devout", "heart", "literacy", "school", "shopped", "robbedDay", "diet", "seen", "hurt", "nmSaid", "preg", "postpartum", "cbChk", "jailedUntil"]
+        "drop": ["practiceSkills", "skillAge", "imm", "ill", "job", "brawled", "atService", "devout", "heart", "literacy", "school", "shopped", "robbedDay", "diet", "seen", "hurt", "nmSaid", "preg", "postpartum", "cbChk", "jailedUntil", "putOut", "tenancy", "lotHome", "farCall", "templeCall", "informant", "band", "piloting", "adultSchool", "promised"]
     },
     "names": {
         "male": ["Brom", "Dorn", "Finn", "Holt", "Jace", "Lars", "Nils", "Per", "Rolf", "Tor", "Voss", "Arne", "Bjorn", "Dag", "Frey", "Hakon", "Jarl", "Knut", "Njord", "Peder", "Sven", "Ulf", "Viggo", "Eirik", "Gunnar", "Halvard", "Ivar", "Leif", "Magnus", "Odd", "Rurik", "Stig", "Tormod", "Vidar", "Aksel", "Birger"],

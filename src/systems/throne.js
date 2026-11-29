@@ -30,6 +30,7 @@ import { Utils } from '../core/utils.js';
 import { Hex } from '../core/hex.js';
 import { DataLoader } from '../core/dataLoader.js';
 import { Kingdom } from '../world/kingdom.js';
+import { RealmMuster } from '../world/realmMuster.js';
 import { KingdomAI } from '../world/kingdomAI.js';
 import { Revanche } from '../world/revanche.js';
 import { KingdomNavy } from '../world/kingdomNavy.js';
@@ -319,15 +320,8 @@ export const Throne = {
         // (the dowry goes into the royal house's chests)
         k.treasury = (Number(k.treasury) || 0) + cfg.royalMatchGold;
 
-        const npc = Relationships.generateNPC({ ...capTile.settlement, q: capTile.q, r: capTile.r }, world);
-        npc.firstName = royal.firstName;
-        npc.dynasty = royal.dynasty;
-        npc.gender = royal.gender;
-        npc.age = royal.age;
-        npc.culture = royal.culture || k.culture;
-        npc.occupation = 'noble';
-        npc.noble = true;
-        npc.royal = { kingdomId: kid, charId: royal.id, dynasty: royal.dynasty };
+        // The royal themself (the record of the realm's blood), as the player comes to know them
+        const npc = Relationships.fromRoyal(world, k, royal, { ...capTile.settlement, q: capTile.q, r: capTile.r });
         npc.attraction = Math.max(npc.attraction || 0, 95);
         npc.metDay = world.day;
         const rel = Relationships.getRelationship(player, npc.id);
@@ -529,7 +523,9 @@ export const Throne = {
         const st = Throne.state(player);
         if (Throne.crisisFor(player, kingdom.id)) return null;
         const data = kingdom.characterData;
-        const rival = Characters.generateCharacter({
+        // The rival is someone real: a grown child of the royal line, else a great officer
+        // of the council; only a realm with neither has a kinsman come forward from afar
+        const rival = Throne._realClaimant(kingdom) || Characters.generateCharacter({
             culture: kingdom.culture,
             age: Utils.randInt(25, 50),
             dynasty: data && data.dynasty ? data.dynasty.name : undefined,
@@ -626,9 +622,33 @@ export const Throne = {
     },
 
     /** Replace a kingdom's ruler with a new character (a crisis winner or an heir after abdication). */
+    /**
+     * A real claimant to the realm's throne: its eldest grown royal child (not the
+     * sitting ruler, not the player), else the eldest great officer of its council.
+     * → the character, or null when the realm has no one. Draws no RNG.
+     */
+    _realClaimant(kingdom, exclude = []) {
+        const data = kingdom && kingdom.characterData;
+        if (!data) return null;
+        const skip = new Set([data.ruler && data.ruler.id, ...exclude].filter(x => x != null));
+        const ok = (c) => c && typeof c === 'object' && c.isAlive !== false && !c.isPlayer && !skip.has(c.id) && (c.age || 0) >= 16;
+        const byAge = (a, b) => (b.age || 0) - (a.age || 0);
+        const kin = (Array.isArray(data.children) ? data.children : []).filter(ok).sort(byAge);
+        if (kin.length) return kin[0];
+        const officers = Object.values(data.advisors && typeof data.advisors === 'object' ? data.advisors : {}).filter(ok).sort(byAge);
+        return officers[0] || null;
+    },
+
     _installRuler(world, kingdom, character) {
         const data = kingdom.characterData;
         if (!data || !character) return;
+        // (a royal child or a councillor taking the crown leaves the nursery or the council)
+        if (character.id != null) {
+            if (Array.isArray(data.children)) data.children = data.children.filter(c => !c || c.id !== character.id);
+            if (data.advisors && typeof data.advisors === 'object') {
+                for (const [role, a] of Object.entries(data.advisors)) if (a && a.id === character.id) delete data.advisors[role];
+            }
+        }
         if (data.ruler) { data.ruler.isRuler = false; data.ruler.deposed = true; }
         character.isRuler = true;
         character.kingdomId = kingdom.id;
@@ -788,6 +808,11 @@ export const Throne = {
         };
     },
 
+    /** The live towns that have declared for the pretender. */
+    _rebelTowns(world, kingdom, cw) {
+        return Throne._settlementsOf(world, kingdom).filter(e => cw.sides[`${e.q},${e.r}`] === 'pretender').map(e => e.settlement);
+    },
+
     _rebelShare(world, kingdom, cw) {
         let total = 0;
         let rebel = 0;
@@ -885,7 +910,8 @@ export const Throne = {
         // Levies trickle back toward what the rebel towns can field
         const share = Throne._rebelShare(world, k, cw);
         const cap = cw.levyCap * (cw.initialShare > 0 ? share / cw.initialShare : 0);
-        if (cw.levies < cap) cw.levies = Math.round(cw.levies + (cap - cw.levies) * W.levyRegen);
+        // (the new levies are the rebel towns' own people, never below a town's floor: world/realmMuster.js)
+        if (cw.levies < cap) cw.levies = Math.round(cw.levies + RealmMuster.drawFrom(Throne._rebelTowns(world, k, cw), Math.round((cap - cw.levies) * W.levyRegen)).men);
 
         // A field battle about one day in three
         if (Utils.random() < W.battleChance) {
@@ -1099,8 +1125,13 @@ export const Throne = {
         const st = Throne.state(player);
         const cw = st.civilWar;
         st.civilWar = null;
-        // Rebel towns submit; their surviving levies go home to the crown
-        if (cw) kingdom.military = (kingdom.military || 0) + Math.round((cw.levies || 0) * 0.5);
+        // Rebel towns submit; half their surviving levies go over to the crown, the rest home to their towns
+        if (cw) {
+            const over = Math.round((cw.levies || 0) * 0.5);
+            kingdom.military = (kingdom.military || 0) + over;
+            const towns = Throne._rebelTowns(world, kingdom, cw);
+            RealmMuster.returnTo(towns.length ? towns : RealmMuster.towns(kingdom, world), Math.max(0, Math.round(cw.levies || 0) - over));
+        }
         RealmWars.endWar(player, world, kingdom.id, 'the pretender fled into exile');
         delete st.claims[kingdom.id];
         st.exile[kingdom.id] = world.day + cfg.exileDays;
@@ -1368,7 +1399,8 @@ export const Throne = {
         if (!k) return { success: false, reason: 'You rule no realm.' };
         Throne._archiveReign(player, world, 'abdicated', k);
         st.ruling = null;
-        const heir = Characters.generateCharacter({
+        // (a real successor: a grown royal child or a great officer, else a kinsman from afar)
+        const heir = Throne._realClaimant(k) || Characters.generateCharacter({
             culture: k.culture, age: Utils.randInt(25, 45),
             dynasty: k.characterData && k.characterData.dynasty ? k.characterData.dynasty.name : undefined,
             isRuler: true,
@@ -1401,7 +1433,8 @@ export const Throne = {
         const royal = data && Array.isArray(data.children)
             ? data.children.filter(c => c && c.isAlive !== false && (c.age || 0) >= 16).sort((a, b) => (b.age || 0) - (a.age || 0))[0]
             : null;
-        const heir = royal || Characters.generateCharacter({
+        // (no royal child grown: a great officer of the council, else a kinsman from afar)
+        const heir = royal || Throne._realClaimant(k) || Characters.generateCharacter({
             culture: k.culture, age: Utils.randInt(25, 45),
             dynasty: data && data.dynasty ? data.dynasty.name : undefined,
             isRuler: true,
@@ -1633,11 +1666,14 @@ export const Throne = {
                 entry.settlement.level = Math.max(entry.settlement.level || 1, 3);
             }
         }
-        k.population = population;
-        k.military = Math.max(F.minMilitary, Math.floor(population * F.militaryPerPopulation));
+        // (its first army: men of its own towns, never below a town's floor — world/realmMuster.js)
+        k.military = RealmMuster.drawFrom(held.map(e => e.settlement), Math.max(F.minMilitary, Math.floor(population * F.militaryPerPopulation))).men;
+        k.population = held.reduce((n, e) => n + (e.settlement.population || 0), 0);
         // (the new crown's chests are filled by its new subjects' first taxes, out of the
-        // towns' purses — treasuryTownShare of each at most — not struck from nothing)
+        // towns' purses — treasuryTownShare of each at most — not struck from nothing; its royal
+        // bank, which Kingdom.create stocks for a realm of the world's making, opens empty)
         k.treasury = 0;
+        if (k.royalBank) k.royalBank.treasury = 0;
         Economy.crownRaise(k, world, Math.max(F.treasuryFloor, Math.floor((player.gold || 0) * F.treasuryShareOfGold)), F.treasuryTownShare == null ? 0.25 : F.treasuryTownShare);
 
         // The realm's faith: the seat's former crown, or the old liege's

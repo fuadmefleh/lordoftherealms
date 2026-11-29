@@ -18,7 +18,7 @@ import { MaimMarks } from '../../systems/maimMarks.js';
 import { Utils } from '../../core/utils.js';
 import { RivalCaptives } from '../../systems/rivalCaptives.js';
 
-let _current = null; // { unitId, kingdomId, paid, scene, regard, asked }
+let _current = null; // { unitId, kingdomId, paid, scene, regard, asked, follow, also }
 
 const TITLES = { talk: 'Talk', offer: 'They propose', mend: 'Mend the feud', hard: 'Harder words', match: 'A match' };
 const _sign = n => `${n >= 0 ? '+' : ''}${n}`;
@@ -105,7 +105,8 @@ export function openRivalAudience(game, unitId) {
     const tile = world.getTile(player.q, player.r);
     const place = tile && tile.settlement ? tile.settlement.name : 'On the road';
     const greeting = RivalAudience.greeting(player, world, rival);
-    const state = { unitId, kingdomId: rival.kingdomId, paid: false, scene: null, regard: RivalHouses.regard(rival, world), asked: false };
+    // follow: the follow-up questions the last answer led to; also: offer kinds a follow-up has brought up
+    const state = { unitId, kingdomId: rival.kingdomId, paid: false, scene: null, regard: RivalHouses.regard(rival, world), asked: false, follow: [], also: [] };
     state.scene = ConversationScene.open({
         variant: 'royal',
         name: RivalHouses.headName(rival),
@@ -146,6 +147,16 @@ function _choices(game, state) {
     const { rival } = c;
     const v = RivalHouses.view(player, world, rival);
     const list = [];
+    const offers = RivalAudience.offers(player, world, rival, { asked: state.asked, also: state.also });
+
+    // ── Follow-ups (free): where the last answer led, each backed by a real offer ──
+    for (const f of _openFollowUps(game, state, rival, offers)) {
+        list.push({
+            icon: f.icon, label: f.label, group: 'talk',
+            tooltip: f.id === 'settle' ? 'Ask what would mend it: they name a real price or deed, which you may take or leave.' : 'Take them up on what they just said: they make you an offer, which you may take or leave.',
+            onPick: () => _followUp(game, state, f),
+        });
+    }
 
     // ── Talk (free) ──
     for (const t of RivalAudience.topics(player, world, rival)) {
@@ -154,14 +165,16 @@ function _choices(game, state) {
             onPick: () => scene.exchange(t.label, () => {
                 const r = _ctx(game, state);
                 if (!r) return;
-                for (const line of RivalAudience.topic(player, world, r.rival, t.id).lines) scene.npc(line);
+                const res = RivalAudience.topic(player, world, r.rival, t.id);
+                for (const line of res.lines) scene.npc(line);
+                state.follow = res.follow || [];
                 _after(game, state);
             }),
         });
     }
 
     // ── Their offers ──
-    for (const o of RivalAudience.offers(player, world, rival, { asked: state.asked })) {
+    for (const o of offers) {
         list.push({
             icon: o.icon, label: _offerLabel(o), group: 'offer', tooltip: o.terms,
             onPick: () => _offer(game, state, o),
@@ -174,14 +187,14 @@ function _choices(game, state) {
         list.push({
             icon: '🤝', label: 'Let us put this quarrel behind us.', group: 'mend',
             check: 'Parley', chance: met ? null : v.parleyChance, skillTag: v.parleyChance >= 60 ? 'likely' : 'risky',
-            tooltip: `${v.parleyChance}%: success cools the feud (−8); failure sours it (+3). Their mood, their memory of you and their own good sense all weigh in.`,
+            tooltip: `${v.parleyChance}%: success cools the feud (${RivalHouses.config().meet.parley.feud}); failure sours it (+${RivalHouses.config().meet.parley.failFeud}). Their mood, their memory of you and their own good sense all weigh in.`,
             disabled: met, disabledReason: 'you have spoken of it today',
             onPick: () => _act(game, state, 'Let us put this quarrel behind us.', (r) => _play(game, state, RivalAudience.act(player, world, r, 'parley'))),
         });
         list.push({
             icon: '🎁', label: 'Accept this token of good will.', group: 'mend',
             extra: `<span class="npc-dialog-price">${Utils.formatGold(v.giftCost)}g</span>`,
-            tooltip: RivalHouses.recalls(rival, world, 'gift', 30) ? 'A second gift within the month buys only half as much.' : 'A gift to their purse cools the feud (−15).',
+            tooltip: RivalHouses.recalls(rival, world, 'gift', 30) ? `A second gift within the month buys only half as much (feud ${Math.round(RivalHouses.config().meet.gift.feud / 2)}).` : `A gift to their purse cools the feud (${RivalHouses.config().meet.gift.feud}).`,
             disabled: (player.gold || 0) < v.giftCost, disabledReason: `you need ${Utils.formatGold(v.giftCost)} gold`,
             onPick: () => _act(game, state, `*offers a purse of ${Utils.formatGold(v.giftCost)} gold*`, (r) => _play(game, state, RivalAudience.act(player, world, r, 'gift'))),
         });
@@ -191,7 +204,7 @@ function _choices(game, state) {
         list.push({
             icon: '🌹', label: `They say ${rival.name} has never been in better hands.`, group: 'mend',
             check: 'Charm', chance: ch, skillTag: ch >= 60 ? 'likely' : 'risky',
-            tooltip: `${ch}%: they warm a little (feud −3), or see through it. Proud heads like it; courtly and scheming ones are harder to fool.`,
+            tooltip: `${ch}%: they warm a little (feud −3), or see through it and think a little less of you. Proud heads like it; courtly and scheming ones are harder to fool.`,
             onPick: () => _act(game, state, `They say ${rival.name} has never been in better hands.`, (r) => {
                 const res = RivalAudience.flatter(player, world, r);
                 scene.seal('Charm', res.ok ? 'Pleased' : 'Unmoved', res.ok);
@@ -228,7 +241,7 @@ function _choices(game, state) {
                     onPick: () => _act(game, state, `Would ${t.firstName} wed my ${ch.firstName}?`, (r) => {
                         const res = RivalHouses.proposeMatch(player, world, r.kingdomId, ch.id, t.idx);
                         if (!res.success) { scene.note(res.reason, 'bad'); return; }
-                        scene.npc('*takes your hand in both of theirs* Then let it be. Blood binds better than words.');
+                        scene.npc(RivalAudience.matchLine(player, world, r));
                         scene.note(esc(res.text), 'gold');
                     }),
                 });
@@ -276,7 +289,7 @@ function _choices(game, state) {
     if (!met) {
         list.push({
             icon: '😤', label: `Everyone knows what ${rival.name} is.`, group: 'hard', cls: 'npc-dialog-choice-dark',
-            tooltip: `+3 renown with the crowd; feud +${RivalHouses.has(rival.head, 'proud') ? 15 : 10}.`,
+            tooltip: `+${RivalHouses.config().meet.insult.renown} renown with the crowd; feud +${RivalHouses.has(rival.head, 'proud') ? RivalHouses.config().meet.insult.proudFeud : RivalHouses.config().meet.insult.feud}.`,
             onPick: () => _act(game, state, `*loudly, for the crowd* Everyone knows what ${rival.name} is.`, (r) => _play(game, state, RivalAudience.act(player, world, r, 'insult'))),
         });
     }
@@ -314,7 +327,40 @@ function _choices(game, state) {
         },
     });
 
-    scene.choices(list, { groups: TITLES, hint: 'Choose your words — press 1–9, or Esc to take your leave.' });
+    scene.choices(list, { titles: TITLES, hint: 'Choose your words — press 1–9, or Esc to take your leave.' });
+}
+
+/** The follow-ups still open: settle while it would lead somewhere, an offer while they make it (and it isn't already on the table). */
+function _openFollowUps(game, state, rival, offers) {
+    const { player, world } = game;
+    const shown = new Set(offers.map(o => o.kind));
+    const open = (state.follow || []).filter(f => (f.id === 'settle'
+        ? RivalAudience.settleOpen(player, world, rival)
+        : f.id.startsWith('offer:') && !shown.has(f.id.slice(6)) && RivalAudience.allOffers(player, world, rival).some(o => o.kind === f.id.slice(6))));
+    state.follow = open;
+    return open;
+}
+
+/** Ask the follow-up: what would settle it (their answer, then the offer they name), or take up an offer they hinted at. */
+function _followUp(game, state, f) {
+    const scene = state.scene;
+    state.follow = state.follow.filter(x => x !== f);
+    scene.exchange(f.label, () => {
+        const r = _ctx(game, state);
+        if (!r) return;
+        const { player, world } = game;
+        let offer = null;
+        if (f.id === 'settle') {
+            const res = RivalAudience.settle(player, world, r.rival);
+            scene.npc(res.line);
+            offer = res.offer;
+        } else {
+            offer = RivalAudience.allOffers(player, world, r.rival).find(o => o.kind === f.id.slice(6)) || null;
+        }
+        if (!offer) { _after(game, state); return; }
+        if (!state.also.includes(offer.kind)) state.also.push(offer.kind);
+        scene.afterSpoken(150, () => _offer(game, state, offer));
+    });
 }
 
 function _offerLabel(o) {
@@ -326,6 +372,7 @@ function _offerLabel(o) {
         case 'match': return `They propose ${o.theirChild} for your ${o.yourChild}.`;
         case 'against': return `They ask you to act against ${o.other}.`;
         case 'duel': return 'They challenge you to a duel.';
+        case 'apology': return 'They ask you to apologise before their people.';
         default: return o.kind;
     }
 }
@@ -338,7 +385,7 @@ function _offer(game, state, offer) {
     scene.npc(offer.pitch);
     scene.note(esc(offer.terms), 'gold');
     scene.afterSpoken(150, () => {
-        const yes = offer.kind === 'duel' ? 'So be it. Steel, then.' : offer.kind === 'against' ? 'Consider it done.' : 'Agreed.';
+        const yes = offer.kind === 'duel' ? 'So be it. Steel, then.' : offer.kind === 'against' ? 'Consider it done.' : offer.kind === 'apology' ? '*before their retinue* I was wrong, and I unsay it.' : 'Agreed.';
         scene.choices([
             {
                 icon: '✅', label: yes, group: 'offer',
@@ -360,7 +407,7 @@ function _offer(game, state, offer) {
                 }),
             },
             { icon: '↩️', label: 'Let me think on it.', group: 'leave', onPick: () => _choices(game, state) },
-        ], { groups: TITLES });
+        ], { titles: TITLES });
     });
 }
 

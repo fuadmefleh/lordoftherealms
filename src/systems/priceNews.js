@@ -77,6 +77,8 @@ import { Couriers } from './couriers.js';
 import { MerchantHouses } from './merchantHouses.js';
 import { Underworld } from './underworld.js';
 import { Gossip } from './gossip.js';
+import { Townsfolk } from './townsfolk.js';
+import { Literacy } from './literacy.js';
 
 const _num = (v, d = 0) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
 const _day = (world) => _num(world && world.day);
@@ -711,8 +713,53 @@ export const PriceNews = {
         if (old) { old.every = ev; return { success: true, text: `🖋️ Your correspondent in ${here.name} will now write every ${ev} days.` }; }
         if (P.corr.length >= C.max) return { success: false, reason: `You keep ${C.max} correspondents already.` };
         const day = _day(world);
-        P.corr.push({ id: P.nextId++, q: here.q, r: here.r, n: here.name, t: here.type, every: ev, nextDay: day + ev, unpaid: 0, since: day, letters: 0 });
-        return { success: true, text: `🖋️ A clerk in ${here.name} will write you its prices every ${ev} days, for ${Utils.formatGold(PriceNews.wage(here.type))}g a letter.` };
+        const c = { id: P.nextId++, q: here.q, r: here.r, n: here.name, t: here.type, every: ev, nextDay: day + ev, unpaid: 0, since: day, letters: 0 };
+        // A real lettered townsperson writes (systems/townsfolk.js, systems/literacy.js); their wage is theirs
+        const who = PriceNews._bindWriter(world, c, P);
+        P.corr.push(c);
+        return { success: true, text: `🖋️ ${who ? `${Townsfolk.name(who.p)}, ${Townsfolk.roleTitle(who.p)} of ${here.name},` : `A clerk in ${here.name}`} will write you its prices every ${ev} days, for ${Utils.formatGold(PriceNews.wage(here.type))}g a letter.` };
+    },
+
+    /**
+     * The best-lettered grown resident of the correspondent's town not already
+     * writing for the player (the town's roster reckoned now if it has none):
+     * merchants and priests first. → { folk, p } or null (no roster: a clerk)
+     */
+    _findWriter(world, q, r, P = null) {
+        const t = world && typeof world.getTile === 'function' ? world.getTile(q, r) : null;
+        const s = t && t.settlement;
+        if (!s) return null;
+        let folk = s.folk && Array.isArray(s.folk.people) ? s.folk : null;
+        if (!folk) { try { folk = Townsfolk.seed(s, world, { q, r }); } catch (e) { folk = null; } }
+        if (!folk || !Array.isArray(folk.people)) return null;
+        const day = _day(world);
+        const busy = new Set(((P && P.corr) || []).filter(c => c.folk).map(c => `${c.folk.q},${c.folk.r}#${c.folk.id}`));
+        const lv = p => { const v = Literacy.personLevel(p); return v == null ? 40 : v; };
+        const fit = Townsfolk.residents(folk).filter(p => Townsfolk.age(p, day) >= 18 && p.role !== 'child'
+            && !busy.has(`${folk.q},${folk.r}#${p.id}`) && Literacy.personReads(p));
+        if (!fit.length) return null;
+        const bonus = p => (p.role === 'merchant' || p.role === 'priest' ? 25 : 0);
+        fit.sort((a, b) => (lv(b) + bonus(b)) - (lv(a) + bonus(a)) || a.id - b.id);
+        return { folk, p: fit[0] };
+    },
+
+    /** Bind (or re-bind: the old one died or moved) a correspondent to their writer. → { folk, p } or null */
+    _bindWriter(world, c, P = null) {
+        const cur = PriceNews._writer(world, c);
+        if (cur) return cur;
+        const who = PriceNews._findWriter(world, c.q, c.r, P);
+        if (who) { c.folk = { q: who.folk.q, r: who.folk.r, id: who.p.id }; c.who = Townsfolk.name(who.p); } else { delete c.folk; delete c.who; }
+        return who;
+    },
+
+    /** The townsperson who writes for a correspondent, while they live there → { folk, p } or null */
+    _writer(world, c) {
+        const ref = c && c.folk;
+        if (!ref || !world || typeof world.getTile !== 'function') return null;
+        const t = world.getTile(ref.q, ref.r);
+        const f = t && t.settlement && t.settlement.folk;
+        const p = f && Array.isArray(f.people) ? Townsfolk.get(f, ref.id) : null;
+        return p && Townsfolk.isHere(p) ? { folk: f, p } : null;
     },
 
     dismissCorrespondent(player, id) {
@@ -744,7 +791,12 @@ export const PriceNews = {
             }
             c.unpaid = 0;
             PriceNews._payPlayer(player, wage, 'postage');
-            Economy.payTown(L.s, wage);
+            // (into the writer's own purse; with no named writer to be had, the town's)
+            const who = PriceNews._bindWriter(world, c, P);
+            if (who) {
+                Townsfolk.purse(who.folk, who.p, world);
+                who.p.purse = Utils.cents(_num(who.p.purse) + wage);
+            } else Economy.payTown(L.s, wage);
             c.letters++;
             const to = Number.isFinite(player.q) ? { q: player.q, r: player.r } : { q: c.q, r: c.r };
             const days = Couriers.travelDays(world, { q: c.q, r: c.r }, to, C.hexesPerDay);

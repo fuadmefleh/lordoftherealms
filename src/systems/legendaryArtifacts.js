@@ -7,6 +7,8 @@ import { Utils } from '../core/utils.js';
 import { Quests } from './quests.js';
 import { House } from './house.js';
 import { MoneySupply } from '../world/moneySupply.js';
+import { LostHoards } from '../world/lostHoards.js';
+import { Economy } from '../world/economy.js';
 
 
 export const LegendaryArtifacts = {
@@ -111,8 +113,9 @@ export const LegendaryArtifacts = {
         return Utils.randPick(progress);
     },
 
-    _chooseUndiscoveredArtifact(player, poiType) {
-        const candidates = this.getProgress(player).filter(artifact => !artifact.isDiscovered && !artifact.isForged);
+    _chooseUndiscoveredArtifact(player, poiType, world = null) {
+        // (one of each relic lies whole in the world's ruins, ever: one found by any life or House is not there to find again)
+        const candidates = this.getProgress(player).filter(artifact => !artifact.isDiscovered && !artifact.isForged && !LostHoards.relicFound(world, artifact.id));
         if (candidates.length === 0) return null;
 
         const biased = candidates.filter(artifact => Array.isArray(artifact.poiBias) && artifact.poiBias.includes(poiType));
@@ -181,14 +184,17 @@ export const LegendaryArtifacts = {
         const roll = Utils.random();
 
         if (roll < directChance) {
-            const artifact = this._chooseUndiscoveredArtifact(player, poi.type);
+            const artifact = this._chooseUndiscoveredArtifact(player, poi.type, world);
             if (artifact) {
                 player.artifacts.discovered.push(artifact.id);
                 player.artifacts.forged.push(artifact.id);
+                LostHoards.markRelic(world, artifact.id);
 
                 const reward = artifact.reforgeRewards || {};
-                // (old coin found with the relic: into the world from no purse, booked as found)
-        if (reward.gold) { player.gold += reward.gold; MoneySupply.leak(world, reward.gold, 'relicHoard'); }
+                // (the old coin buried with the relic in the ruin: the old world's, finite — one hoard
+                // with each relic, and each relic lies whole in the world once (LostHoards.markRelic),
+                // so it is found once in the world's whole run; booked found, as an old hoard is)
+                if (reward.gold) { player.gold += reward.gold; MoneySupply.leak(world, reward.gold, 'relicHoard'); }
                 if (reward.renown) player.renown += reward.renown;
                 if (reward.combatSkill) player.skills.combat = Math.min(10, (player.skills.combat || 0) + reward.combatSkill);
                 if (reward.diplomacySkill) player.skills.diplomacy = Math.min(10, (player.skills.diplomacy || 0) + reward.diplomacySkill);
@@ -226,10 +232,20 @@ export const LegendaryArtifacts = {
 
         player.artifacts.fragments[artifact.id] = owned - artifact.fragmentsRequired;
         player.artifacts.forged.push(artifact.id);
+        // (made whole, it is in the world: no ruin holds it whole to be found again)
+        if (world) LostHoards.markRelic(world, artifact.id);
 
-        const reward = artifact.reforgeRewards || {};
-        // (old coin found with the relic: into the world from no purse, booked as found)
-        if (reward.gold) { player.gold += reward.gold; MoneySupply.leak(world, reward.gold, 'relicHoard'); }
+        const reward = { ...(artifact.reforgeRewards || {}) };
+        // A legend made whole draws collectors and the faithful: their gifts come out of the
+        // nearest town's purse (at most a tenth of it). No town that keeps coin, no gifts.
+        if (reward.gold) {
+            const town = world ? Economy.nearestPurse(world, player.q, player.r) : null;
+            const want = town ? Math.min(reward.gold, Math.floor((Economy.townPurse(town) || 0) * 0.1)) : 0;
+            const paid = want > 0 ? Economy.drawTown(town, want) : 0;
+            player.gold = Utils.cents((player.gold || 0) + paid);
+            reward.gold = paid;
+            if (paid > 0) reward.goldFrom = town.name || null;
+        }
         if (reward.renown) player.renown += reward.renown;
         if (reward.combatSkill) player.skills.combat = Math.min(10, (player.skills.combat || 0) + reward.combatSkill);
         if (reward.diplomacySkill) player.skills.diplomacy = Math.min(10, (player.skills.diplomacy || 0) + reward.diplomacySkill);

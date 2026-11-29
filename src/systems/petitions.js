@@ -41,7 +41,11 @@ import { Gossip } from './gossip.js';
 import { Quests } from './quests.js';
 import { NpcMemory } from './npcMemory.js';
 import { Economy } from '../world/economy.js';
+import { RealmMuster } from '../world/realmMuster.js';
+import { Kingdom } from '../world/kingdom.js';
 import { MoneySupply } from '../world/moneySupply.js';
+import { Townsfolk } from './townsfolk.js';
+import { FaithFollowers } from './faithFollowers.js';
 
 const DEFAULT_CONFIG = {
     firstDelay: 3,
@@ -168,8 +172,10 @@ const EFFECTS = {
     },
     population: {
         apply(c, v) {
-            if (!c.settlement) return;
-            c.settlement.population = Math.max(10, (c.settlement.population || 0) + v);
+            // (people come from the nearby towns, or leave for them: no head count out of nowhere)
+            if (!c.settlement || !c.world || !v) return;
+            if (v > 0) RealmMuster.migrateTo(c.world, c.settlement, v);
+            else RealmMuster.migrateFrom(c.world, c.settlement, -v, 10);
         },
         describe: (v, ctx) => ctx.q != null ? `${signed(v)} population` : null,
     },
@@ -207,7 +213,12 @@ const EFFECTS = {
         apply(c, v) {
             const rel = c.player.religion;
             if (rel && c.ctx.q != null) {
-                if (v > 0) Religion.addPresence(rel, c.ctx.q, c.ctx.r, v / 100);
+                // (the town's people who take it up, or fall away: systems/faithFollowers.js)
+                if (c.settlement) {
+                    if (v > 0) FaithFollowers.convert(c.world, rel, c.settlement, v / 100);
+                    else FaithFollowers.lapse(c.world, rel, c.settlement, -v / 100);
+                    FaithFollowers.sync(c.world, rel, true);
+                } else if (v > 0) Religion.addPresence(rel, c.ctx.q, c.ctx.r, v / 100);
                 else if (rel.presence) {
                     const key = `${c.ctx.q},${c.ctx.r}`;
                     if (rel.presence[key]) rel.presence[key] = Math.max(0, rel.presence[key] + v / 100);
@@ -222,7 +233,12 @@ const EFFECTS = {
     followers: {
         apply(c, v) {
             const rel = c.player.religion;
-            if (rel) rel.followers = Math.max(0, (rel.followers || 0) + v);
+            // (real people of the town's roster: those who follow, or who are won: systems/faithFollowers.js)
+            if (rel && c.settlement && c.world) {
+                if (v > 0) FaithFollowers.winHeads(c.world, rel, c.settlement, v);
+                else FaithFollowers.loseHeads(c.world, rel, c.settlement, -v);
+                FaithFollowers.sync(c.world, rel, true);
+            } else if (rel) rel.followers = Math.max(0, (rel.followers || 0) + v);
         },
         describe: (v, ctx, c) => (c && !c.player.religion) ? null : `${signed(v)} followers`,
     },
@@ -293,7 +309,13 @@ const EFFECTS = {
         describe: (v, ctx) => ctx.kind === 'crown' ? `${v > 0 ? '+' : ''}${Utils.formatGold(v)} royal treasury` : null,
     },
     military: {
-        apply(c, v) { if (c.kingdom) c.kingdom.military = Math.max(0, (c.kingdom.military || 0) + v); },
+        // (men raised out of the realm's towns, or sent home to them: world/realmMuster.js)
+        apply(c, v) {
+            if (!c.kingdom || !v) return;
+            if (v > 0) c.kingdom.military = (c.kingdom.military || 0) + (c.world ? RealmMuster.draw(c.kingdom, c.world, v).men : 0);
+            else if (c.world) Kingdom.demobilise(c.kingdom, c.world, -v);
+            else c.kingdom.military = Math.max(0, (c.kingdom.military || 0) + v);
+        },
         describe: (v, ctx) => ctx.kind === 'crown' ? `${signed(v)} royal army` : null,
     },
     // Every vassal's favour (systems/kingship.js keeps them on player.throne.ruling.court)
@@ -538,11 +560,46 @@ export const Petitions = {
         return true;
     },
 
+    /** { name, name2, pid, pid2 } of real petitioners of the town, or {} with none. */
+    _realNames(world, s, base) {
+        const got = s ? Petitions._petitioners(world, s, base.q, base.r, 2) : [];
+        const out = {};
+        if (got[0]) { out.name = got[0].name; out.pid = got[0].uid; }
+        if (got[1]) { out.name2 = got[1].name; out.pid2 = got[1].uid; }
+        return out;
+    },
+
     _randomName() {
         const names = Petitions.data().names || {};
         const given = names.given && names.given.length ? names.given : ['Petitioner'];
         const family = names.family && names.family.length ? names.family : [''];
         return `${Utils.randPick(given)} ${Utils.randPick(family)}`.trim();
+    },
+
+    /**
+     * Real grown residents of the petitioning town (systems/townsfolk.js, its
+     * roster reckoned now if it has none) to put names to a petition: the
+     * heads of households first. No dice (a hash of the day and town picks).
+     * → [{ name, uid }] (up to n; fewer where there is no roster)
+     */
+    _petitioners(world, s, q, r, n = 2) {
+        if (!s || !world) return [];
+        let folk = s.folk && Array.isArray(s.folk.people) ? s.folk : null;
+        if (!folk && Number.isFinite(q)) { try { folk = Townsfolk.seed(s, world, { q, r }); } catch (e) { folk = null; } }
+        if (!folk || !Array.isArray(folk.people)) return [];
+        const day = Math.floor(Number(world.day) || 0);
+        const grown = Townsfolk.residents(folk).filter(p => Townsfolk.age(p, day) >= 20 && p.role !== 'child');
+        if (!grown.length) return [];
+        const heads = grown.filter(p => p.spouse != null || Townsfolk.age(p, day) >= 30);
+        const pool = heads.length >= n ? heads : grown;
+        const h = Utils.hashStr(`${folk.q},${folk.r}|petition|${day}|${(s.petitionSeq = (s.petitionSeq || 0) + 1)}`) >>> 0;
+        const out = [];
+        for (let i = 0; i < Math.min(n, pool.length); i++) {
+            const p = pool[(h + i * 7919) % pool.length];
+            if (out.some(o => o.p === p)) { const alt = pool.find(x => !out.some(o => o.p === x)); if (alt) out.push({ p }); continue; }
+            out.push({ p });
+        }
+        return out.map(({ p }) => ({ name: Townsfolk.name(p), uid: `${folk.q},${folk.r}#${p.id}` }));
     },
 
     /** Build a petition's context (draws names from Utils). */
@@ -561,6 +618,8 @@ export const Petitions = {
             kingdomName: kingdom ? kingdom.name : null,
             name: Petitions._randomName(),
             name2: Petitions._randomName(),
+            // (the town's own people put their names to it, where it keeps a roster; the draws above stay, so the dice do not shift)
+            ...Petitions._realNames(world, s, base),
             people: pa ? pa.tribe.id : null,
             peopleName: pa ? (pa.tribe.name || pa.tribe.id) : null,
             rivalPeople: pb ? pb.tribe.id : null,

@@ -567,7 +567,7 @@ export const InnerMapRowboat = {
             }
             if (Rowboats.sellerHere(game.world, player)) {
                 const v = Rowboats.saleValue(game.world, player);
-                if (v > 0) out.push({ type: 'action', action: 'rowboat_sell', boatId: mine.id, label: `Sell Her to the Boatwright (${Utils.formatGold(v)}g)`, icon: '🪙', desc: 'The town\'s boatwright buys her back, out of the town\'s purse' });
+                if (v > 0) out.push({ type: 'action', action: 'rowboat_sell', boatId: mine.id, label: `Sell Her to the Boatwright (${Utils.formatGold(v)}g)`, icon: '💰', desc: 'The town\'s boatwright buys her back, out of the town\'s purse' });
             }
             out.push({ type: 'separator' });
             return out;
@@ -634,7 +634,7 @@ export const InnerMapRowboat = {
             }
             case 'rowboat_sell': {
                 const res = Rowboats.sell(world, player, item.boatId);
-                _notify(game, res.success ? '🪙 Sold' : '🛶 Not Now', res.text, res.success ? 'success' : 'warning');
+                _notify(game, res.success ? '💰 Sold' : '🛶 Not Now', res.text, res.success ? 'success' : 'warning');
                 _stats(game);
                 return true;
             }

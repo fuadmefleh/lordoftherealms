@@ -4435,6 +4435,14 @@ button#turnDisplay:focus-visible { box-shadow: 0 0 0 1px var(--gold-dark); }
 .tb-ap--empty .tb-ap-val { color: #ff9b8a; font-size: 11px; letter-spacing: 1px; text-transform: uppercase; }
 .tb-ap--empty .tb-ap-icon { filter: grayscale(1) opacity(0.6); }
 @keyframes tbApEmpty { 50% { box-shadow: 0 0 8px rgba(231, 76, 60, 0.55); } }
+/* The way you travel, on the AP plaque (ui/travelModeChip.js) */
+.tb-travel {
+    margin-left: 4px; padding: 0 0 0 8px; border: none; border-left: 1px solid rgba(201, 162, 39, 0.4);
+    background: none; color: var(--gold-light); font-family: var(--font-body); font-size: 11px;
+    line-height: 1.2; white-space: nowrap; cursor: pointer;
+}
+.tb-travel:hover { color: #fff; }
+.tb-travel--warn { color: #f0a646; }
 
 /* Right cluster */
 #topBarRight { gap: 8px; }

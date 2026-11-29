@@ -138,10 +138,16 @@ describe('the rivers bring things down on their own', () => {
         expect(p.coins).toBeGreaterThanOrEqual(purse.coins[0]);
         const player = { gold: 5, inventory: {}, q: 5, r: 6 };
         const w = riverWorld();
+        // (its coin is coin the waters were given: none lost there, an empty purse)
+        w.money = { sea: 0 };
+        expect(RiverFlotsam.receive(w, player, { ...p }).coins).toBe(0);
+        expect(player.gold).toBe(5);
+        w.money.sea = 1000;
         const got = RiverFlotsam.receive(w, player, p);
         expect(got.ok).toBe(true);
         expect(player.gold).toBe(5 + p.coins);
-        expect(player.inventory[purse.item]).toBe(1);
+        expect(w.money.sea).toBe(1000 - p.coins);
+        expect(player.inventory[purse.item]).toBe(2);
         const read = RiverFlotsam.receive(w, player, b);
         expect(typeof read.note).toBe('string');
         expect(read.note.length).toBeGreaterThan(10);

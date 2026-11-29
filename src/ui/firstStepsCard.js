@@ -132,7 +132,7 @@ function _go(game) {
             const n = _nearestTown(game);
             if (n) {
                 _focus(game, n.s.q, n.s.r);
-                game.ui.showNotification(`${step.icon || '📜'} First Steps`, _esc(`This is done in a town. ${n.s.name} lies ${n.d} hex${n.d === 1 ? '' : 'es'} away: click it on the map to walk there, then press the button again.`), 'info');
+                game.ui.showNotification(`${step.icon || '📜'} First Steps`, _esc(`This is done in a town. ${n.s.name} lies ${n.d} hex${n.d === 1 ? '' : 'es'} away: right-click it on the map to walk there, then press the button again.`), 'info');
             } else {
                 game.ui.showNotification(`${step.icon || '📜'} First Steps`, 'This is done in a town or village. Explore until you find one, walk into it, then press the button again.', 'info');
             }
@@ -156,12 +156,12 @@ function _go(game) {
             const n = _nearestNewTown(game);
             if (n) {
                 _focus(game, n.s.q, n.s.r);
-                game.ui.showNotification('🗺️ First Steps', _esc(`${n.s.name} lies ${n.d} hexes away. Click it on the map to travel there.`), 'info');
+                game.ui.showNotification('🗺️ First Steps', _esc(`${n.s.name} lies ${n.d} hexes away. Right-click it on the map to travel there.`), 'info');
             } else {
                 // None in sight: the way the nearest lies, as a traveller would tell it
                 const w = _wayToNearest(game);
                 game.ui.showNotification('🗺️ First Steps', w
-                    ? _esc(`No town is in sight yet. Travellers say the nearest lies about ${w.d} hexes to the ${w.dir}: walk that way (a road, if you find one, leads to towns), then click it on the map.`)
+                    ? _esc(`No town is in sight yet. Travellers say the nearest lies about ${w.d} hexes to the ${w.dir}: walk that way (a road, if you find one, leads to towns), then right-click it on the map to travel there.`)
                     : 'No other town is in sight yet. Explore further, then click one on the map.', 'info');
             }
             break;

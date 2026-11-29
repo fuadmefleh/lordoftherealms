@@ -28,6 +28,10 @@
     },
     "aptitudeBase": [15, 55],
     "loyaltyBase": [45, 70],
+    "hire": {
+        "_doc": "An experienced officer signed on at a port (ShipOfficers.portCandidates / hire): one of the port's old hands (systems/seaPassage.js oldHands, data/seaWinds.json pilots.oldHands), the best `candidates` of them; skill = skillBase + perYear × their years at sea + up to `aptitude` (hashed) for the post; loyalty in the `loyalty` span; the fee feeDays × the post's pay × (0.5 + skill/100), into their own purse (left with their kin as they go to sea).",
+        "candidates": 3, "feeDays": 12, "skillBase": 30, "perYear": 1.4, "aptitude": 15, "loyalty": [45, 65]
+    },
     "skill": { "max": 95, "perDayAtSea": 0.12, "perVictory": 1.5 },
     "loyalty": {
         "paid": 0.4,

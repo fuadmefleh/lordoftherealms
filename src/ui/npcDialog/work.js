@@ -5,11 +5,8 @@
 // shout down the sermon (a scandal).
 import { TownJobs } from '../../systems/townJobs.js';
 import { TownWorship } from '../../systems/townWorship.js';
-import { NpcDisposition } from '../../systems/npcDisposition.js';
 import { InnerMap } from '../../world/innerMap.js';
-import { dialogState } from './shared.js';
-import { _render } from './render.js';
-import { _animateDispositionChange } from './choices.js';
+import { dialogState, _say as _sayShared } from './shared.js';
 import { Utils } from '../../core/utils.js';
 
 function _ctx() {
@@ -29,16 +26,11 @@ function _hasPlace() {
     return (InnerMap.buildings || []).some(b => b && (b.isPlayerProperty || b.isPlayerOwned));
 }
 
+/** The player says `said`; the NPC answers with what `fn(ctx)` returns (shared.js _say). */
 function _say(action, said, fn) {
     const c = _ctx();
     if (!c) return;
-    dialogState._lines.push({ speaker: 'You', text: said, isNpc: false, _action: action });
-    const res = fn(c) || { text: '…' };
-    dialogState._lines.push({ speaker: c.npc.name, icon: c.npc.icon, text: res.text || '…', isNpc: true, _action: action });
-    dialogState._lineIndex = dialogState._lines.length - 1;
-    if (res.change) _animateDispositionChange(NpcDisposition.adjustDisposition(c.npc, res.change, c.player));
-    if (res.note && c.game.ui && c.game.ui.showNotification) setTimeout(() => c.game.ui.showNotification(res.note[0], res.note[1], 'info'), 900);
-    _render();
+    _sayShared(action, said, () => fn(c) || { text: '…' });
 }
 
 /** The work and church choices for this conversation. */
@@ -90,7 +82,7 @@ export function _workChoices() {
             for (const g of (P.donate || [5, 25]).slice(0, 3)) {
                 if ((c.player.gold || 0) < g) continue;
                 out.push({
-                    icon: '🙏', label: `For the church: ${Utils.formatGold(g)} gold.`, group: 'deal', tooltip: 'Into the priest\'s hands, for the poor and the roof.',
+                    icon: '🙏', label: `For the church: ${Utils.formatGold(g)} gold.`, group: 'deal', needs: 'gesture', tooltip: 'Into the priest\'s hands, for the poor and the roof.',
                     onPick: () => _say('church_give', `Take this for the church — ${Utils.formatGold(g)} gold.`, (k) => {
                         const r = TownWorship.donate(k.player, k.world, k.settlement, g);
                         return { text: r.text, change: r.ok ? r.regard : 0 };
@@ -100,7 +92,7 @@ export function _workChoices() {
         }
         if (!_asked('church_pray')) {
             out.push({
-                icon: '🕯️', label: 'Will you pray with me?', group: 'talk', tooltip: 'A moment\'s peace.',
+                icon: '🕯️', label: 'Will you pray with me?', group: 'talk', needs: 'gesture', tooltip: 'A moment\'s peace.',
                 onPick: () => _say('church_pray', 'Will you pray with me?', (k) => { TownWorship.pray(k.player); return { text: 'Gladly. Kneel with me… There. Go with the gods.', change: 2 }; }),
             });
         }

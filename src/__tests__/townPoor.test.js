@@ -327,9 +327,11 @@ describe('housing: capacity, crowding, denser types', () => {
         const pl = { gold: 5000, name: 'Ada', financeToday: { income: {}, expenses: {} } };
         expect(Lots.buyLot(pl, world, s, { id: 'lot0', w: 6, h: 6 }).success).toBe(true);
         const g0 = pl.gold;
+        // (the quote as the market stands before the build: its timber and stone, the builders' wages)
+        const cost = Lots.tenementCost(s, 'tenement');
         const res = Lots.buildTenementOnLot(pl, world, s, 'lot0', 'tenement');
         expect(res.success).toBe(true);
-        expect(pl.gold).toBe(g0 - Lots.tenementCost(s, 'tenement'));
+        expect(pl.gold).toBeCloseTo(g0 - cost, 2);
         const b = LotBook.lot(s, 'lot0').built;
         expect(b.rooms).toBeGreaterThan(4);
         expect(b.type).toBe('tenement');
@@ -341,12 +343,14 @@ describe('housing: capacity, crowding, denser types', () => {
         world.day = b.readyDay;
         expect(TownPoor.countLots(s, world.day)).toBe(1);
         expect(TownHousing.capacity(s)).toBeGreaterThan(cap0);
-        const coin0 = pl.gold + s.economy.gold;
+        // (the town's people's purses too: its lodgers pay out of theirs, its craftsmen are paid the upkeep)
+        const purses = () => (s.folk && Array.isArray(s.folk.people) ? s.folk.people.reduce((a, p) => a + (Number(p.purse) || 0), 0) : 0);
+        const coin0 = pl.gold + s.economy.gold + purses();
         for (let i = 0; i < 60; i++) { world.day++; Lots.processDay(world, pl); }
         expect(b.lodgers.length).toBeGreaterThan(0);
-        expect(pl.gold).toBeGreaterThan(g0 - Lots.tenementCost(s, 'tenement'));
-        // (the rent moved from the town's purse to the player's: no coin made)
-        expect(pl.gold + s.economy.gold).toBeCloseTo(coin0, 2);
+        expect(pl.gold).toBeGreaterThan(g0 - cost);
+        // (the rent moved from the town's people to the player: no coin made)
+        expect(pl.gold + s.economy.gold + purses()).toBeCloseTo(coin0, 1);
         const row = Lots.holdingsView(world, pl)[0];
         expect(row.rooms).toBe(b.rooms);
         expect(row.lodgers).toBe(b.lodgers.length);

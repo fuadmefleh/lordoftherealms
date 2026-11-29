@@ -65,14 +65,14 @@ describe('coin in systems g–l closes', () => {
         closed(m);
     });
 
-    it("a relic's hoard of old coin is booked as found", () => {
+    it("a reforged relic's gifts come out of a town's purse, not booked as found", () => {
         LegendaryArtifacts.initialize(g.player);
         const a = LegendaryArtifacts._getDefinitions().find(x => x && x.reforgeRewards && x.reforgeRewards.gold > 0);
         if (!a) return; // (no artifact pays gold in this data)
         g.player.artifacts.fragments[a.id] = a.fragmentsRequired;
         const m = measure(g.world, g.player, () => LegendaryArtifacts.reforgeArtifact(g.player, a.id, g.world));
         expect(m.result.success).toBe(true);
-        expect(m.booked).toBeCloseTo(a.reforgeRewards.gold, 2);
+        expect(m.booked).toBeCloseTo(0, 2);
         closed(m);
     });
 

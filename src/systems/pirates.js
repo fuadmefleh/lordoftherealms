@@ -61,22 +61,23 @@ import { Underworld } from './underworld.js';
 import { Ledger } from './ledger.js';
 import { Cartography } from './cartography.js';
 import { Economy } from '../world/economy.js';
+import { SettlementMarket } from '../world/settlementMarket.js';
+import { RoverBands } from './roverBands.js';
+import { SeaWrecks } from './seaWrecks.js';
 import { MoneySupply } from '../world/moneySupply.js';
 
 // -- Coin at sea (2026-11) --
-// Rovers' strongboxes and havens' hoards are coin at sea, outside every
-// realm's purses: coin that goes to the rovers leaves the world (booked
-// lost), coin won from them comes into it (booked found). A named captain's
-// takings (cap.loot) are counted coin (systems/coinCensus.js, at sea): what
-// they take from the player goes into it and what is won back comes out of
-// it, unbooked. A merchant's strongbox, a
+// Rovers' strongboxes and havens' hoards are the bands' takings — a
+// captain's cap.loot, the nameless rovers' rovers.loot, what a band left at
+// its haven (haven.band.loot): counted coin at sea (systems/coinCensus.js).
+// What they take or are paid goes into it; what is won from them, a ransom,
+// a haven's hoard, comes out of it, as far as it holds — moved, unbooked,
+// never from the sea's keeping. Coin a sea event finds is coin that went
+// down in those waters, and coin lost there goes down (systems/seaWrecks.js
+// sinkCoin / takeCoin). A merchant's strongbox, a
 // broker's price and passengers' ransoms are a port's coin: drawn from the
 // nearest town's purse. Hunters' bribes go ashore with them; fines to the crown.
 const _r2 = v => Math.round(v * 100) / 100;
-/** Coin to the nameless rovers: into the sea's keeping (MoneySupply.seaLost, counted coin). */
-function _toSea(world, amount) { if (amount > 0) MoneySupply.seaLost(world, _r2(amount)); }
-/** Coin won from the rovers: out of the sea's keeping, past that booked found (MoneySupply.seaFound). */
-function _fromSea(world, amount) { if (amount > 0) MoneySupply.seaFound(world, _r2(amount), 'pirates'); }
 /** Coin out of the nearest port's purse (as much as it holds): -> what was paid. */
 function _fromPort(world, player, amount) {
     if (!(amount > 0)) return 0;
@@ -110,7 +111,7 @@ const DEFAULTS = {
     karma: { victory: 2, spare: 3, hang: -1, press: -1, sinkMerchant: -10, ransomPassengers: -3 },
     press: { share: [0.25, 0.5], morale: -8 },
     prizeCrew: 2,
-    merchant: { strength: [3, 15], gold: [50, 300], cargoUnits: [3, 10], escortChance: 0.2, escortStrength: [6, 14] },
+    merchant: { strength: [3, 15], gold: [50, 300], cargoUnits: [3, 10], escortChance: 0.2, escortStrength: [6, 14], minCrew: 2, crewLoss: 0.25, pressShare: 0.5 },
     infamy: {
         piracy: 10, witnesses: 8, sunk: 2, ransom: 6, prize: 5, falseColours: -3,
         decayPerDay: 0.4, portDecayPerDay: 1.2, max: 100,
@@ -118,7 +119,7 @@ const DEFAULTS = {
     },
     hunters: { strength: [14, 30], perInfamy: 0.35, finePerInfamy: 8, bribePerInfamy: 5, surrenderInfamy: -20, beatInfamy: 6 },
     vengeance: { chance: 0.03, regardBelow: -30, cooldownDays: 10 },
-    haven: { lootPerStrength: [8, 14], renown: 10, spotChance: 0.5 },
+    haven: { quietShare: 0.6, renown: 10, spotChance: 0.5 },
 };
 
 const _num = (v, d = 0) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
@@ -212,7 +213,7 @@ export const Pirates = {
 
     _blank() {
         return {
-            captains: [], havens: null, infamy: 0, used: [], succ: 0, nextSuccessorDay: null,
+            captains: [], havens: null, rovers: null, infamy: 0, used: [], succ: 0, nextSuccessorDay: null,
             lastHunterDay: -999, lastVengeanceDay: -999, log: [],
             stats: { captainsTaken: 0, captainsHanged: 0, ransoms: 0, prizes: 0, merchantsTaken: 0, merchantsSunk: 0, huntersBeaten: 0, havensRaided: 0 },
         };
@@ -353,9 +354,9 @@ export const Pirates = {
             };
             st.succ++;
         }
-        st.used.push(tpl.id);
         const havens = st.havens || [];
-        const haven = havens.length ? havens[_hash(seed, 'hv', tpl.id) % havens.length] : null;
+        // (a haven where what is left of a band waits for a captain comes first — systems/roverBands.js)
+        const haven = havens.find(h => h && h.band && (h.band.ships >= 1 || h.band.crew >= 1)) || (havens.length ? havens[_hash(seed, 'hv', tpl.id) % havens.length] : null);
         const cap = {
             id: tpl.id, name: tpl.name, epithet: tpl.epithet || '', icon: tpl.icon || '🏴‍☠️',
             shipName: tpl.shipName || 'Nameless', shipType: tpl.shipType || 'sloop',
@@ -363,7 +364,21 @@ export const Pirates = {
             temperament: tpl.temperament || 'greedy', havenId: haven ? haven.id : null,
             status: 'at_large', regard: 0, met: 0, beaten: 0, beatYou: 0, spared: 0, ransomed: 0, escaped: 0,
             loot: 0, lastMetDay: null, since: day, memory: [],
+            crew: 0, ships: 0, hold: {},
         };
+        // (a real band: what is left at the haven, men signed on out of the nearest port, a hull cut out of its fleet — systems/roverBands.js)
+        const B = RoverBands.config();
+        RoverBands.inherit(st, cap);
+        if (cap.crew < Math.round(cap.strength * B.crewPerStrength)) RoverBands.recruit(world, st, cap, Math.round(cap.strength * B.crewPerStrength) - cap.crew);
+        if (cap.ships < 1) RoverBands.stealHull(world, st, cap);
+        if (cap.ships < 1 || cap.crew < B.minCrew) {
+            // (no hull or no men to be had: no captain yet — what was gathered waits at the haven)
+            if (haven) haven.band = { crew: cap.crew, ships: cap.ships, hold: cap.hold, loot: _num(cap.loot) };
+            else { const r = RoverBands.nameless(st); r.crew += cap.crew; r.ships += cap.ships; r.loot = _r2(_num(r.loot) + _num(cap.loot)); }
+            return null;
+        }
+        cap.strength = Math.max(1, Math.min(cap.strength, Math.floor(cap.crew / B.crewPerStrength)));
+        st.used.push(tpl.id);
         st.captains.push(cap);
         return cap;
     },
@@ -419,10 +434,16 @@ export const Pirates = {
         const cfg = Pirates.config();
         const st = Pirates.ensure(player, world);
         const day = _day(world);
+        // The bands: men signed on, hulls cut out, plunder fenced; a captain's strength held to their men (systems/roverBands.js)
         for (const c of st.captains) {
-            if (c.status === 'at_large') c.strength = Math.min(cfg.maxStrength, Math.round((c.strength + cfg.growthPerDay) * 100) / 100);
+            if (c.status === 'at_large' || c.status === 'ashore') {
+                RoverBands.tick(world, st, c, cfg.growthPerDay, cfg.maxStrength);
+                c.strength = Math.round(c.strength * 100) / 100;
+                if (c.status === 'ashore' && c.ships >= 1) c.status = 'at_large';
+            } else RoverBands.remnant(st, c);
         }
-        if (Pirates.atLarge(player).length < cfg.activeCaptains) {
+        RoverBands.tick(world, st, RoverBands.nameless(st));
+        if (st.captains.filter(c => c.status === 'at_large' || c.status === 'ashore').length < cfg.activeCaptains) {
             if (st.nextSuccessorDay == null) st.nextSuccessorDay = day + _roll(cfg.successorDays);
             else if (day >= st.nextSuccessorDay) {
                 const cap = Pirates._spawnCaptain(st, world);
@@ -505,10 +526,13 @@ export const Pirates = {
         };
     },
 
-    _anonPirates() {
+    /** The nameless rovers, if they have a hull and the men to sail her (else null: none at sea). */
+    _anonPirates(st = null) {
         const data = DataLoader.ships || {};
         const ps = data.pirateStrength || { min: 8, max: 30 };
-        const s = _roll([ps.min, ps.max - 1]);
+        const most = st ? RoverBands.namelessStrength(st) : 0;
+        if (!(most > 0)) return null;
+        const s = Math.max(1, Math.min(most, _roll([ps.min, ps.max - 1])));
         return { type: 'pirate', captainId: null, name: 'a nameless rover', epithet: '', icon: '🏴‍☠️', shipName: 'an unmarked sloop', shipType: 'sloop', temperament: 'greedy', strength: s, str0: s, speed: Pirates._typeSpeed('sloop') };
     },
 
@@ -558,14 +582,17 @@ export const Pirates = {
             const miss = Math.max(0.2, (1 - cfg.find.hunt) - cfg.find.lookout * _num(fx.explorationBonus));
             if (Utils.random() < miss) return { done: true, notification: { title: '🌊 Empty Seas', body: 'You patrol the waters but sight no black flag today.', type: 'info' } };
             const cap = Pirates._pickCaptain(player, world);
-            const enemy = cap ? Pirates._captainEnemy(cap) : Pirates._anonPirates();
+            const enemy = cap ? Pirates._captainEnemy(cap) : Pirates._anonPirates(Pirates.state(player));
+            if (!enemy) return { done: true, notification: { title: '🌊 Empty Seas', body: 'You patrol the waters but sight no black flag today.', type: 'info' } };
             if (cap) Pirates._sighted(cap, player, world);
             return { state: { ...base, kind: 'hunt', phase: 'sighting', enemy } };
         }
         if (activity === 'prey') {
             const miss = Math.max(0.15, (1 - cfg.find.prey) - cfg.find.lookout * _num(fx.explorationBonus));
             if (Utils.random() < miss) return { done: true, notification: { title: '🌊 No Prey', body: 'You lurk the shipping lanes but no fat merchantman appears.', type: 'info' } };
-            return { state: { ...base, kind: 'prey', phase: 'prey_sighting', enemy: Pirates._merchantEnemy(player, world) } };
+            const prey = Pirates._merchantEnemy(player, world);
+            if (!prey) return { done: true, notification: { title: '🌊 No Prey', body: 'You lurk the shipping lanes but no fat merchantman appears.', type: 'info' } };
+            return { state: { ...base, kind: 'prey', phase: 'prey_sighting', enemy: prey } };
         }
         return { success: false, message: 'Unknown sea activity.' };
     },
@@ -579,11 +606,26 @@ export const Pirates = {
         const good = goods.length ? goods[Utils.randInt(0, goods.length - 1)] : null;
         const escort = Utils.random() < M.escortChance;
         const str = _roll(M.strength) + (escort ? _roll(M.escortStrength) : 0);
+        // (her hold was loaded out of the nearest port's stores: no more of it than they hold — taken from them if she is robbed)
+        let units = good ? _roll(M.cargoUnits) : 0;
+        const from = world ? Ships.portsNear(world, player.q, player.r, { limit: 1, here: true })[0] : null;
+        if (good && from) units = Math.min(units, SettlementMarket.available(from.settlement, good.id));
+        // (she is one of her port's own ships: a port with none out has no merchantman on the lanes)
+        const fleet = from ? Ships.portFleet(world, from.q, from.r) : null;
+        if (world && (!fleet || fleet.n < 1)) return null;
+        const name = names[Utils.randInt(0, names.length - 1)];
+        const shipType = Utils.random() < 0.5 ? 'cog' : 'caravel';
+        // (her hands are her port's sailors: as many as she wants and its pool can give — none to be had, she lies in harbour)
+        const want = Math.max(1, _num((Ships.getShipType(shipType) || {}).crewRequired, 8));
+        const pool = world && from ? Ships.sailorsAt(world, from.q, from.r) : null;
+        const crew = world ? Math.min(want, pool ? pool.n : 0) : want;
+        if (world && crew < Math.min(want, Math.max(1, _num(M.minCrew, 2)))) return null;
         return {
-            type: 'merchant', captainId: null, name: names[Utils.randInt(0, names.length - 1)], epithet: '', icon: '⛵',
-            shipName: '', shipType: Utils.random() < 0.5 ? 'cog' : 'caravel', temperament: 'merchant',
+            type: 'merchant', captainId: null, name, epithet: '', icon: '⛵',
+            shipName: '', shipType, temperament: 'merchant', crew,
             strength: str, str0: str, speed: Pirates._typeSpeed('cog'), escort,
-            gold: _roll(M.gold), cargo: good ? { [good.id]: _roll(M.cargoUnits) } : {},
+            gold: _roll(M.gold), cargo: good && units > 0 ? { [good.id]: units } : {},
+            fromQ: from ? from.q : null, fromR: from ? from.r : null,
             realm: realm || null, flag: (k && k.name) || 'no realm',
         };
     },
@@ -756,9 +798,9 @@ export const Pirates = {
             }
             case 'aftermath_crew': {
                 out.text = `${e.name}'s crew have thrown down their arms. ${e.captainId ? `${e.name} stands before you in chains.` : ''}`;
-                const ransom = Pirates._ransomAmount(e);
+                const ransom = Math.min(Pirates._ransomAmount(e), Pirates._ransomPurse(Pirates.state(player), e));
                 const bounty = Math.round(e.str0 * Pirates.config().bountyPerStrength);
-                out.options.push(opt('ransom', '💰', 'Hold the captain for ransom', 'Their haven pays — and so you learn where it lies. They go free, and remember.', null, { cost: `~${Utils.formatGold(ransom)} gold`, odds: false }));
+                out.options.push(opt('ransom', '💰', 'Hold the captain for ransom', 'Their haven pays — and so you learn where it lies. They go free, and remember.', null, { cost: `~${Utils.formatGold(ransom)} gold`, odds: false, can: ransom >= 1, reason: ransom >= 1 ? '' : 'No one has the coin to ransom them' }));
                 out.options.push(opt('hang', '⚖️', 'Hand them to the crown', `The bounty (~${Utils.formatGold(bounty)} gold) and renown; the gallows for them.`, null, { odds: false }));
                 out.options.push(opt('press', '⛓️', 'Press the crew into yours', 'Sailors for your ship; their captain set adrift, humiliated.', null, { odds: false }));
                 out.options.push(opt('spare', '🕊️', 'Let them go with their lives', 'Mercy is remembered at sea.', null, { odds: false }));
@@ -766,7 +808,7 @@ export const Pirates = {
             }
             case 'aftermath_ship': {
                 out.text = `The ${e.shipName || 'ship'} is yours to dispose of.`;
-                const why = Pirates._prizeReason(player, ship);
+                const why = Pirates._prizeReason(player, ship, e, world);
                 const sale = Math.round(e.str0 * Pirates.config().prizeSalePerStrength * 0.6);
                 out.options.push(opt('prize', '⚓', 'Seize her as a prize', 'She joins your fleet: a prize crew sails her to the nearest port.', null, { can: !why, reason: why || '', odds: false }));
                 out.options.push(opt('sell', '💰', 'Sell her to a prize broker', 'Gold now, at a broker\'s price.', null, { cost: `+${Utils.formatGold(sale)} gold`, odds: false }));
@@ -778,7 +820,7 @@ export const Pirates = {
                 out.text = `${e.name} has struck. Her master waits on deck, hat in hand.`;
                 const cargoText = Object.entries(e.cargo || {}).map(([id, n]) => `${n} ${id}`).join(', ') || 'little';
                 out.lines.push(`Her strongbox: ~${Utils.formatGold(e.gold)} gold. Her hold: ${cargoText}.`);
-                const why = Pirates._prizeReason(player, ship);
+                const why = Pirates._prizeReason(player, ship, e, world);
                 out.options.push(opt('plunder', '📦', 'Plunder her and let her go', 'Gold and cargo; her crew will talk in port.', null, { odds: false }));
                 out.options.push(opt('ransom', '💰', 'Ransom the passengers too', 'More gold, more talk, more infamy.', null, { odds: false }));
                 out.options.push(opt('prize', '⚓', 'Take the ship herself', 'Plunder, and she joins your fleet; her crew in the boats.', null, { can: !why, reason: why || '', odds: false }));
@@ -805,7 +847,16 @@ export const Pirates = {
         return Math.round(e.str0 * Pirates.config().ransomPerStrength);
     },
 
-    _prizeReason(player, ship) {
+    _prizeReason(player, ship, e = null, world = null) {
+        // (the hull herself must be there to take: the band's, or her port's own ship)
+        if (e && e.type === 'pirate') {
+            const b = RoverBands.of(Pirates.state(player), e.captainId);
+            if (!b || b.ships < 1) return 'Their hull is not yours to take';
+        }
+        if (e && e.type === 'merchant' && world && Number.isFinite(e.fromQ)) {
+            const f = Ships.portFleet(world, e.fromQ, e.fromR);
+            if (!f || f.n < 1) return 'She is not yours to take';
+        }
         const full = Ships.fleetLimitReason(player);
         if (full) return full;
         const need = Pirates.config().prizeCrew;
@@ -896,7 +947,8 @@ export const Pirates = {
                 if (choice === 'buy_haven' && cap) {
                     if (_num(player.gold) < price) return { invalid: true, notification: { title: 'Purse Too Light', body: `They want ${Utils.formatGold(price)} gold.`, type: 'error' } };
                     player.gold -= price;
-                    _toSea(world, price);
+                    // (the bearing's price goes into the captain's takings: counted coin)
+                    cap.loot = _r2(_num(cap.loot) + price);
                     Ledger.record(player, 'seaFines', -price);
                     const h = Pirates.haven(player, cap.havenId);
                     if (h) h.known = true;
@@ -906,8 +958,8 @@ export const Pirates = {
                 if (choice === 'tribute') {
                     if (_num(player.gold) < price) return { invalid: true, notification: { title: 'Purse Too Light', body: `They want ${Utils.formatGold(price)} gold.`, type: 'error' } };
                     player.gold -= price;
-                    // (into the captain's takings — counted coin — else to the rovers at large)
-                    if (!cap) _toSea(world, price);
+                    // (into the captain's takings — counted coin — else the nameless rovers')
+                    if (!cap) { const nb = RoverBands.nameless(Pirates.state(player)); nb.loot = _r2(nb.loot + price); }
                     Ledger.record(player, 'seaFines', -price);
                     if (cap) {
                         cap.regard = Math.min(100, cap.regard + 10);
@@ -1041,12 +1093,15 @@ export const Pirates = {
         Quests.track(player, 'raiders_defeated');
         Quests.track(player, 'pirates_defeated');
         Traits.recordDeed(player, 'seafaring', 2);
-        const loot = Math.round(e.str0 * _roll(cfg.plunderPerStrength));
         const cap = e.captainId ? Pirates.captain(player, e.captainId) : null;
-        const hoard = cap ? Math.max(0, _num(cap.loot)) : 0;
+        // (their dead: out of the band's men — systems/roverBands.js)
+        const band = RoverBands.of(Pirates.state(player), e.captainId);
+        RoverBands.casualties(band);
+        // (their strongbox is the band's takings — counted coin at sea, moved, not booked: the
+        // nameless rovers' as far as plunderPerStrength of it, a captain's all they had put by)
+        const loot = RoverBands.takeLoot(band, Math.round(e.str0 * _roll(cfg.plunderPerStrength)));
+        const hoard = cap ? RoverBands.takeLoot(cap, _num(cap.loot)) : 0;
         player.gold = _num(player.gold) + loot + hoard;
-        // (the strongbox is coin at sea, found; the captain's takings were counted coin)
-        _fromSea(world, loot);
         Ledger.record(player, 'plunder', loot + hoard);
         player.karma = _num(player.karma) + cfg.karma.victory;
         player.renown = _num(player.renown) + cfg.renown.victory;
@@ -1054,11 +1109,10 @@ export const Pirates = {
         ship.condition = Math.max(5, ship.condition - dmg);
         if (cap) {
             cap.beaten++;
-            cap.loot = 0;
             cap.status = 'taken';
             Pirates._remember(cap, world, 'was beaten by you');
         }
-        log.push(`🏆 Victory! ${loot + hoard} gold from their strongbox${hoard ? ` (with ${hoard} they had taken from you)` : ''}. +${cfg.renown.victory} renown, +${cfg.karma.victory} karma.`);
+        log.push(`🏆 Victory! ${loot + hoard > 0 ? `${loot + hoard} gold from their strongbox${hoard ? ` (${hoard} of it their takings)` : ''}` : 'Their strongbox was empty'}. +${cfg.renown.victory} renown, +${cfg.karma.victory} karma.`);
         return { state: { ...state, log, phase: 'aftermath_crew' } };
     },
 
@@ -1077,7 +1131,8 @@ export const Pirates = {
             const taken = Math.min(_num(player.gold), Math.floor(_num(player.gold) * Utils.randFloat(0.1, 0.25)));
             if (taken > 0) {
                 player.gold -= taken;
-                if (!cap) _toSea(world, taken);
+                // (the nameless rovers' takings are counted coin at sea too: seaRoving.rovers.loot)
+                if (!cap) { const nb = RoverBands.nameless(Pirates.state(player)); nb.loot = _r2(nb.loot + taken); }
                 Ledger.record(player, 'robbery', -taken);
                 body += ` They took ${taken} gold from your cabin.`;
             }
@@ -1106,7 +1161,14 @@ export const Pirates = {
         const H = Pirates.config().hunters;
         const fine = Pirates.fineAmount(player);
         const cargo = Object.entries(ship.cargo || {}).filter(([, n]) => n > 0).map(([id, n]) => `${n} ${id}`).join(', ');
+        // (the hunters' prize court lands her hold in their realm's nearest port, its worth to the crown — Ships._seizedGoodsAshore)
+        const seized = { ...(ship.cargo || {}) };
         ship.cargo = {};
+        if (ship.lots) ship.lots = {};
+        if (world) {
+            const kid = state && state.enemy && state.enemy.realm != null ? state.enemy.realm : Underworld._nearestKingdom(world, player.q, player.r);
+            Ships._seizedGoodsAshore(world, kid, player.q, player.r, seized);
+        }
         if (_num(player.gold) >= fine) {
             player.gold -= fine;
             // (the crown's fine: into the nearest realm's chests, else spent in the port)
@@ -1165,9 +1227,11 @@ export const Pirates = {
             Pirates._remember(cap, world, memory);
         };
         if (choice === 'ransom') {
-            const gold = Math.round(Pirates._ransomAmount(e) * Utils.randFloat(0.8, 1.2));
+            // (the ransom is paid by their own: the captain's takings, what their haven holds, the captains who sail from it; the nameless rovers' takings)
+            const asked = Math.round(Pirates._ransomAmount(e) * Utils.randFloat(0.8, 1.2));
+            const gold = Pirates._payRansom(st, e, asked);
+            if (!(gold >= 1)) return { invalid: true, notification: { title: 'No Ransom', body: `No one will pay for ${e.name}: their haven has nothing put by.`, type: 'error' } };
             player.gold = _num(player.gold) + gold;
-            _fromSea(world, gold);
             Ledger.record(player, 'ransoms', gold);
             st.stats.ransoms++;
             Traits.recordDeed(player, 'greed', 1);
@@ -1194,6 +1258,7 @@ export const Pirates = {
             if (realm && player.reputation) player.reputation[realm] = _num(player.reputation[realm]) + 3;
             if (cap) {
                 cap.status = 'hanged';
+                // (what is left of the band goes back to the haven at the day's end: RoverBands.remnant)
                 st.stats.captainsHanged++;
                 Pirates._log(st, world, `${cap.name} ${cap.epithet} was handed to the crown and hanged.`);
                 // Their crews remember who brought the captain to the gallows
@@ -1206,7 +1271,9 @@ export const Pirates = {
             Ships._ensureCrew(ship);
             const need = Ships.getShipEffectiveStats(ship).crewRequired;
             const theirs = Math.max(2, Math.round(e.str0 / 2));
-            const n = Math.max(0, Math.min(need - ship.crew, Math.round(theirs * Utils.randFloat(cfg.press.share[0], cfg.press.share[1]))));
+            // (pressed out of the band's own men: no more than it has — systems/roverBands.js)
+            const want = Math.max(0, Math.min(need - ship.crew, Math.round(theirs * Utils.randFloat(cfg.press.share[0], cfg.press.share[1]))));
+            const n = RoverBands.press(RoverBands.of(st, e.captainId), want);
             ship.crew += n;
             Ships._setMorale(ship, ship.morale + cfg.press.morale);
             player.karma = _num(player.karma) + cfg.karma.press;
@@ -1229,13 +1296,20 @@ export const Pirates = {
         const cap = e.captainId ? Pirates.captain(player, e.captainId) : null;
         const lead = (state.log || []).slice(-1)[0] || '';
         if (choice === 'prize') {
-            const why = Pirates._prizeReason(player, ship);
+            const why = Pirates._prizeReason(player, ship, e, world);
             if (why) return { invalid: true, notification: { title: 'No Prize', body: why, type: 'error' } };
+            // (her hull is the band's: one fewer for them — systems/roverBands.js)
+            RoverBands.loseShip(RoverBands.of(Pirates.state(player), e.captainId));
             const prize = Pirates._takePrize(player, world, ship, e);
             if (cap && cap.status === 'at_large') cap.strength = Math.max(4, Math.round(cap.strength * 0.5));
             return end('⚓ A Prize!', `${lead} The ${prize.name} is yours: a prize crew sails her to ${prize.dockedAt}.`, 'success');
         }
         if (choice === 'sell') {
+            // (the band's hull, sold to a broker of the nearest port: she joins its fleet, his coin out of its purse)
+            const band = RoverBands.of(Pirates.state(player), e.captainId);
+            if (!band || band.ships < 1) return { invalid: true, notification: { title: 'No Prize', body: 'Their hull is not yours to sell.', type: 'error' } };
+            RoverBands.loseShip(band);
+            if (world) Ships._hullToPort(world, player.q, player.r, { typeId: e.shipType, name: e.shipName });
             const sale = _fromPort(world, player, Math.round(e.str0 * cfg.prizeSalePerStrength * 0.6));
             player.gold = _num(player.gold) + sale;
             Ledger.record(player, 'plunder', sale);
@@ -1243,6 +1317,8 @@ export const Pirates = {
             return end('💰 Prize Sold', `${lead} A broker's agent takes the ${e.shipName || 'ship'} off your hands for ${Utils.formatGold(sale)} gold.`, 'success');
         }
         if (choice === 'scuttle') {
+            // (burned to the waterline: the band's hull is gone)
+            RoverBands.loseShip(RoverBands.of(Pirates.state(player), e.captainId));
             player.renown = _num(player.renown) + cfg.renown.scuttle;
             if (cap && cap.status === 'at_large') cap.strength = Math.max(3, Math.round(cap.strength * 0.4));
             return end('🔥 Scuttled', `${lead} You burn the ${e.shipName || 'ship'} to the waterline. +${cfg.renown.scuttle} renown.`, 'success');
@@ -1280,6 +1356,78 @@ export const Pirates = {
         return prize;
     },
 
+    /** The bands who would pay for a captive: the captain, what their haven holds, the captains who sail from it; for a nameless rover, the nameless rovers. */
+    _ransomBands(st, e) {
+        const cap = e && e.captainId ? (st.captains || []).find(c => c.id === e.captainId) : null;
+        if (!cap) return [RoverBands.nameless(st)];
+        const out = [RoverBands.band(cap)];
+        const h = (st.havens || []).find(x => x.id === cap.havenId);
+        if (h && h.band && typeof h.band === 'object') out.push(RoverBands.band(h.band));
+        for (const c of st.captains || []) if (c && c !== cap && c.havenId === cap.havenId && (c.status === 'at_large' || c.status === 'ashore')) out.push(RoverBands.band(c));
+        return out;
+    },
+
+    /** Whole coin the captive's people have to pay with. */
+    _ransomPurse(st, e) {
+        return Pirates._ransomBands(st, e).reduce((a, b) => a + Math.floor(Math.max(0, _num(b.loot)) + 1e-9), 0);
+    },
+
+    /** Up to `asked` out of their takings, in that order. → paid. */
+    _payRansom(st, e, asked) {
+        let left = Math.max(0, Math.floor(asked));
+        let paid = 0;
+        for (const b of Pirates._ransomBands(st, e)) {
+            if (left <= 0) break;
+            const k = RoverBands.takeLoot(b, left);
+            paid += k;
+            left -= k;
+        }
+        return paid;
+    },
+
+    /**
+     * A merchantman's hands when she is taken (her port's sailors, e.crew):
+     * if she fought, crewLoss of them die; sunk, the sea's survivorShare of
+     * the living are adrift (systems/seaWrecks.js) and the rest drown; taken
+     * as a prize, pressShare of the living are pressed to sail her (into her
+     * empty berths) and the rest row for the nearest port's pool (no port
+     * there: adrift); plundered or ransomed, the living sail on. The dead and
+     * the men who will not sail her home come out of her home port's pool.
+     * → { crew, dead, pressed, ashore, adrift, town }
+     */
+    _merchantHands(world, player, state, e, choice, prize = null) {
+        const out = { crew: 0, dead: 0, pressed: 0, ashore: 0, adrift: 0, town: null };
+        if (!world || !e || !Number.isFinite(e.fromQ)) return out;
+        const M = Pirates.config().merchant;
+        const home = Ships.sailorsAt(world, e.fromQ, e.fromR);
+        const crew = Math.max(0, Math.min(Math.floor(_num(e.crew)), home ? home.n : 0));
+        out.crew = crew;
+        if (!crew) return out;
+        let dead = state && state.bloodless ? 0 : Math.floor(crew * _num(M.crewLoss, 0.25));
+        const living = crew - dead;
+        const gone = choice === 'sink' || choice === 'prize' ? crew : dead;
+        Ships._takeSailors(world, e.fromQ, e.fromR, gone);
+        const q = player.q, r = player.r;
+        if (choice === 'sink') {
+            out.adrift = SeaWrecks.sinkHands(world, q, r, living, e.name);
+            dead += living - out.adrift;
+        } else if (choice === 'prize') {
+            if (prize) {
+                const st = Ships.getShipType(prize.typeId);
+                const open = Math.max(0, _num(st && st.crewRequired) - _num(prize.crew));
+                out.pressed = Math.min(open, Math.floor(living * _num(M.pressShare, 0.5)));
+                prize.crew = _num(prize.crew) + out.pressed;
+            }
+            const rest = living - out.pressed;
+            const o = {};
+            out.ashore = Ships._returnSailors(world, q, r, rest, o);
+            out.town = o.town || null;
+            if (out.ashore < rest) out.adrift = SeaWrecks.castAdrift(world, q, r, rest - out.ashore, e.name);
+        }
+        out.dead = SeaWrecks.killed(world, dead);
+        return out;
+    },
+
     _merchantFate(player, world, state, ship, choice, end) {
         const cfg = Pirates.config();
         const st = Pirates.state(player);
@@ -1290,7 +1438,7 @@ export const Pirates = {
         const fx = Ships.getShipEffectiveStats(ship).effects || {};
         if (!['plunder', 'ransom', 'prize', 'sink'].includes(choice)) return { invalid: true };
         if (choice === 'prize') {
-            const why = Pirates._prizeReason(player, ship);
+            const why = Pirates._prizeReason(player, ship, e, world);
             if (why) return { invalid: true, notification: { title: 'No Prize', body: why, type: 'error' } };
         }
         // The strongbox and the hold
@@ -1300,7 +1448,11 @@ export const Pirates = {
         Ledger.record(player, 'piracy', gold);
         const taken = {};
         const left = {};
-        for (const [id, n] of Object.entries(e.cargo || {})) {
+        // (her hold is goods out of the port she sailed from: what is taken, or goes down with her, or is sailed off as a prize, leaves its stores)
+        const home = world && Number.isFinite(e.fromQ) ? world.getTile(e.fromQ, e.fromR) : null;
+        const fromStores = (id, n) => (home && home.settlement ? Math.floor(SettlementMarket.take(home.settlement, id, n) + 1e-9) : n);
+        for (const [id, n0] of Object.entries(e.cargo || {})) {
+            const n = fromStores(id, n0);
             const room = Math.max(0, Ships.getCargoFree(ship));
             const k = Math.min(room, n);
             if (k > 0) {
@@ -1321,6 +1473,10 @@ export const Pirates = {
         let infamy = I.piracy + (state.disguised ? I.falseColours : 0);
         let witnesses = true;
         let extra = '';
+        // (let go, she sails on with what you left her and sells it where she was bound: back into the stores)
+        if ((choice === 'plunder' || choice === 'ransom') && home && home.settlement) {
+            for (const [id, n] of Object.entries(left)) SettlementMarket.add(home.settlement, id, n);
+        }
         if (choice === 'ransom') {
             const r = _fromPort(world, player, Math.round(e.gold * Utils.randFloat(0.4, 0.8)));
             player.gold += r;
@@ -1329,16 +1485,33 @@ export const Pirates = {
             infamy += I.ransom;
             extra = ` Her passengers' families will pay ${r} gold more.`;
         } else if (choice === 'prize') {
+            // (she is one of her port's own ships: out of its fleet)
+            if (world && Number.isFinite(e.fromQ)) Ships._hullFromPort(world, e.fromQ, e.fromR);
             const prize = Pirates._takePrize(player, world, ship, { ...e, shipName: e.name });
+            // (what did not fit in your hold is still in hers)
+            for (const [id, n] of Object.entries(left)) prize.cargo[id] = _num(prize.cargo[id]) + n;
             infamy += I.prize;
-            extra = ` She joins your fleet as the ${prize.name}, sailed to ${prize.dockedAt || 'a quiet anchorage'}; her crew row for shore.`;
+            const h = Pirates._merchantHands(world, player, state, e, 'prize', prize);
+            const fate = [h.dead ? `${h.dead} of her hands dead` : '', h.pressed ? `${h.pressed} pressed to sail her` : '',
+                h.ashore ? `${h.ashore} row for ${h.town || 'shore'}` : '', h.adrift ? `${h.adrift} adrift in her boat` : ''].filter(Boolean).join(', ');
+            extra = ` She joins your fleet as the ${prize.name}, sailed to ${prize.dockedAt || 'a quiet anchorage'}${fate ? `; ${fate}` : ''}.`;
         } else if (choice === 'sink') {
             witnesses = false;
             infamy = I.sunk;
             player.karma += cfg.karma.sinkMerchant;
             Traits.recordDeeds(player, { cruelty: 3 });
             st.stats.merchantsSunk++;
-            extra = ' She goes down with all hands. No one will tell of it — but you will remember.';
+            // (her hull out of her port's fleet, what was left in her hold to the bottom — systems/seaWrecks.js)
+            if (world && Number.isFinite(e.fromQ)) Ships._hullFromPort(world, e.fromQ, e.fromR);
+            if (world) SeaWrecks.sink(world, player.q, player.r, left);
+            // (her hands: the dead die, a few cling to the wreckage — adrift for a passing ship, or drowned)
+            const h = Pirates._merchantHands(world, player, state, e, 'sink');
+            extra = h.adrift
+                ? ` She goes down; ${h.adrift} of her hands cling to the wreckage, and the sea has the rest. No one will tell of it — unless someone picks them up.`
+                : ' She goes down with all hands. No one will tell of it — but you will remember.';
+        } else {
+            // (plundered or ransomed, she sails on: her dead out of her port's men)
+            Pirates._merchantHands(world, player, state, e, choice);
         }
         if (witnesses) infamy += I.witnesses;
         Pirates.addInfamy(player, infamy);
@@ -1458,12 +1631,36 @@ export const Pirates = {
         const st = Pirates.state(player);
         const h = Pirates.haven(player, state.havenId);
         const caps = Pirates.atLarge(player).filter(c => c.havenId === state.havenId);
-        const found = Math.round(state.enemy.str0 * _roll(cfg.haven.lootPerStrength) * (state.quiet ? 0.6 : 1));
-        // (the hoard holds what its captains had taken too: counted coin, it comes out of their takings)
-        const takings = caps.reduce((a, c) => a + Math.max(0, _num(c.loot)), 0);
-        const loot = _r2(found + takings);
+        // The hoard is the bands' own (systems/roverBands.js): the takings and
+        // holds of the captains who sail from here (at large or ashore), what
+        // a hanged captain's men left here (haven.band), and the nameless
+        // rovers' if this is their haven. Slipping in by night, you get away
+        // with haven.quietShare of it. Their coin is counted coin at sea:
+        // moved, not booked; their goods go into your hold as far as it has
+        // room, the rest stays. Storming it kills battleLoss of the men there.
+        const share = state.quiet ? _num(cfg.haven.quietShare, 0.6) : 1;
+        const bands = st.captains.filter(c => c && c.havenId === state.havenId && (c.status === 'at_large' || c.status === 'ashore')).map(c => RoverBands.band(c));
+        if (h && h.band && typeof h.band === 'object') bands.push(RoverBands.band(h.band));
+        const nb = RoverBands.nameless(st);
+        if (nb && nb.havenId === state.havenId) bands.push(nb);
+        let loot = 0, dead = 0;
+        const goods = {};
+        for (const b of bands) {
+            loot += RoverBands.takeLoot(b, _r2(_num(b.loot) * share));
+            for (const [id, n0] of Object.entries(b.hold || {})) {
+                const want = Math.floor(_num(n0) * share);
+                const k = Math.min(want, Math.max(0, Math.floor(Ships.getCargoFree(ship))));
+                if (!(k > 0)) continue;
+                if (!ship.cargo) ship.cargo = {};
+                ship.cargo[id] = _num(ship.cargo[id]) + k;
+                b.hold[id] = _r2(_num(b.hold[id]) - k);
+                if (!(b.hold[id] > 0.001)) delete b.hold[id];
+                goods[id] = _num(goods[id]) + k;
+            }
+            if (!state.quiet) dead += RoverBands.casualties(b);
+        }
+        if (dead) SeaWrecks.killed(world, dead);
         player.gold = _num(player.gold) + loot;
-        _fromSea(world, found);
         Ledger.record(player, 'plunder', loot);
         player.renown = _num(player.renown) + cfg.haven.renown;
         Traits.recordDeed(player, 'valor', 2);
@@ -1471,12 +1668,13 @@ export const Pirates = {
         st.stats.havensRaided++;
         for (const c of caps) {
             c.strength = Math.max(3, Math.round(c.strength * 0.5));
-            c.loot = 0;
             c.regard = Math.max(-100, c.regard - 30);
             Pirates._remember(c, world, `lost their hoard at ${h ? h.name : 'their haven'} to you`);
         }
-        Pirates._log(st, world, `You raided ${h ? h.name : 'a pirate haven'} for ${Utils.formatGold(loot)} gold.`);
-        const body = `${state.quiet ? 'In and out before dawn' : 'The haven is yours'}: ${loot} gold from the rovers' hoard. +${cfg.haven.renown} renown.${caps.length ? ` ${caps.map(c => c.name).join(' and ')} will not forgive it.` : ''}`;
+        const goodsText = Object.entries(goods).map(([id, n]) => `${n} ${id}`).join(', ');
+        Pirates._log(st, world, `You raided ${h ? h.name : 'a pirate haven'} for ${Utils.formatGold(loot)} gold${goodsText ? ` and ${goodsText}` : ''}.`);
+        const what = loot > 0 || goodsText ? `${Utils.formatGold(loot)} gold from the rovers' hoard${goodsText ? `, and ${goodsText} into your hold` : ''}` : 'the rovers\' hoard is bare — they had nothing put by';
+        const body = `${state.quiet ? 'In and out before dawn' : 'The haven is yours'}: ${what}.${dead ? ` ${dead} of them dead.` : ''} +${cfg.haven.renown} renown.${caps.length ? ` ${caps.map(c => c.name).join(' and ')} will not forgive it.` : ''}`;
         return { done: true, log: state.log, notification: { title: '🏝️ Haven Raided', body, type: 'success' } };
     },
 
@@ -1494,7 +1692,12 @@ export const Pirates = {
         if (!ev) return { ...base, kind: 'event', eventId: null };
         if (ev.pirate) {
             const cap = Pirates._pickCaptain(player, world);
-            const enemy = cap ? Pirates._captainEnemy(cap) : Pirates._anonPirates();
+            const enemy = cap ? Pirates._captainEnemy(cap) : Pirates._anonPirates(Pirates.state(player));
+            // (no rovers at sea to be met: the sea shows something else)
+            if (!enemy) {
+                const calm = events.find(x => !x.pirate);
+                return { ...base, kind: 'event', eventId: calm ? calm.id : null, enemy: calm && Array.isArray(calm.enemy) ? _roll(calm.enemy) : null };
+            }
             if (cap) Pirates._sighted(cap, player, world);
             return { ...base, kind: 'hunt', phase: 'sighting', enemy, log: [`${ev.icon} ${ev.title}: the lookout calls a black flag.`] };
         }
@@ -1561,34 +1764,59 @@ export const Pirates = {
             let g = _roll(o.gold);
             if (g > 0) {
                 g = Math.floor(g * Ships.getExplorationMultiplier(player, ship));
+                // (coin brought up is coin that went down in these waters — systems/seaWrecks.js; none went down, none is found)
+                const q = ship && Number.isFinite(ship.q) ? ship.q : player.q, r = ship && Number.isFinite(ship.r) ? ship.r : player.r;
+                g = world ? SeaWrecks.takeCoin(world, q, r, g) : g;
                 player.gold = _num(player.gold) + g;
-                _fromSea(world, g);
-                Ledger.record(player, 'exploration', g);
-                out.push(`+${Utils.formatGold(g)} gold.`);
+                if (g > 0) { Ledger.record(player, 'exploration', g); out.push(`+${Utils.formatGold(g)} gold.`); } else out.push('No coin in it.');
             } else if (g < 0) {
                 const lost = Math.min(_num(player.gold), -g);
                 player.gold = _num(player.gold) - lost;
-                _toSea(world, lost);
+                // (gone over the side, or off with the marooned: it lies in these waters)
+                if (world) SeaWrecks.sinkCoin(world, ship && Number.isFinite(ship.q) ? ship.q : player.q, ship && Number.isFinite(ship.r) ? ship.r : player.r, lost);
                 if (lost) { Ledger.record(player, 'robbery', -lost); out.push(`−${Utils.formatGold(lost)} gold.`); }
             }
         }
-        if (o.cargo && ship) {
+        if (o.catch && ship) {
+            // (the catch: what the crew take from the sea's own life — a whale's oil and meat — into the hold as far as it has room)
             const got = [];
+            for (const [id, range] of Object.entries(o.catch)) {
+                const n = Math.min(Math.max(0, Math.floor(Ships.getCargoFree(ship))), _roll(range));
+                if (!(n > 0)) continue;
+                if (!ship.cargo) ship.cargo = {};
+                ship.cargo[id] = _num(ship.cargo[id]) + n;
+                got.push(`${n} ${id}`);
+            }
+            if (got.length) out.push(`Into the hold: ${got.join(', ')}.`);
+        }
+        if (o.cargo && ship) {
+            // (what the sea gives up is what went down in these waters — systems/seaWrecks.js; nothing sank here, nothing is found)
+            const got = [];
+            const q = Number.isFinite(ship.q) ? ship.q : player.q, r = Number.isFinite(ship.r) ? ship.r : player.r;
             for (const [id, range] of Object.entries(o.cargo)) {
-                const n = Math.min(Math.max(0, Ships.getCargoFree(ship)), _roll(range));
-                if (n > 0) {
+                const want = Math.min(Math.max(0, Ships.getCargoFree(ship)), _roll(range));
+                if (!(want > 0)) continue;
+                let found = world ? SeaWrecks.take(world, q, r, id, want) : {};
+                if (world && !Object.keys(found).length) found = SeaWrecks.take(world, q, r, null, want);
+                for (const [gid, n] of Object.entries(found)) {
                     if (!ship.cargo) ship.cargo = {};
-                    ship.cargo[id] = _num(ship.cargo[id]) + n;
-                    got.push(`${n} ${id}`);
+                    ship.cargo[gid] = _num(ship.cargo[gid]) + n;
+                    got.push(`${n} ${gid}`);
                 }
             }
             if (got.length) out.push(`Into the hold: ${got.join(', ')}.`);
+            else out.push('Whatever was here has gone to the bottom.');
         }
         if (o.crew && ship) {
             Ships._ensureCrew(ship);
             const need = Ships.getShipEffectiveStats(ship).crewRequired;
-            const d = _roll(o.crew);
+            let d = _roll(o.crew);
             const before = ship.crew;
+            // (castaways who sign on are men off ships sunk in these waters, else men of the nearest port who were at sea — systems/seaWrecks.js)
+            if (d > 0) {
+                const room = Math.max(0, need - ship.crew);
+                d = world ? SeaWrecks.rescue(world, Number.isFinite(ship.q) ? ship.q : player.q, Number.isFinite(ship.r) ? ship.r : player.r, Math.min(d, room)).n : 0;
+            }
             ship.crew = _clamp(ship.crew + d, 0, Math.max(need, ship.crew));
             const diff = ship.crew - before;
             if (diff > 0) out.push(`${diff} sailor${diff === 1 ? '' : 's'} sign on.`);

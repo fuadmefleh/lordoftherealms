@@ -35,6 +35,10 @@
 //              to the barred bakery and empty baskets to the square (in every
 //              era, stalls or none); a realm under
 //              the Church's ban has its temple doors shut.
+//   THE DOLE   a town with an almshouse (systems/townPoor.js) has its dole days — payday, when
+//              its poor were fed from the box, and the almshouse's own day of the week while its
+//              box holds coin: the poor queue at its door in the dole hours, its keeper by it
+//              (clicked: give to the almshouse).
 //   NEWS       the proclamations that have reached the town in the last days
 //              (systems/heralds.js heardAt), for the crier to cry.
 //
@@ -66,6 +70,7 @@ const DEFAULTS = {
     conquered: { days: 360, garrison: { village: 2, town: 3, city: 4, capital: 5 } },
     famine: { beggars: { village: 1, town: 2, city: 3, capital: 3 }, stalls: 0.6, stay: 0.3, breadLine: { village: 3, town: 4, city: 6, capital: 6 }, baskets: { village: 2, town: 3, city: 5, capital: 5 } },
     news: { days: 6, max: 4 },
+    dole: { every: 7, hours: [8, 12], line: { village: 3, town: 4, city: 5, capital: 6 }, hungryPer: 2 },
     grumble: { every: [14, 24], radius: 9, perVisit: 8 },
     approach: { chance: 0.55, afterSecs: 12, letterDays: 3, waitSecs: 45, beggarGold: 30 },
     names: {},
@@ -111,7 +116,7 @@ export const TownWorld = {
     config() {
         const d = (DataLoader._gamedata && DataLoader._gamedata.townWorld) || {};
         const out = { ...DEFAULTS, ...d };
-        for (const k of ['war', 'holy', 'conquered', 'famine', 'news', 'grumble', 'approach', 'names', 'lines']) out[k] = { ...DEFAULTS[k], ...(_obj(d[k]) || {}) };
+        for (const k of ['war', 'holy', 'conquered', 'famine', 'dole', 'news', 'grumble', 'approach', 'names', 'lines']) out[k] = { ...DEFAULTS[k], ...(_obj(d[k]) || {}) };
         out.war.stay = { ...DEFAULTS.war.stay, ...(_obj(out.war.stay) || {}) };
         out.war.train = { ...DEFAULTS.war.train, ...(_obj(out.war.train) || {}) };
         out.war.drillBeat = { ...DEFAULTS.war.drillBeat, ...(_obj(out.war.drillBeat) || {}) };
@@ -258,6 +263,34 @@ export const TownWorld = {
         return best;
     },
 
+    /**
+     * A dole day at the town's almshouse (systems/townPoor.js: settlement.poor.almshouse, its box):
+     * payday — some of the named poor were fed from the box or the church's alms today or yesterday
+     * (systems/townJobs.js payday: person.dole) — or the almshouse's own day of the week (dole.every,
+     * the day by a hash of the town) while its box holds a coin. The poor queue at its door in the
+     * dole hours, the line longer with the town's hungry. → { line, payday, hours, fed, hungry } or null.
+     */
+    dole(world, s, day) {
+        const D = TownWorld.config().dole;
+        const p = s && _obj(s.poor);
+        if (!p || !_obj(p.almshouse)) return null;
+        const every = Math.max(1, Math.floor(_num(D.every, 7)));
+        const off = Math.floor(townHash('doleDay', s.q, s.r) * every);
+        const folk = _obj(s.folk) && Array.isArray(s.folk.people) ? s.folk.people : [];
+        let fed = 0, hungry = 0;
+        for (const x of folk) {
+            if (!x || x.died != null || x.away) continue;
+            if (Number.isFinite(x.dole) && day - x.dole >= 0 && day - x.dole <= 1) fed++;
+            if (Number.isFinite(x.hungry) && day - x.hungry >= 0 && day - x.hungry <= 30) hungry++;
+        }
+        const payday = fed > 0;
+        const weekly = (Math.floor(day) + off) % every === 0 && _num(p.box) >= 1;
+        if (!payday && !weekly) return null;
+        const base = _bySize(D.line, s.type || 'village');
+        const line = Math.max(1, Math.min(8, Math.round(base + (fed + hungry) / Math.max(1, _num(D.hungryPer, 2)))));
+        return { line, payday, hours: Array.isArray(D.hours) ? D.hours : [8, 12], fed, hungry };
+    },
+
     /** Is the town's realm (or its region) in famine? */
     famine(world, s, k) {
         for (const ev of _arr(world && world.activeEvents)) {
@@ -343,7 +376,7 @@ export const TownWorld = {
             crowns: TownWorld.crowns(world, own), foes: foes.map(f => ({ id: f.id, name: f.name })),
             billet: 0, drill: W.drill, muster: null, siege: null, threat: null, front: false, wounded: 0,
             holy: null, inquisition: null, conquered: null, famine: false, banned: null,
-            stay: 0, beggars: 0, famineStalls: 0, breadLine: 0, baskets: 0, news: [],
+            stay: 0, beggars: 0, famineStalls: 0, breadLine: 0, baskets: 0, dole: null, news: [],
         };
         // War
         if (foes.length) {
@@ -387,6 +420,8 @@ export const TownWorld = {
             out.breadLine = Math.max(0, Math.min(8, _bySize(C.famine.breadLine, type)));
             out.baskets = Math.max(0, Math.min(8, _bySize(C.famine.baskets, type)));
         }
+        // The almshouse's dole day: the poor at its door, its keeper by it
+        out.dole = TownWorld.dole(world, s, day);
         const ban = own ? HolyWars.banOf(world, own) : null;
         if (ban) out.banned = { head: HolyWars.headLabel(ban.see) };
         out.stay = Math.max(out.siege ? _num(W.stay.siege, 0.55) : 0, out.threat ? _num(W.stay.threat, 0.2) : 0, out.famine ? _num(C.famine.stay, 0.3) : 0, foes.length ? _num(W.stay.war, 0) : 0);
@@ -402,7 +437,7 @@ export const TownWorld = {
             v.kingdomId, v.crowns.map(c => c.kingdomId).join('+'), v.billet, v.muster ? `${v.muster.kingdomId}${v.muster.holy ? 'h' : ''}` : '-',
             v.siege ? v.siege.kingdomId : '-', v.threat ? `t${v.threat.kingdomId}` : '-', v.wounded, v.holy ? `${v.holy.preach ? v.holy.preach.warId : '-'}/${v.holy.crusaders}` : '-',
             v.inquisition ? v.inquisition.id : '-', v.conquered ? `${v.conquered.from}@${v.conquered.day}` : '-',
-            v.famine ? 'F' : '-', v.banned ? 'B' : '-',
+            v.famine ? 'F' : '-', v.banned ? 'B' : '-', v.dole ? `d${v.dole.line}` : '-',
         ].join('|');
     },
 

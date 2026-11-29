@@ -13,8 +13,14 @@
         "days": { "village": 40, "town": 50, "city": 60, "capital": 70 }
     },
     "_letting": "The player's own houses (bought, or raised on a lot) let to townsfolk: each day a house on offer finds a tenant at tenantChance; a tenant pays rentPerDay[type] x rentMult each day, misses it at missChance (behindMult x that once already behind), paying back up to one day's arrears with each day paid; after leaveAfterMissed days unpaid they slip away. A warning when a tenant first misses and every warnEvery days behind; a summary of rents taken and paid every summaryDays. sellBack: what a lot (and a house on it) or a town house fetches when sold, of what it cost.",
-    "letting": { "tenantChance": 0.12, "rentMult": 1, "missChance": 0.03, "behindMult": 6, "leaveAfterMissed": 10, "warnEvery": 5, "summaryDays": 30 },
+    "letting": {
+        "tenantChance": 0.12, "rentMult": 1, "missChance": 0.03, "behindMult": 6, "leaveAfterMissed": 10, "warnEvery": 5, "summaryDays": 30,
+        "_means": "A townsperson tenant's rent (systems/lots.js tenantRent), set when they move in: lodgingShare of the household's board (data/townJobs.json living: the roof is part of what it spends to live) + surplusShare of what its grown people earn at their trades over their board + savingsShare of their purses a day — never over what the house asks (rentPerDay x rentMult x the town's crowding), never under floor. It comes out of the household's own purses; what they pay for their roof comes off their board at payday. Short: arrears (missChance/behindMult only for a town keeping no roster), and the rent comes down to what they can pay; every reviewDays it is set again (raised when their means are over raiseOver x it). The town's poor relief (a poor rate or crown's dole by law, the town's own rate, an almshouse's box) may make up a shortfall, booked on the town's poor (poor.rentAid). leaveAfterMissed days behind (a lodger: 8 days' rent owed), they are put out, and not let a whole house again for shunDays.",
+        "means": { "lodgingShare": 0.3, "surplusShare": 0.5, "savingsShare": 0.002, "floor": 0.05, "reviewDays": 120, "raiseOver": 1.15, "shunDays": 60 }
+    },
     "sellBack": 0.75,
+    "_sale": "Selling your lot or house (systems/lots.js saleQuote): a house (or a lot with one on it) goes to the richest of the town's people, guilds, nobles, church, merchant houses, burghers and rival Houses who can pay its worth out of their own purse and keep their reserve (data/afterlife.json estate.sell.reserve; systems/townOwners.js), else to the town when its purse holds townReserve x the price; a bare lot goes back to the town. No one able to pay it all: the best offer anyone can make, if it is at least floor of its worth; else no sale. Their houses are let to the town's households as yours are, the rent to the owner; a free lot bought by the AI is paid for, with its building, out of the buyer's purse.",
+    "sale": { "floor": 0.5, "townReserve": 1.5 },
     "ai": {
         "buyChance": { "village": 0.006, "town": 0.008, "city": 0.012, "capital": 0.015 },
         "rentChance": 0.02,
@@ -73,9 +79,11 @@
         "hunting_lodge": ["stable", "barn"],
         "cattle_ranch": ["barn", "stable"],
         "horse_ranch": ["stable", "barn"],
+        "stable": ["stable", "barn"],
         "pitch_works": ["warehouse"],
         "forager_hut": ["barn"],
         "watchtower": ["guard_tower"],
+        "shrine": ["chapel"], "temple": ["temple", "church", "chapel"], "monastery": ["church", "chapel"], "cathedral": ["church", "temple", "chapel"], "sacred_grove": ["chapel"], "pilgrim_hospice": ["chapel", "church"], "reliquary_vault": ["chapel", "church"], "oracle_tower": ["temple", "chapel"],
         "default": ["warehouse"]
     },
     "_wildSites": "A property out in the country (no town on its hex) stands where its trade would put it, found on the hex's own map (world/innerMap/propertySites.js; hash-placed, the same each visit): site water = a mill on the riverbank, a gable wall against the stream and its wheel in a race along that wall's foot (with no river or lake it is built as `dry` says: windmill = on open ground well away from the water, sails turning on its roof); shore = against the water's edge; forest = in a clearing at the woods' edge; rock = against a crag's rock face (else on the stoniest ground); field = with a fenced field of `field` crops beside it; orchard = with a fenced orchard of `trees`; paddock = with a fenced paddock and its hay (big: a larger one); road = by the road, else near where the traveller comes in. kinds: the building types (CustomBuildings buildingType, 'farmstead' a farmhouse) it is built as, best first, else data/lots.json propertyKinds; props: what stands about its yard (data/townProps.json).",
@@ -102,6 +110,7 @@
         "dairy": { "site": "paddock", "kinds": ["barn", "farmstead"], "props": ["tp_bucket", "tp_hay_green"] },
         "cattle_ranch": { "site": "paddock", "big": true, "kinds": ["stable", "barn"], "props": ["tp_hay_gold", "tp_haystack", "tp_water_barrel"] },
         "horse_ranch": { "site": "paddock", "big": true, "kinds": ["stable", "barn"], "props": ["tp_hay_green", "tp_water_barrel"] },
+        "stable": { "site": "paddock", "kinds": ["stable", "barn"], "props": ["tp_hay_green", "tp_water_barrel"] },
         "default": { "site": "road", "props": ["tp_barrel", "tp_crate"] }
     }
 }

@@ -100,6 +100,21 @@
             "capital": 5
         }
     },
+    "dole": {
+        "_doc": "An almshouse's dole days (systems/townWorld.js dole; systems/townPoor.js the almshouse and its box): payday, when some of the named poor were fed from the box or the church's alms (systems/townJobs.js person.dole), and the almshouse's own day every `every` days (by a hash of the town) while its box holds a coin. In the dole `hours` the poor queue at its door — line[type] of them, one more for every hungryPer of the town's fed and hungry named poor, at most 8 — and its keeper stands by the door: clicked, give to the almshouse.",
+        "every": 7,
+        "hours": [
+            8,
+            12
+        ],
+        "line": {
+            "village": 3,
+            "town": 4,
+            "city": 5,
+            "capital": 6
+        },
+        "hungryPer": 2
+    },
     "news": {
         "days": 6,
         "max": 4
@@ -134,7 +149,9 @@
         "teamster": "Teamster of the host",
         "queue": "Hungry townsfolk",
         "granary_guard": "Granary guard",
-        "sergeant": "Sergeant of {realm}"
+        "sergeant": "Sergeant of {realm}",
+        "dole": "Waiting for the dole",
+        "alms_keeper": "Keeper of the almshouse"
     },
     "lines": {
         "drill": [
@@ -263,6 +280,21 @@
             "My cousin fled here from the border. They burn everything.",
             "If {foe} comes, will the walls hold?",
             "Bury the silver, I say."
+        ],
+        "dole_line": [
+            "They say there's pottage today, and bread.",
+            "Bless whoever filled that box.",
+            "Mind your place in line.",
+            "Three days' bread for my children. God keep them.",
+            "A bowl and a loaf. It's more than the street gives.",
+            "Is it true the box is near empty?"
+        ],
+        "alms_keeper": [
+            "One loaf each, and a bowl for the children.",
+            "Wait your turn — there is enough for all today.",
+            "The box feeds them while it holds, {title}.",
+            "Give what you can, {title}: the box is all these have.",
+            "God bless you that ask after them."
         ]
     },
     "looks": {
@@ -295,6 +327,13 @@
             "Clothing/Masculine, Thin/Torso/Shirt 07 - Buttoned Longsleeve Shirt/Teal",
             "Hair/Short 03 - Curly/Chestnut",
             "Head Accessories/Cap 01 - Leather/Leather"
+        ],
+        "alms_keeper": [
+            "Body/Body 02 - Masculine, Thin/Peach",
+            "Head/Head 03 - Elderly/Peach",
+            "Clothing/Masculine, Thin/Legs/Pants 01 - Hose/Brown",
+            "Clothing/Masculine, Thin/Torso/Shirt 01 - Longsleeve Shirt/Umber",
+            "Hair/Short 06 - Balding/Gray"
         ]
     },
     "liveryColours": {

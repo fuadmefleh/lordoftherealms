@@ -32,7 +32,10 @@
         "minHousehold": 1,
         "maxHouseholdsWeek": 3,
         "scaleMin": 0.5,
-        "scaleMax": 2.2
+        "scaleMax": 2.2,
+        "_seed": "a flow from a town keeping no roster to one that keeps one: the sending town's people are reckoned first (Townsfolk.seed), at most seedWeek towns a week, so those who come are real people of theirs; past that only the head count moves",
+        "seedSources": true,
+        "seedWeek": 3
     },
     "columns": {
         "_doc": "Parties of migrants and refugees seen on the roads (world units of type 'migrants').",

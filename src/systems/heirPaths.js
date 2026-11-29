@@ -86,6 +86,8 @@ import { CourtLetters } from './courtLetters.js';
 import { Relationships } from './relationships.js';
 import { Names } from '../core/names.js';
 import { RivalHouses } from './rivalHouses.js';
+import { Townsfolk } from './townsfolk.js';
+import { Characters } from '../world/characters.js';
 
 const STATS = ['strength', 'charisma', 'intelligence', 'faith', 'luck'];
 
@@ -526,19 +528,33 @@ export const HeirPaths = {
                 const settlement = home
                     ? { ...home, kingdom: home.kingdom || kid || null }
                     : { name: (k && k.name) || v.where || 'abroad', kingdom: kid || null };
-                const npc = Relationships.generateNPC(settlement, world);
-                if (spec.master && v.master) {
+                // A real person of the town where the years are spent (systems/townsfolk.js): the
+                // host town's roster first; an invented face only where no roster can be had
+                let real = home ? HeirPaths._realContact(player, world, child, spec, v, home, made) : null;
+                // (none of the kind there: the realm's capital, then its other towns keeping a roster)
+                if (!real && !spec.master && !spec.hostChild) {
+                    const alts = [cap && cap.s].concat(Characters._rosters(world, kid).map(x => x.s)).filter(s => s && s !== home).slice(0, 4);
+                    for (const alt of alts) {
+                        real = HeirPaths._realContact(player, world, child, spec, v, alt, made);
+                        if (real) break;
+                    }
+                }
+                if (!real && !(spec.hostChild || (spec.master && v.master))) Characters.invented.push({ day, kingdomId: kid || null, why: `heir's contact (${spec.role})` });
+                const npc = real || Relationships.generateNPC(settlement, world);
+                if (real) {
+                    // (their name, age and sex are their own)
+                } else if (spec.master && v.master) {
                     const [first, ...rest] = String(v.master).split(' ');
                     npc.firstName = first;
                     if (rest.length) npc.dynasty = rest.join(' ');
                 }
-                if (spec.opposite) npc.gender = child.gender === 'female' ? 'male' : 'female';
-                if (spec.age === 'near') npc.age = Math.max(6, _num(child.age) + Utils.randInt(-1, 2));
-                else if (Array.isArray(spec.age)) npc.age = Utils.randInt(spec.age[0], spec.age[1]);
-                if (spec.occupation) npc.occupation = spec.occupation;
-                if (spec.noble) npc.noble = true;
+                if (!real && spec.opposite) npc.gender = child.gender === 'female' ? 'male' : 'female';
+                if (!real && spec.age === 'near') npc.age = Math.max(6, _num(child.age) + Utils.randInt(-1, 2));
+                else if (!real && Array.isArray(spec.age)) npc.age = Utils.randInt(spec.age[0], spec.age[1]);
+                if (spec.occupation && !real) npc.occupation = spec.occupation;
+                if (spec.noble && (!real || npc.occupation === 'noble')) npc.noble = true;
                 // A fellow squire: a real child of the host House, where one is near the child's age
-                const host = spec.hostChild ? HeirPaths._hostChild(player, world, child, v) : null;
+                const host = spec.hostChild && !real ? HeirPaths._hostChild(player, world, child, v) : null;
                 if (host) {
                     npc.firstName = host.firstName;
                     npc.dynasty = host.dynasty || npc.dynasty;
@@ -554,6 +570,7 @@ export const HeirPaths = {
                     kingdomId: kid || null, kingdomName: k ? k.name : null, gender: npc.gender, path: def.name, pathKind: v.key, since: day,
                     regard: 0, target: Math.min(95, regard), rival: !!(v.rival && !spec.foreign),
                 };
+                if (npc.folkUid) c.folkUid = npc.folkUid;
                 if (host) {
                     c.hostChild = host.ref;
                     host.mark({ childId: child.id, name: child.firstName });
@@ -563,6 +580,67 @@ export const HeirPaths = {
             }
         });
         return made;
+    },
+
+    /** Townsfolk roles that fit a contact's occupation (the first that has anyone wins). */
+    _CONTACT_ROLES: {
+        knight: ['guard', 'noble'], noble: ['noble'], merchant: ['merchant'], craftsman: ['blacksmith_npc', 'villager', 'farmer'],
+        priest: ['priest'], scholar: ['priest', 'merchant', 'noble'], soldier: ['guard'],
+    },
+
+    /**
+     * A contact drawn from the real people of `home` (its roster reckoned now if
+     * no one has walked it): of the spec's age, sex and calling where one is to
+     * be had, not already known to the player, nor already another contact.
+     * Their relationship NPC is the bridge to that person (npc.folkUid), so a
+     * match made later weds a real townsperson. → the NPC or null
+     */
+    _realContact(player, world, child, spec, v, home, made = []) {
+        let folk = home.folk && Array.isArray(home.folk.people) ? home.folk : null;
+        if (!folk && Number.isFinite(home.q)) {
+            try { folk = Townsfolk.seed(home, world, { q: home.q, r: home.r }); } catch (e) { folk = null; }
+        }
+        if (!folk || !Array.isArray(folk.people)) return null;
+        const day = _day(world);
+        const ca = _num(child.age);
+        const [lo, hi] = spec.age === 'near' ? [Math.max(5, ca - 1), ca + 2] : (Array.isArray(spec.age) ? spec.age : [18, 55]);
+        const taken = new Set((made || []).map(c => c.folkUid).filter(Boolean));
+        const want = spec.opposite ? (child.gender === 'female' ? 'male' : 'female') : null;
+        let pool = folk.people.filter(p => Townsfolk.isHere(p) && p.rnpc == null && !p.wedHouse && !p.farCall
+            && !taken.has(`${folk.q},${folk.r}#${p.id}`) && (!want || p.gender === want));
+        const inAge = pool.filter(p => { const a = Townsfolk.age(p, day); return a >= lo && a <= hi; });
+        if (!inAge.length) return null;
+        pool = inAge;
+        if (spec.master && v.master) {
+            // (the master is named by the path — a guild's master: that person if they live here, else as named)
+            const named = pool.find(p => Townsfolk.name(p) === String(v.master));
+            if (!named) return null;
+            pool = [named];
+        }
+        const roles = (spec.noble ? ['noble'] : []).concat(HeirPaths._CONTACT_ROLES[spec.occupation] || []);
+        for (const r of roles) {
+            const fit = pool.filter(p => p.role === r || p.retired === r);
+            if (fit.length) { pool = fit; break; }
+        }
+        // (the seeded stream picks among those who fit — the caller's withRng)
+        const p = pool[Utils.randInt(0, pool.length - 1)];
+        let npc = null;
+        const res = Relationships.fromTownsperson(null, world, folk, p, home);
+        if (res && res.success) npc = res.npc;
+        else {
+            // A child yet (a fellow page, a foster sibling): bridged by hand — the roster keeps them in step
+            npc = Relationships.generateNPC({ ...home, kingdom: home.kingdom || v.kingdomId || null }, world);
+            npc.folkUid = Relationships.folkUid(folk, p);
+            npc.firstName = p.first;
+            npc.dynasty = p.last;
+            npc.gender = p.gender;
+            npc.age = Townsfolk.age(p, day);
+            npc.settlementQ = folk.q;
+            npc.settlementR = folk.r;
+            p.rnpc = npc.id;
+        }
+        if (spec.occupation && !npc.occupation) npc.occupation = spec.occupation;
+        return npc;
     },
 
     /** The living contacts of a child: [{ ...contact, npc }]. */
@@ -604,9 +682,25 @@ export const HeirPaths = {
         if (_num(npc.age) < 16) return { success: false, reason: `${npc.firstName} is too young to wed.` };
         if (_num(c.regard) < 30) return { success: false, reason: `${npc.firstName} does not think warmly enough of ${child.firstName}.` };
         const day = _day(world);
+        // A real townsperson (HeirPaths._realContact): wed on their roster too — they leave home for the House
+        const real = npc.folkUid ? Relationships.folkPerson(world, npc.folkUid) : null;
+        if (real && real.p) {
+            const sp = Townsfolk.get(real.folk, real.p.spouse);
+            if (sp && sp.died == null) return { success: false, reason: `${npc.firstName} is already wed.` };
+            if (real.p.died != null) return { success: false, reason: 'They are gone.' };
+            const houseName = (player.house && player.house.name) || `the House of ${player.lastName || player.firstName || 'the player'}`;
+            Townsfolk._log(real.p, day, 'wedHouse', null, `${child.firstName} of ${houseName}`);
+            for (const id of real.p.parents || []) Townsfolk._log(Townsfolk.get(real.folk, id), day, 'kidLeft', real.p.id, houseName);
+            Townsfolk._annal(real.folk, world, day, { k: 'wedHouse', a: real.p.id, b: null, x: houseName }, []);
+            real.p.wedHouse = true;
+            // (an away one's purse is in no count — systems/coinCensus.js: their heir's or their town's now)
+            Townsfolk.leavePurse(real.folk, real.p, world, day);
+            real.p.away = { d: day, to: `wed into ${houseName}`, withPlayer: 'house' };
+        }
         npc.isMarried = true;
         npc.wedHouse = player.house ? player.house.name : true;
         up.spouse = { kind: 'contact', npcId, name: c.name, kingdomId: c.kingdomId, kingdomName: c.kingdomName, day, noble: !!npc.noble };
+        if (real && real.p) up.spouse.folkUid = Relationships.folkUid(real.folk, real.p);
         if (c.kingdomId) HeirPaths._rep(player, c.kingdomId, 4);
         if (player.house) {
             if (npc.noble) House.award(player.house, 2, `${child.firstName} weds ${c.name}`, day);
@@ -1263,7 +1357,16 @@ export const HeirPaths = {
             }
             friends.push(c.name);
         }
-        // The tongues they learned abroad
+        // The heir's own tongues, not the late ruler's: the House's mother tongue
+        // they were raised in, the other parent's (their culture), and the tongues
+        // they learned abroad (a character from before languages keeps none yet: Languages.ensure)
+        if (_obj(player.languages)) {
+            const own = {};
+            if (player.nativeLanguage) own[player.nativeLanguage] = 100;
+            const mother = Cultures.languageOfCulture(child.culture);
+            if (mother) own[mother] = Math.max(_num(own[mother]), _num(cfg.motherTongueFluency, 100));
+            player.languages = own;
+        }
         for (const [lang, v] of Object.entries(_obj(child.languages) || {})) {
             if (!_obj(player.languages)) player.languages = {};
             if (_num(v) > _num(player.languages[lang])) player.languages[lang] = Math.round(_num(v) * 100) / 100;

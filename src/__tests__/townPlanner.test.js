@@ -66,22 +66,26 @@ describe('town planner', () => {
         }
     });
 
-    it('buildings never overlap each other, the roads or a prop', () => {
+    it('ground floors never overlap each other, the roads or a prop; upper storeys hang only over open ground or upper storeys', () => {
         const tiles = town('capital');
-        const seen = new Map();
+        const foot = new Map(), over = new Map();
         for (const row of tiles) for (const t of row) {
             if (!t.customBuilding) continue;
             const def = CustomBuildings.getBuilding(t.customBuilding.defId);
             for (const m of def.meta || []) {
                 const k = `${t.q + m.q},${t.r + m.r}`;
-                expect(seen.has(k), `overlap at ${k}`).toBe(false);
-                seen.set(k, def.id);
                 const ft = tiles[t.r + m.r][t.q + m.q];
+                expect(!!ft.customObject || !!ft.customObjectPart, `${def.id} over a prop at ${k}`).toBe(false);
+                if (m.walkBehind) { over.set(k, (over.get(k) || 0) + 1); continue; }
+                expect(foot.has(k), `overlap at ${k}`).toBe(false);
+                foot.set(k, def.id);
                 expect(ft.isRoad && !m.door).toBeFalsy();
-                expect(!!ft.customObject || !!ft.customObjectPart).toBe(false);
             }
         }
-        expect(seen.size).toBeGreaterThan(500);
+        // (no storey over another's ground floor)
+        for (const k of over.keys()) expect(foot.has(k), `storeys over a ground floor at ${k}`).toBe(false);
+        expect(foot.size).toBeGreaterThan(400);
+        expect(over.size).toBeGreaterThan(200);
     });
 
     it('the bigger the place, the more there is of it', () => {

@@ -36,6 +36,8 @@ import { Mints } from '../../systems/mints.js';
 import { Fiscal } from '../../systems/fiscal.js';
 import { Estates } from '../../world/estates.js';
 import { Lots } from '../../systems/lots.js';
+import { HeldProperties } from '../heldProperties.js';
+import { Bequests } from '../../systems/bequests.js';
 import { Literacy } from '../../systems/literacy.js';
 import { Graveyards } from '../../systems/graveyards.js';
 import { TownCrimes } from '../../systems/townCrimes.js';
@@ -144,6 +146,11 @@ export function addSettlementActions(actions, player, tile, world, ctx) {
         description: 'Spread your faith and gain followers'
     });
 
+    // The clergy of your own faith: ordain converts, pay them, send missionaries (player/faithClergy.js)
+    if (player.religion) {
+        actions.push({ type: 'faith_clergy', label: 'Your Clergy', icon: '🕯️', description: 'Ordain devout converts as priests of your faith; send them out as missionaries' });
+    }
+
     // Denounce heresy — preach against the heretics troubling this realm
     const heresyHere = PlayerReligion.heresyAt(tile.settlement, world);
     if (heresyHere) {
@@ -203,16 +210,40 @@ export function addSettlementActions(actions, player, tile, world, ctx) {
         const held = Lots.holdingsView(world, player);
         // (captives in your cellars are kept on the same panel: systems/peopleCrimes.js)
         const cellars = player.peopleCrimes && Array.isArray(player.peopleCrimes.captives) ? player.peopleCrimes.captives.length : 0;
-        if (held.length || cellars) {
+        if (tile.settlement && !held.length && !cellars) {
+            // (none held yet: the way in — build housing to let, its lot bought with it)
+            actions.push({
+                type: 'town_lots',
+                label: 'Build Housing to Let',
+                icon: '🏘️',
+                description: `Cottages, row houses, tenements, lodging houses, apartments in ${tile.settlement.name}: a lot bought for it, the rent from tenants' purses`,
+            });
+        } else if (held.length || cellars) {
             const here = held.filter(v => v.q === tile.q && v.r === tile.r).length;
             const tenants = held.filter(v => v.tenant).length;
-            const owed = held.reduce((a, v) => a + (v.owed || 0), 0);
+            const owed = held.reduce((a, v) => a + (v.owed || 0) + (v.occupantOwed || 0), 0);
             actions.push({
                 type: 'town_lots',
                 label: 'Your Lots & Town Houses',
                 icon: '🏘️',
-                description: `${held.length} held${here ? `, ${here} here` : ''}${tenants ? `, ${tenants} let` : ''}${owed ? `, ${Utils.formatGold(owed)}g in arrears` : ''}${cellars ? `, ${cellars} in your cellars` : ''}: build, let, put out, sell`,
+                description: `${held.length} held${here ? `, ${here} here` : ''}${tenants ? `, ${tenants} let` : ''}${owed ? `, ${Utils.formatGold(owed)}g in arrears` : ''}${cellars ? `, ${cellars} in your cellars` : ''}: build housing to let, let, put out, sell`,
                 notice: owed ? `${Utils.formatGold(owed)}g of rent in arrears` : null,
+            });
+        }
+    }
+
+    // Once your House's: an ended House's buildings standing for their new holders, and the
+    // town's bequests at work (player/heldProperties.js, systems/bequests.js)
+    if (tile.settlement) {
+        const held = HeldProperties.near(world, tile.settlement);
+        const bq = Bequests.view(tile.settlement);
+        if (held.length || (bq && (bq.gifts.length || bq.building.length))) {
+            const building = bq ? bq.building.filter(p => p.kind !== 'relief').length : 0;
+            actions.push({
+                type: 'former_holdings',
+                label: held.length ? "Once Your House's" : "The Town's Bequests",
+                icon: '🏚️',
+                description: `${held.length ? `${held.length} building${held.length === 1 ? '' : 's'} of an ended House, held by others: buy back` : ''}${held.length && bq ? '; ' : ''}${bq ? `bequests: ${Utils.formatGold(bq.fund)}g in trust${building ? `, ${building} work${building === 1 ? '' : 's'} under way` : ''}` : ''}`,
             });
         }
     }
@@ -247,15 +278,16 @@ export function addSettlementActions(actions, player, tile, world, ctx) {
     }
 
     // Schools & Letters: who reads here, its schools, lessons, endowing a school (systems/literacy.js)
-    if (tile.settlement && tile.settlement.folk && Literacy.config().enabled) {
+    // (offered in every town, walked through or not: the panel reckons its people when opened)
+    if (tile.settlement && Literacy.config().enabled) {
         const line = Literacy.infoLine(world, tile.settlement);
-        const sc = tile.settlement.folk.school;
+        const sc = tile.settlement.folk && tile.settlement.folk.school;
         const mine = !!(sc && sc.endowed && !sc.endowed.closed);
         actions.push({
             type: 'town_school',
             label: 'Schools & Letters',
             icon: '📖',
-            description: `${line ? `${line}: ` : ''}its schools, lessons for you, ${mine ? 'the school you endowed' : 'endow a school'}`,
+            description: `${line ? `${line}: ` : ''}its schools, lessons for you, teach its children, ${mine ? 'the school you endowed' : 'endow a school'}`,
             notice: mine && sc.endowed.missed ? 'Your schoolmaster is unpaid' : null,
         });
     }

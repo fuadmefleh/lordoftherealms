@@ -1461,6 +1461,22 @@
             "One must have {fashionGoods} this season. At {fashionPlace} {fashionText}, and I will not be thought provincial.",
             "Everyone at {fashionPlace} wants {fashionGoods}. I paid twice their worth and was glad of it.",
             "If you deal in {fashionGoods}, the courts will pay a premium until the fashion passes. It always passes."
+        ]},
+        { "id": "war_smith_job", "when": { "war": true, "occupation": ["smith", "carpenter", "cobbler"] }, "weight": 3, "lines": [
+            "The steward wants spearheads by the cartload for the war with {enemy}. I've not slept a full night in a fortnight.",
+            "War with {enemy} is good for the forge and bad for everything else. I'd sooner make ploughshares."
+        ]},
+        { "id": "war_carter_job", "when": { "war": true, "occupation": ["carter", "innkeeper", "server"] }, "weight": 3, "lines": [
+            "Every cart on the road's been pressed to haul for the war with {enemy}. Mine's next, I'll wager.",
+            "Soldiers through every night, drinking on the crown's chit. The war with {enemy} will bankrupt this house."
+        ]},
+        { "id": "harvest_failing_mill", "when": { "harvest": ["failing"], "occupation": ["miller", "baker", "brewer"] }, "weight": 4, "lines": [
+            "Half the sacks they bring me are chaff. The stones grind air. Bread will be dear, and they'll blame the miller.",
+            "Thin grain, thin flour, thin loaves. And every one of them will say I'm cheating them."
+        ]},
+        { "id": "harvest_bumper_mill", "when": { "harvest": ["bumper"], "occupation": ["miller", "baker", "brewer"] }, "weight": 3, "lines": [
+            "Grain enough to bury the town in. My wheel won't stop turning till spring.",
+            "A fat year! Cheap flour, good ale, and for once nobody shouting at me."
         ]}
     ]
 }

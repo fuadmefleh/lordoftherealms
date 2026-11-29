@@ -33,6 +33,9 @@ const DEFAULTS = {
     marchRoad: { mountain: 1.5 },
     marchRoadExtra: 0.5,
     pathTypes: ['war_host', 'relief_host', 'peasant_host', 'invader_host'],
+    roadTypes: ['caravan', 'lord_party', 'pilgrim_group', 'diplomatic_envoy'],
+    roadPlan: 0.5,
+    roadPace: 0.75,
     costTypes: ['caravan', 'lord_party', 'mercenary_band', 'pilgrim_group', 'smuggler', 'refugee', 'diplomatic_envoy'],
     caravanFactor: 1,
     roads: { mountain: 14, highlands: 5 },
@@ -59,6 +62,7 @@ export const MountainBarriers = {
             _cfg[k] = M[k] && typeof M[k] === 'object' ? M[k] : DEFAULTS[k];
         }
         _cfg.pathSet = new Set(Array.isArray(_cfg.pathTypes) ? _cfg.pathTypes : []);
+        _cfg.roadSet = new Set(Array.isArray(_cfg.roadTypes) ? _cfg.roadTypes : []);
         _cfg.costSet = new Set(Array.isArray(_cfg.costTypes) ? _cfg.costTypes : []);
         _cfgSrc = src;
         return _cfg;
@@ -125,9 +129,37 @@ export const MountainBarriers = {
         return c * MountainBarriers.winterMult(tile, day);
     },
 
-    /** Does this unit type plan its march by these costs (and so go by a pass)? */
+    /** Does this unit type plan its march by these costs (and so go by a pass)? Hosts, and the road-bound travellers. */
     plansMarch(type) {
-        return MountainBarriers.config().pathSet.has(type);
+        const C = MountainBarriers.config();
+        return C.pathSet.has(type) || C.roadSet.has(type);
+    },
+
+    /** Does this unit type keep to the roads where it can (caravans, lords' parties, pilgrims, envoys)? */
+    followsRoads(type) {
+        return MountainBarriers.config().roadSet.has(type);
+    },
+
+    /**
+     * What a hex costs a road-bound traveller on `day`: its march cost, and on a road
+     * its pace (roadPace: wheels and hooves on a made way go quicker). → the real cost.
+     */
+    roadMarchCost(tile, day = null) {
+        const c = MountainBarriers.marchCost(tile, day);
+        return tile && tile.terrain && MountainBarriers._onRoad(tile) ? c * _pos(MountainBarriers.config().roadPace, 1) : c;
+    },
+
+    /**
+     * What the road-bound traveller counts a hex to choose a way: its real cost, and on a road
+     * roadPlan of it, so a road is taken for a detour (not for a long way round). All scaled up
+     * by the cheapest hex a road can be (roadPlan x roadPace of an open hex), so no hex counts
+     * under 1 and Hex.findPath's straight-line guess never overshoots the true cost.
+     */
+    roadPlanCost(tile, day = null) {
+        const C = MountainBarriers.config();
+        const c = MountainBarriers.roadMarchCost(tile, day);
+        const road = tile && tile.terrain && MountainBarriers._onRoad(tile);
+        return (road ? c * _pos(C.roadPlan, 1) : c) / (_pos(C.roadPlan, 1) * _pos(C.roadPace, 1));
     },
 
     /** Does this unit type pay the mountains' cost on its way (planned or straight)? */

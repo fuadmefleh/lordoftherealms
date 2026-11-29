@@ -326,9 +326,14 @@ describe('colonize goal', () => {
         world.getTile = (q, r) => getTile(q, r)
             || (r >= 0 && r < 40 && q >= 0 && q < 60 ? { q, r, terrain: { id: 'plains', passable: true } } : null);
         for (const k of [A, B, C]) k.capital = { q: k.capital.q, r: 20 };
+        // (the pioneers are the capital's people: world/unitCrews.js — A's capital is a town)
+        const capTile = { q: A.capital.q, r: 20, terrain: { id: 'plains', passable: true }, settlement: { name: 'Aton', type: 'capital', kingdom: 'A', population: 5000, q: A.capital.q, r: 20 } };
+        const getTile2 = world.getTile;
+        world.getTile = (q, r) => (q === capTile.q && r === 20 ? capTile : getTile2(q, r));
 
         const settler = Colonization.launchKingdomPioneers(A, world);
         expect(settler).toBeTruthy();
+        expect(capTile.settlement.population).toBe(5000 - settler.population);
         expect(settler.kingdomId).toBe('A');
         expect(world.units.every(u => u.kingdomId === 'A')).toBe(true);
         expect(A.colonization.pioneersActive).toBe(1);

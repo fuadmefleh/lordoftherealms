@@ -57,6 +57,7 @@ import { SettlementMarket } from '../world/settlementMarket.js';
 import { CrownBooks } from '../world/crownBooks.js';
 import { Economy } from '../world/economy.js';
 import { MoneySupply } from '../world/moneySupply.js';
+import { UnitCrews } from '../world/unitCrews.js';
 import { PlayerMilitary } from '../player/playerMilitary.js';
 import { OutlawLairs } from './outlawLairs.js';
 import { Underworld } from './underworld.js';
@@ -625,6 +626,10 @@ export const MerchantCaravans = {
             tolls: [], tollsPaid: 0, lastRealm: tileFrom && tileFrom.kingdom != null ? tileFrom.kingdom : null,
             tradeCaravan: true,
         });
+        // The merchants, drovers and hired guards are the home town's people: drawn
+        // from it, and home again when the trader arrives (else to the nearest town
+        // if it is taken: world/unitCrews.js). Its pack is the cargo, already bought.
+        UnitCrews.draw(world, unit, from, { goods: false });
         MerchantCaravans._syncInventory(unit);
         TownTrade.caravanMerchant(world, from, to, unit, day);
         world.units.push(unit);
@@ -845,6 +850,7 @@ export const MerchantCaravans = {
             // A band beaten soundly by guards and wardens breaks
             if (att.unit && !att.unit.sagaKey && def > att.strength * 1.2 && help > 0) {
                 att.unit.destroyed = true;
+                att.unit._slain = true; // (cut down on the road: world/unitCrews.js)
                 st.stats.raidersBroken++;
                 if (Array.isArray(world.events)) world.events.push({ text: `Road wardens broke ${att.by} on the road to ${u.toName}.`, type: 'military' });
             }
@@ -1036,6 +1042,7 @@ export const MerchantCaravans = {
                 if (target.sagaKey) break;
                 if (_num(p.strength) >= _num(target.strength) * 0.8) {
                     target.destroyed = true;
+                    target._slain = true; // (cut down on the road: world/unitCrews.js)
                     st.stats.raidersBroken++;
                     if (Array.isArray(world.events)) world.events.push({ text: `${p.name} broke ${target.name}.`, type: 'military' });
                     if (player && Number.isFinite(player.q) && _dist(world, player.q, player.r, p.q, p.r) <= 5) {
@@ -1043,6 +1050,8 @@ export const MerchantCaravans = {
                     }
                 } else {
                     p.strength = Math.max(1, Math.round(_num(p.strength) * 0.7));
+                    // (the men lost in the fight are lost: fewer ride home)
+                    if (_num(p.population) > 0) p.population = Math.max(1, Math.round(_num(p.population) * 0.7));
                 }
                 break;
             }
@@ -1129,6 +1138,8 @@ export const MerchantCaravans = {
             if (!best || best.score <= 0) continue;
             const route = MerchantCaravans.route(world, best.a, best.b, false);
             if (!route || route.length < 4) continue;
+            // (no men in the realm's ranks to send: no wardens, and nothing paid for them)
+            if (!(_num(k.military) >= 1)) continue;
             const [lo, hi] = Array.isArray(P.strength) ? P.strength : [16, 30];
             const strength = Utils.randInt(_num(lo, 16), _num(hi, lo));
             k.treasury = _num(k.treasury) - _num(P.cost, 80);
@@ -1144,6 +1155,11 @@ export const MerchantCaravans = {
                 inventory: {}, kingdom: k.id, kingdomId: k.id, untilDay: day + _num(P.days, 30),
                 destroyed: false, age: 0, maxAge: 1e9, linkKey: best.key,
             });
+            // The wardens are men of the realm's standing army (kingdom.military), booked away
+            // while they ride and back in the ranks when their time is up (world/unitCrews.js);
+            // a realm with no men to spare sends none
+            const bt = world.getTile(best.a.q, best.a.r);
+            if (!(UnitCrews.draw(world, unit, bt && bt.settlement, { realm: k, goods: false }) > 0)) continue;
             world.units.push(unit);
             out.push(unit);
             count++;

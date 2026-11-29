@@ -220,40 +220,59 @@ Object.assign(Relationships, {
      */
     getNPCsAtSettlement(tile, world, player = null) {
         if (!tile.settlement) return [];
-
-        const settlementName = tile.settlement.name;
-        // Return existing NPCs at this settlement
-        // Courtiers live at the House's court (systems/court.js), not on their town's streets
-        let npcs = Relationships._npcs.filter(n =>
-            n.settlementName === settlementName && n.isAlive && !n.atCourt
-        );
+        const s = tile.settlement;
+        const settlementName = s.name;
+        const q = tile.q !== undefined ? tile.q : (s.q != null ? s.q : null);
+        const r = tile.r !== undefined ? tile.r : (s.r != null ? s.r : null);
         // (seen about the town today: Relationships.pruneKnown keeps the ones still about)
         const today = world && Number.isFinite(world.day) ? world.day : null;
         const shown = (list) => { if (today != null) for (const n of list) n.lastShown = today; return list; };
 
-        // Generate new NPCs if settlement has too few
-        const targetCount = tile.settlement.type === 'capital' ? 5 :
-                           tile.settlement.type === 'town' ? 3 : 2;
+        const targetCount = s.type === 'capital' ? 5 : s.type === 'town' ? 3 : 2;
 
-        // A town whose people the player has walked among: its own townsfolk
-        // (systems/townsfolk.js) are the people to meet, those already spoken with first
-        const folk = tile.settlement.folk;
-        if (folk && Array.isArray(folk.people) && npcs.length < targetCount) {
-            for (const p of Relationships.folkCandidates(world, folk)) {
-                if (npcs.length >= targetCount) break;
-                if (p.rnpc) continue;
-                const res = Relationships.fromTownsperson(player, world, folk, p, tile.settlement);
-                if (res.success && !npcs.includes(res.npc)) npcs.push(res.npc);
+        // The town's own people (systems/townsfolk.js) are the ones to meet: its
+        // roster is reckoned now if no one has walked its streets yet
+        let folk = s.folk && Array.isArray(s.folk.people) ? s.folk : null;
+        if (!folk && world && q != null) {
+            try { folk = Townsfolk.seed(s, world, { q, r }); } catch (e) { folk = null; }
+            if (folk && !Array.isArray(folk.people)) folk = null;
+        }
+
+        // Courtiers live at the House's court (systems/court.js), not on their town's streets
+        let npcs = Relationships._npcs.filter(n => n.settlementName === settlementName && n.isAlive && !n.atCourt);
+        if (!folk) {
+            // No roster of named people here: the old way, invented faces to make up the number
+            while (npcs.length < targetCount) {
+                const npc = Relationships.generateNPC(s, world);
+                npc.settlementQ = q;
+                npc.settlementR = r;
+                npcs.push(npc);
             }
+            return shown(npcs);
         }
 
-        while (npcs.length < targetCount) {
-            const npc = Relationships.generateNPC(tile.settlement, world);
-            npc.settlementQ = tile.q !== undefined ? tile.q : (tile.settlement.q || null);
-            npc.settlementR = tile.r !== undefined ? tile.r : (tile.settlement.r || null);
-            npcs.push(npc);
+        // Known to the player (a spouse, the road party, anyone they have dealt with)?
+        const known = (n) => {
+            if (!player) return false;
+            if (player.spouse === n.id) return true;
+            if (Array.isArray(player.travelParty) && player.travelParty.includes(n.id)) return true;
+            const rel = player.relationships && player.relationships[n.id];
+            return !!(rel && ((Array.isArray(rel.history) && rel.history.length) || rel.score || rel.romantic || rel.affection));
+        };
+        // Bridged people only while they are at home; invented ones only if the player knows them
+        // (they are shown, but never take a real townsperson's place in the count)
+        npcs = npcs.filter(n => {
+            if (!n.folkUid) return known(n);
+            const got = Relationships.folkPerson(world, n.folkUid);
+            return !!(got && got.p && got.p.died == null && (!got.p.away || got.p.away.withPlayer) && got.settlement === s);
+        });
+        let real = npcs.filter(n => n.folkUid).length;
+        for (const p of Relationships.folkCandidates(world, folk)) {
+            if (real >= targetCount) break;
+            if (p.rnpc) continue;
+            const res = Relationships.fromTownsperson(player, world, folk, p, s);
+            if (res.success && !npcs.includes(res.npc)) { npcs.push(res.npc); real++; }
         }
-
         return shown(npcs);
     },
 
@@ -321,7 +340,7 @@ Object.assign(Relationships, {
             const v = Utils.cents(Math.max(0, Number(n.purse) || 0));
             if (v > 0) {
                 n.purse = 0;
-                if (found && found.p && found.p.died == null && typeof found.p.purse === 'number') found.p.purse = Utils.cents(found.p.purse + v);
+                if (found && found.p && found.p.died == null && !found.p.away && typeof found.p.purse === 'number') found.p.purse = Utils.cents(found.p.purse + v);
                 else {
                     const q = Number.isFinite(n.settlementQ) ? n.settlementQ : player.q;
                     const r = Number.isFinite(n.settlementR) ? n.settlementR : player.r;

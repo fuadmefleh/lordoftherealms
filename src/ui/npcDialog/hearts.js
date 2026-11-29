@@ -3,11 +3,9 @@
 // meddle with a tale. A suitor who resents the player for courting their
 // sweetheart says so.
 import { Romance } from '../../systems/romance.js';
-import { NpcDisposition } from '../../systems/npcDisposition.js';
 import { Languages } from '../../systems/languages.js';
-import { dialogState } from './shared.js';
-import { _render } from './render.js';
-import { _animateDispositionChange, _showSkillCheckResult } from './choices.js';
+import { dialogState, _say as _sayShared } from './shared.js';
+import { _showSkillCheckResult } from './choices.js';
 import { _getSkillTotal } from './helpers.js';
 
 function _ctx() {
@@ -98,19 +96,7 @@ export function _heartChoices() {
 
 /** The player says `said`; the NPC answers with what `fn` returns ({ text, change, note }). */
 function _say(action, said, fn) {
-    const c = _ctx();
-    if (!c) return;
-    dialogState._lines.push({ speaker: 'You', text: said, isNpc: false, _action: action });
-    const res = fn() || { text: '*shrugs* I don\'t know what you mean.' };
-    dialogState._lines.push({ speaker: c.npc.name, icon: c.npc.icon, text: res.text || '...', isNpc: true, _action: action });
-    dialogState._lineIndex = dialogState._lines.length - 1;
-    if (res.change) {
-        const gained = NpcDisposition.adjustDisposition(c.npc, res.change, c.game.player);
-        _animateDispositionChange(gained);
-    }
-    if (c.game.player && c.game.player.modifyNeed) c.game.player.modifyNeed('social', 3);
-    if (res.note && c.game.ui && c.game.ui.showNotification) {
-        setTimeout(() => c.game.ui.showNotification(res.note[0], res.note[1], 'info'), 900);
-    }
-    _render();
+    if (!_ctx()) return;
+    // (who is sweet on whom is the town's talk: someone who dislikes you keeps it to themselves)
+    _sayShared(action, said, () => fn(), { topic: action === 'ask_hearts' ? 'people' : null });
 }

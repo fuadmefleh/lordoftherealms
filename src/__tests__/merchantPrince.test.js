@@ -358,6 +358,8 @@ describe('warehouses', () => {
         expect(s.earned).toBe(Math.floor(quote * 20));
         expect(SettlementMarket.stock(capital, 'stone')).toBeCloseTo(before + 20, 1);
         // Into the packs (a free slot), and away from town it can't be touched
+        // (the packs emptied first: the 889 stone the room had no space for, and the works' materials, are over a back's load)
+        player.inventory = {};
         expect(MerchantPrince.withdraw(player, world, w.id, 'fish', 5).success).toBe(true);
         player.q = 9;
         expect(MerchantPrince.sellFrom(player, world, w.id, 'stone', 5).success).toBe(false);

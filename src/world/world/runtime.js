@@ -4,6 +4,7 @@ import { Terrain, Kingdom, WeatherSystem, NPCLords, Hex, Utils, WorldEvents, Wor
 import { Names } from '../../core/names.js';
 import { Economy } from '../economy.js';
 import { MoneySupply } from '../moneySupply.js';
+import { UnitCrews } from '../unitCrews.js';
 
 /** World units moved per step of the day run in steps (processUnitsSteps). */
 const UNITS_PER_STEP = 24;
@@ -266,7 +267,7 @@ Object.assign(World.prototype, {
             });
             if (reachable.length > 0) {
                 const s2 = Utils.randPick(reachable);
-                this.units.push(new WorldUnit('caravan', s1.q, s1.r, s2.q, s2.r));
+                this._sendOut(new WorldUnit('caravan', s1.q, s1.r, s2.q, s2.r), t1.settlement);
             }
         }
 
@@ -299,7 +300,7 @@ Object.assign(World.prototype, {
                 });
                 if (reachable.length > 0) {
                     const s2 = Utils.randPick(reachable);
-                    this.units.push(new WorldUnit('ship', s1.q, s1.r, s2.q, s2.r));
+                    this._sendOut(new WorldUnit('ship', s1.q, s1.r, s2.q, s2.r), this.getTile(s1.q, s1.r).settlement);
                 }
             }
         }
@@ -312,7 +313,8 @@ Object.assign(World.prototype, {
                 const q = Utils.randInt(0, this.width - 1);
                 const r = Utils.randInt(0, this.height - 1);
                 if (this.isPassable(q, r)) {
-                    this.units.push(new WorldUnit('raider', q, r));
+                    // (the band's men are the poor of the towns near where it rides)
+                    this._sendOut(new WorldUnit('raider', q, r), UnitCrews.poorTownNear(this, q, r));
                     break;
                 }
             }
@@ -327,7 +329,8 @@ Object.assign(World.prototype, {
                 const r = Utils.randInt(0, this.height - 1);
                 const tile = this.getTile(q, r);
                 if (tile && (tile.terrain.id === 'ocean' || tile.terrain.id === 'deep_ocean')) {
-                    this.units.push(new WorldUnit('pirate', q, r));
+                    // (its hands are the poor of the ports nearest where it puts out)
+                    this._sendOut(new WorldUnit('pirate', q, r), UnitCrews.poorTownNear(this, q, r, coastalSettlements.length ? coastalSettlements : null));
                     break;
                 }
             }
@@ -338,9 +341,10 @@ Object.assign(World.prototype, {
             if (!kingdom.isAlive) continue;
             const capital = settlements.find(s => s.kingdom === kingdom.id && s.type === 'capital');
             if (capital) {
-                // 2 patrols per kingdom
-                this.units.push(new WorldUnit('patrol', capital.q, capital.r));
-                this.units.push(new WorldUnit('patrol', capital.q, capital.r));
+                // 2 patrols per kingdom (men of its standing army once mustered — KingdomAI; before, the capital's people)
+                const town = this.getTile(capital.q, capital.r).settlement;
+                this._sendOut(new WorldUnit('patrol', capital.q, capital.r), town, kingdom._militaryInit ? { realm: kingdom } : {});
+                this._sendOut(new WorldUnit('patrol', capital.q, capital.r), town, kingdom._militaryInit ? { realm: kingdom } : {});
             }
         }
 
@@ -353,7 +357,7 @@ Object.assign(World.prototype, {
                 lordUnit.kingdomId = kingdom.id;
                 lordUnit.lordName = kingdom.lord.name;
                 lordUnit.name = `${kingdom.lord.name}'s Procession`;
-                this.units.push(lordUnit);
+                this._sendOut(lordUnit, this.getTile(capital.q, capital.r).settlement);
             }
         }
 
@@ -361,7 +365,7 @@ Object.assign(World.prototype, {
         for (let i = 0; i < 2; i++) {
             const s = Utils.randPick(settlements);
             if (s) {
-                this.units.push(new WorldUnit('settler', s.q, s.r));
+                this._sendOut(new WorldUnit('settler', s.q, s.r), this.getTile(s.q, s.r).settlement);
             }
         }
 
@@ -370,7 +374,9 @@ Object.assign(World.prototype, {
             for (const unit of this.units) {
                 unit.update(this);
             }
-            // Remove destroyed ones
+            // Remove destroyed ones (their people and packs go where they went: UnitCrews.settle;
+            // their rolled coin is not drawn yet, so none is paid out)
+            for (const u of this.units) if (u.destroyed) UnitCrews.settle(this, u);
             this.units = this.units.filter(u => !u.destroyed);
         }
 
@@ -397,6 +403,7 @@ Object.assign(World.prototype, {
             if (unit._rolledGold != null) this.fundUnitCoin(unit);
             unit.update(this, player);
             if (unit.destroyed) {
+                UnitCrews.settle(this, unit);
                 this.settleUnitCoin(unit);
                 this.units.splice(i, 1);
             }
@@ -407,6 +414,20 @@ Object.assign(World.prototype, {
         // Spawn new units if needed
         this.spawnUnits();
         for (const u of this.units) if (u && u._rolledGold != null) this.fundUnitCoin(u);
+        // (the realms' men out on patrol are booked away from their armies)
+        UnitCrews.bookRealmCrews(this, this.day || 0);
+    },
+
+    /**
+     * Put a unit on the map manned and loaded out of `town` (UnitCrews.draw: its
+     * people from the town, or opts.realm's army; its pack from the town's market).
+     * A town that can spare nobody sends nobody. → the unit, or null
+     */
+    _sendOut(unit, town, opts = {}) {
+        if (!unit || !(town || opts.realm)) return null;
+        if (!(UnitCrews.draw(this, unit, town || null, opts) > 0)) return null;
+        this.units.push(unit);
+        return unit;
     },
 
     /**
@@ -506,7 +527,14 @@ Object.assign(World.prototype, {
         if (roll >= total) return;
         const pick = options.find(o => (roll -= o[2]) < 0) || options[options.length - 1];
         const where = pick[3]();
-        if (where) this.units.push(new WorldUnit(pick[0], where.q, where.r));
+        if (!where) return;
+        const unit = new WorldUnit(pick[0], where.q, where.r);
+        // Travellers set out from the town they stand in and are its people (refugees: the
+        // town they flee); a war fleet's crews are the nearest port's sailors; a beast or a
+        // monster is no one's
+        if (WorldUnit.TRAVELER_TYPES.includes(pick[0])) this._sendOut(unit, where);
+        else if (pick[0] === 'war_fleet') this._sendOut(unit, UnitCrews.nearestTown(this, where.q, where.r));
+        else this.units.push(unit);
     },
 
     spawnUnits() {
@@ -528,8 +556,7 @@ Object.assign(World.prototype, {
 
                     if (reachable.length > 0) {
                         const s2 = Utils.randPick(reachable);
-                        const caravan = new WorldUnit('caravan', s1.q, s1.r, s2.q, s2.r);
-                        this.units.push(caravan);
+                        this._sendOut(new WorldUnit('caravan', s1.q, s1.r, s2.q, s2.r), t1.settlement);
                     }
                 }
             }
@@ -569,8 +596,7 @@ Object.assign(World.prototype, {
 
                     if (reachable.length > 0) {
                         const s2 = Utils.randPick(reachable);
-                        const ship = new WorldUnit('ship', s1.q, s1.r, s2.q, s2.r);
-                        this.units.push(ship);
+                        this._sendOut(new WorldUnit('ship', s1.q, s1.r, s2.q, s2.r), s1);
                     }
                 }
             }
@@ -595,8 +621,9 @@ Object.assign(World.prototype, {
                         r = h.r + Utils.randInt(-3, 3);
                     }
                     // A law-keeping lord's wardens may put the band down at once
+                    // (its men are the poor of the towns nearest where it gathers: UnitCrews.poorTownNear)
                     if (this.isPassable(q, r) && !NPCLords.suppressesRaiders(this, q, r)) {
-                        this.units.push(new WorldUnit('raider', q, r));
+                        this._sendOut(new WorldUnit('raider', q, r), UnitCrews.poorTownNear(this, q, r));
                     }
                 }
             }
@@ -608,8 +635,9 @@ Object.assign(World.prototype, {
                 const q = Utils.randInt(0, this.width - 1);
                 const r = Utils.randInt(0, this.height - 1);
                 const tile = this.getTile(q, r);
+                // (its hands are the poor of the ports nearest where it puts out)
                 if (tile && (tile.terrain.id === 'ocean' || tile.terrain.id === 'deep_ocean')) {
-                    this.units.push(new WorldUnit('pirate', q, r));
+                    this._sendOut(new WorldUnit('pirate', q, r), UnitCrews.poorTownNear(this, q, r, coastalSettlements.length ? coastalSettlements : null));
                 }
             }
         }
@@ -619,7 +647,9 @@ Object.assign(World.prototype, {
             if (Utils.random() < 0.05) {
                 const capital = settlements.find(s => s.type === 'capital');
                 if (capital) {
-                    this.units.push(new WorldUnit('patrol', capital.q, capital.r));
+                    // (men of the capital's realm's standing army; a crownless capital's own people)
+                    const realm = capital.kingdom != null ? this.getKingdom(capital.kingdom) : null;
+                    this._sendOut(new WorldUnit('patrol', capital.q, capital.r), capital, realm && realm.isAlive !== false && realm._militaryInit ? { realm } : {});
                 }
             }
         }
@@ -627,7 +657,7 @@ Object.assign(World.prototype, {
         // Spawn settler
         if (this.day % 20 === 0 && Utils.random() < 0.1 && this.units.filter(u => u.type === 'settler').length < 2) {
             const s = Utils.randPick(settlements);
-            this.units.push(new WorldUnit('settler', s.q, s.r));
+            this._sendOut(new WorldUnit('settler', s.q, s.r), s);
         }
 
         // Spawn lord parties for kingdoms that don't have one
@@ -641,7 +671,8 @@ Object.assign(World.prototype, {
                     lordUnit.kingdomId = kingdom.id;
                     lordUnit.lordName = kingdom.lord.name;
                     lordUnit.name = `${kingdom.lord.name}'s Procession`;
-                    this.units.push(lordUnit);
+                    // (the household that rides with the crown is the capital's people)
+                    this._sendOut(lordUnit, capital);
                 }
             }
         }

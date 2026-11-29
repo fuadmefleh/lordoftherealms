@@ -10,7 +10,9 @@
 //                     common purse — by far the largest)
 //     • folk          the townsfolk's own purses (settlement.folk.people[].purse,
 //                     only once rolled: an unrolled purse is not coin yet;
-//                     parents' savings are these same purses)
+//                     parents' savings are these same purses), and the
+//                     estates' tenant households' (world.estates.estates[].ten:
+//                     systems/estateTenants.js), in their town's realm
 //     • underworld    gangs' purses, the bribed watch captain's and magistrate's
 //     • guilds        guild treasuries, their lobbying purses and the escrow
 //                     held for the player's open guild contracts
@@ -49,10 +51,14 @@
 //                     is spent into a town, a person's or a guild's purse
 //
 //   and, in the world's total (each/total) though in no realm's count:
-//     • sea           coin lost at sea, until the sea gives it up (world.money.sea)
-//     • outlaws       named pirate captains' takings (player.seaRoving: at sea)
+//     • sea           coin lost at sea, until the sea gives it up (world.money.sea,
+//                     and the coin lying in each stretch of water: world.seaWrecks)
+//     • outlaws       pirate bands' takings (player.seaRoving: captains, the
+//                     nameless rovers, what a band left at its haven — at sea)
 //     • court         an avenger's own purse (systems/nemesis.js, blood or kin)
 //     • coffers       the stranger's purse (systems/soulPact.js: what souls paid)
+//   and in the town's realm: a bequest held in trust for its works
+//   (settlement.bequest.fund, systems/bequests.js: coffers);
 //   and in the site's realm: a player's public work's budget held by its
 //   paymaster (world.transport.works[].budget, systems/publicWorks.js: coffers)
 //
@@ -69,6 +75,13 @@ import { Utils } from '../core/utils.js';
 const _num = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
 const _obj = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : null);
 const _pos = (v) => { const n = _num(v); return n > 0 ? n : 0; };
+/**
+ * Is a roster purse counted here? Not an away one's (their coin went with them — a clone's
+ * purse, the town they went to); but one who lives away still on their town's roll, with no
+ * other record — a keeper at a temple in the wild (away.temple), one sent for to a place with
+ * no roster (away.far: systems/farHire.js) — keeps their purse on it, paid into and spent from.
+ */
+export const rosterPurseCounted = (p) => !!p && (!p.away || !!p.away.temple || !!p.away.far);
 
 /** Circulating holder kinds, in the order the census reports them. */
 export const CIRCULATING = ['towns', 'folk', 'underworld', 'guilds', 'inns', 'couriers', 'roads', 'court', 'outlaws', 'rivals'];
@@ -126,11 +139,13 @@ export const CoinCensus = {
                 if (s.economy) add(kid, 'towns', s.economy.gold);
                 const folk = s.folk && Array.isArray(s.folk.people) ? s.folk.people : null;
                 // (a dead one's purse too, until the estate is settled: their heir's or the town's coin, not lost)
-                if (folk) for (const p of folk) if (p && !p.away && typeof p.purse === 'number') add(kid, 'folk', p.purse);
+                if (folk) for (const p of folk) if (rosterPurseCounted(p) && typeof p.purse === 'number') add(kid, 'folk', p.purse);
                 if (s.folk && _obj(s.folk.school)) add(kid, 'towns', s.folk.school.fund);
             }
             // (a town's poor box, an almshouse's endowment — systems/townPoor.js: coin held for the dole)
             if (_obj(s.poor)) add(kid, 'coffers', s.poor.box);
+            // (a bequest held in trust by the town's council for its works — systems/bequests.js)
+            if (_obj(s.bequest)) add(kid, 'coffers', s.bequest.fund);
             const uw = _obj(s.underworld);
             if (uw) {
                 for (const g of Array.isArray(uw.gangs) ? uw.gangs : []) if (g) add(kid, 'underworld', g.purse);
@@ -163,6 +178,15 @@ export const CoinCensus = {
             for (const h of Object.values(est.holders)) {
                 if (!h || h.purse == null || h.kind === 'player') continue;
                 add(h.kid, h.kind === 'crown' ? 'treasury' : 'coffers', h.purse);
+            }
+        }
+        // The estates' tenant households (systems/estateTenants.js), in their town's realm: folk
+        if (est && _obj(est.estates)) {
+            for (const e of Object.values(est.estates)) {
+                if (!e || !Array.isArray(e.ten) || !e.ten.length) continue;
+                const [tq, tr] = String(e.town).split(',').map(Number);
+                const kid = _realmAt(world, tq, tr);
+                for (const h of e.ten) if (h) add(kid, 'folk', h.purse);
             }
         }
 
@@ -275,14 +299,19 @@ export const CoinCensus = {
             const s = (tile && tile.settlement) || v;
             if (!s) continue;
             if (s.economy) fn(s.economy, 'gold', 'towns');
-            // (opts.people: the caller walks a roster's purses itself, in the same order — tidyCents, daily)
+            // (opts.people: the caller walks a roster's purses itself, in the same order — tidyCents, daily;
+            // it skips the away as this does)
+            // (the away are not here: their coin went with them — a clone's purse, the town they
+            // went to — so, as count() and MoneySupply, their roster purse is never walked: no one
+            // counted twice)
             if (s.folk && Array.isArray(s.folk.people)) {
                 if (opts.people) opts.people(s.folk.people);
-                else for (const p of s.folk.people) if (p && typeof p.purse === 'number') fn(p, 'purse', 'folk');
+                else for (const p of s.folk.people) if (rosterPurseCounted(p) && typeof p.purse === 'number') fn(p, 'purse', 'folk');
             }
             // (the town school's fund — systems/literacy.js, townSchool.js: coin the town holds for it)
             if (s.folk && _obj(s.folk.school) && typeof s.folk.school.fund === 'number') fn(s.folk.school, 'fund', 'towns');
             if (_obj(s.poor) && typeof s.poor.box === 'number') fn(s.poor, 'box', 'coffers');
+            if (_obj(s.bequest) && typeof s.bequest.fund === 'number') fn(s.bequest, 'fund', 'coffers');
             const uw = _obj(s.underworld);
             if (uw) {
                 for (const g of Array.isArray(uw.gangs) ? uw.gangs : []) if (g) fn(g, 'purse', 'underworld');
@@ -301,6 +330,8 @@ export const CoinCensus = {
         if (post && Array.isArray(post.couriers)) for (const c of post.couriers) if (c) fn(c, 'cash', 'couriers');
         const est = _obj(world.estates);
         if (est && _obj(est.holders)) for (const h of Object.values(est.holders)) if (h && h.kind !== 'player') fn(h, 'purse', 'coffers');
+        // (the estates' tenant households: systems/estateTenants.js)
+        if (est && _obj(est.estates)) for (const e of Object.values(est.estates)) if (e && Array.isArray(e.ten)) for (const h of e.ten) if (h && typeof h.purse === 'number') fn(h, 'purse', 'folk');
         // (the sees' coffers and the inquisitors' purses: systems/holyWars.js, systems/inquisition.js)
         const hw = _obj(world.holyWars);
         if (hw && _obj(hw.sees)) for (const see of Object.values(hw.sees)) if (see && typeof see.coffers === 'number') fn(see, 'coffers', 'coffers');
@@ -323,6 +354,9 @@ export const CoinCensus = {
         // (coin lost at sea, in the sea's keeping until it is found: MoneySupply.seaLost / seaFound)
         const ms = _obj(world.money);
         if (ms && typeof ms.sea === 'number') fn(ms, 'sea', 'sea');
+        // (coin lying in a stretch of water where it went down, until a find there brings it up — systems/seaWrecks.js)
+        const sw = _obj(world.seaWrecks);
+        if (sw && _obj(sw.regions)) for (const g of Object.values(sw.regions)) if (g && typeof g.coin === 'number') fn(g, 'coin', 'sea');
         if (!player) return;
         const rivals = player.house && _obj(player.house.rivals);
         if (rivals) for (const h of Object.values(rivals)) if (h && !h.extinct) fn(h, 'gold', 'coffers');
@@ -359,6 +393,10 @@ export const CoinCensus = {
         // Coin in no realm: pirate captains' takings at sea, an avenger's own purse, the stranger's
         const sr = _obj(player.seaRoving);
         if (sr && Array.isArray(sr.captains)) for (const c of sr.captains) if (c && typeof c.loot === 'number') fn(c, 'loot', 'outlaws');
+        // (the nameless rovers' takings, and their fence money — systems/roverBands.js)
+        if (sr && _obj(sr.rovers) && typeof sr.rovers.loot === 'number') fn(sr.rovers, 'loot', 'outlaws');
+        // (what a gone captain's men left at their haven, waiting for the next captain: haven.band)
+        if (sr && Array.isArray(sr.havens)) for (const h of sr.havens) if (h && _obj(h.band) && typeof h.band.loot === 'number') fn(h.band, 'loot', 'outlaws');
         const nem = _obj(player.nemesis);
         if (nem && Array.isArray(nem.list)) for (const nm of nem.list) if (nm && typeof nm.purse === 'number' && nm.kind !== 'house' && nm.kind !== 'lord' && nm.kind !== 'rival') fn(nm, 'purse', 'court');
         const sp = _obj(player.soulPact);
@@ -401,7 +439,7 @@ export const CoinCensus = {
         const people = (ppl) => {
             for (let i = 0; i < ppl.length; i++) {
                 const p = ppl[i];
-                if (!p) continue;
+                if (!rosterPurseCounted(p)) continue;
                 const v = p.purse;
                 if (typeof v !== 'number') continue;
                 const x = v * 100;

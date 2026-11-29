@@ -161,6 +161,45 @@
             "findText": { "foe": "Bring {target} to heel" },
             "returnText": "Tell {giver} the bounty is taken",
             "handIn": "*counts out the coin* Half the bounty, fair and square. Good hunting."
+        },
+        "lost_toy": {
+            "type": "fetch_item",
+            "item": "a carved wooden horse",
+            "fetch": { "role": "any", "sameTown": true },
+            "fetchText": "Ask {person} of {target}, who picked up a child's carved wooden horse",
+            "returnText": "Bring the wooden horse back to {giver} in {town}",
+            "holderLine": "*turns it over* This? Found it in the gutter. Some child's, I suppose. Take it back to them.",
+            "handIn": "*hugs the horse tight* You found him! You're the best adventurer EVER!"
+        },
+        "beggar_word": {
+            "type": "delivery",
+            "item": "a message long unsent",
+            "deliver": { "role": "any", "small": true },
+            "deliverText": "Carry {giver}'s word to {person} of {target}",
+            "returnText": "Tell {giver} in {town} the word was carried",
+            "recipientLine": "*goes very still* {giver}? Alive? We buried an empty box for them... Tell them to come home. Tell them.",
+            "handIn": "*wipes eyes on a sleeve* Alive, and they want me home? I... thank you. I didn't know anyone still would."
+        },
+        "beggar_bread": {
+            "type": "gather_resource",
+            "find": ["bring:bread:3"],
+            "findText": { "bring": "Bring {giver} {target}" },
+            "returnText": "Bring the bread to {giver} in {town}",
+            "handIn": "*tears the loaf in three and shares it out* Bless you. Bless you. We'll eat tonight."
+        },
+        "market_shortage": {
+            "type": "gather_resource",
+            "find": ["bring:grain:6"],
+            "findText": { "bring": "Bring {giver} {target} — the market here has none" },
+            "returnText": "Bring the goods to {giver} in {town}",
+            "handIn": "*counts them twice* Just what we needed, and not a day too soon. Here — fair pay for it."
+        },
+        "clear_lair": {
+            "type": "clear_bandits",
+            "find": ["lair"],
+            "findText": { "lair": "Break the outlaws of {target}" },
+            "returnText": "Tell {giver} in {town} the road is safe",
+            "handIn": "*lets out a breath* Truly? The road's clear? The whole town owes you, and I'll see they know it."
         }
     }
 }

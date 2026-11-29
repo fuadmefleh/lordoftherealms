@@ -351,7 +351,9 @@ describe('militaristic AI personality', () => {
     });
 
     it('keeps a larger standing army that rebuilds faster', () => {
-        const world = { getAllSettlements: () => [], activeEvents: [], getTile: () => null };
+        // (the recruits come out of the realm's towns: world/realmMuster.js — one big town to draw on)
+        const town = { kingdom: 'x', q: 0, r: 0, population: 100000 };
+        const world = { getAllSettlements: () => [], getSettlementViews: () => [town], activeEvents: [], getTile: () => null };
         const make = (traits) => ({ id: 'x', traits, population: 10000, _militaryInit: true, military: 0 });
         const mil = make(['militaristic']);
         const bal = make([]);

@@ -1,8 +1,70 @@
 // Relationships — actions members (split from the original monolith).
 import { Relationships } from './_ref.js';
-import { DataLoader, Utils, Characters } from './_imports.js';
+import { DataLoader, Utils, Characters, Economy, MoneySupply } from './_imports.js';
+import { Ledger } from '../ledger.js';
+
+const _n = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
 
 Object.assign(Relationships, {
+    // ────────────────────────────────────────────────────────────────────
+    //  Where the coin goes (every coin goes somewhere: systems/coinCensus.js)
+    // ────────────────────────────────────────────────────────────────────
+    /**
+     * The player spends `amount` on (or with) `npc`: it leaves the purse and
+     * lands with whoever was paid. `to`: 'town' — the town where the player
+     * is (the merchant who sold the gift, the tavern that served the meal);
+     * 'npcTown' — the town nearest where the NPC lives; 'npc' — the NPC's own
+     * purse. With no town keeping coin it falls to the NPC's purse.
+     * Recorded on the player's books under `category`. → what was spent.
+     */
+    _spendOn(player, npc, world, amount, category, to = 'town') {
+        const a = Utils.cents(amount);
+        if (!player || !(a > 0)) return 0;
+        player.gold = Utils.cents(_n(player.gold) - a);
+        if (category) Ledger.record(player, category, -a);
+        if (to !== 'npc') {
+            const atNpc = to === 'npcTown' && npc && Number.isFinite(npc.settlementQ);
+            const q = atNpc ? npc.settlementQ : player.q;
+            const r = atNpc ? npc.settlementR : player.r;
+            if (world && Economy.payNearest(world, q, r, a)) return a;
+        }
+        if (npc) npc.purse = Utils.cents(Math.max(0, _n(npc.purse)) + a);
+        else MoneySupply.leak(world, -a, category || 'spent');
+        return a;
+    },
+
+    /**
+     * `npc` pays up to `amount` out of their own coin: their purse first, then
+     * (a townsperson) their townsperson's purse, then (`fromTown`) out of their
+     * earnings in the town where they live. → what they could pay.
+     */
+    _npcPays(npc, world, amount, fromTown = true) {
+        let want = Utils.cents(amount);
+        if (!npc || !(want > 0)) return 0;
+        let paid = 0;
+        const own = Math.max(0, _n(npc.purse));
+        const a = Math.min(own, want);
+        if (a > 0) { npc.purse = Utils.cents(own - a); paid += a; want = Utils.cents(want - a); }
+        if (want > 0 && npc.folkUid && world && typeof Relationships.folkPerson === 'function') {
+            const f = Relationships.folkPerson(world, npc.folkUid);
+            const p = f && f.p;
+            // (not an away one's: their roster purse is in no count — systems/coinCensus.js)
+            if (p && p.died == null && !p.away && typeof p.purse === 'number' && p.purse > 0) {
+                const b = Math.min(p.purse, want);
+                p.purse = Utils.cents(p.purse - b);
+                paid += b;
+                want = Utils.cents(want - b);
+            }
+        }
+        // (the rest out of what they earn: the town where they live and work, as far as it holds)
+        if (want > 0 && fromTown && world) {
+            const q = Number.isFinite(npc.settlementQ) ? npc.settlementQ : null;
+            const r = Number.isFinite(npc.settlementR) ? npc.settlementR : null;
+            if (q != null && r != null) paid += Economy.drawNearest(world, q, r, want);
+        }
+        return Utils.cents(paid);
+    },
+
     // ────────────────────────────────────────────────────────────────────
     //  Relationship Score & Labels
     // ────────────────────────────────────────────────────────────────────
@@ -207,7 +269,7 @@ Object.assign(Relationships, {
     // ────────────────────────────────────────────────────────────────────
     //  Social Interactions (Friendship / Rivalry)
     // ────────────────────────────────────────────────────────────────────
-    performSocialAction(player, npcId, actionId) {
+    performSocialAction(player, npcId, actionId, opts = {}) {
         const npc = Relationships.getNPC(npcId);
         if (!npc) return { success: false, reason: 'NPC not found' };
 
@@ -245,14 +307,15 @@ Object.assign(Relationships, {
             rel.score = Math.max(-100, Math.min(100, rel.score + penalty));
             rel.history.push({ day: 0, action: actionId, result: 'failed' });
 
-            if (cost > 0) player.gold -= cost;
+            // (the meal was eaten, the oath's feast laid on: paid where you are)
+            if (cost > 0) Relationships._spendOn(player, npc, opts.world || null, cost, 'social');
             return { success: false, failed: true, npc, penalty, reason: 'The interaction went poorly.' };
         }
 
         const finalGain = Math.round(baseGain * statMod * personalityMod);
         rel.score = Math.max(-100, Math.min(100, rel.score + finalGain));
 
-        if (cost > 0) player.gold -= cost;
+        if (cost > 0) Relationships._spendOn(player, npc, opts.world || null, cost, 'social');
 
         rel.history.push({ day: 0, action: actionId, result: 'success', gain: finalGain });
 
@@ -326,7 +389,8 @@ Object.assign(Relationships, {
             rel.affection = Math.max(0, rel.affection + penalty);
             rel.history.push({ day: 0, action: actionId, result: 'failed', romantic: true });
 
-            if (cost > 0) player.gold -= cost;
+            // (the gift was bought, the dinner served, whether or not it charmed: paid where you are)
+            if (cost > 0) Relationships._spendOn(player, npc, opts.world || null, cost, 'courting');
             return { success: false, failed: true, npc, penalty, reason: Relationships._getCourtFailText(baseId, npc) };
         }
 
@@ -338,13 +402,7 @@ Object.assign(Relationships, {
         // Also improve friendship
         rel.score = Math.min(100, rel.score + Math.floor(finalGain / 2));
 
-        if (cost > 0) {
-            player.gold -= cost;
-            if (player.financeToday) {
-                player.financeToday.expenses = player.financeToday.expenses || {};
-                player.financeToday.expenses.courting = (player.financeToday.expenses.courting || 0) + cost;
-            }
-        }
+        if (cost > 0) Relationships._spendOn(player, npc, opts.world || null, cost, 'courting');
 
         rel.history.push({ day: 0, action: actionId, result: 'success', romantic: true, gain: finalGain });
 

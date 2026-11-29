@@ -14,6 +14,7 @@ import { MountainBarriers } from './mountainBarriers.js';
 import { TownSiting } from './townSiting.js';
 import { Ferries } from './ferries.js';
 import { WarStakes } from './warStakes.js';
+import { UnitCrews } from './unitCrews.js';
 
 export class WorldUnit {
     constructor(type, q, r, targetQ = null, targetR = null) {
@@ -324,6 +325,8 @@ export class WorldUnit {
         const EPS = 1e-9;
         const day = world && Number.isFinite(world.day) ? world.day : null;
         const plans = MountainBarriers.plansMarch(this.type);
+        // (caravans, lords' parties, pilgrims and envoys keep to the roads: their way is planned by what a road saves)
+        const roads = MountainBarriers.followsRoads(this.type);
         let budget = steps + (Number(this._marchCarry) || 0);
         this._marchCarry = 0;
         for (let guard = 0; guard < 64; guard++) {
@@ -333,7 +336,8 @@ export class WorldUnit {
                 this.age += 5; // Age faster if stuck (as moveTowardsTarget)
                 return;
             }
-            const cost = MountainBarriers.marchCost(world.getTile(next.q, next.r), day);
+            const nextTile = world.getTile(next.q, next.r);
+            const cost = roads ? MountainBarriers.roadMarchCost(nextTile, day) : MountainBarriers.marchCost(nextTile, day);
             if (!Number.isFinite(cost)) return;
             if (cost > budget + EPS) {
                 // Camped on the climb: the day's march goes into the hex
@@ -369,9 +373,22 @@ export class WorldUnit {
         const key = `${this.targetQ},${this.targetR}|${MountainBarriers.winterPhase(day) || ''}`;
         let plan = this._marchPlan;
         if (!plan || plan.key !== key) {
-            const path = Hex.findPath(this.q, this.r, this.targetQ, this.targetR, world.width, world.height,
+            const roads = MountainBarriers.followsRoads(this.type);
+            // (a search reaches 50 hexes: further off, the way is planned to a waypoint some 40 hexes along the straight line, then again from there)
+            let toQ = this.targetQ, toR = this.targetR;
+            const far = Hex.wrappingDistance(this.q, this.r, toQ, toR, world.width);
+            if (far > 45) {
+                const line = Hex.lineDraw(this.q, this.r, toQ, toR);
+                const wp = line[Math.min(line.length - 1, 40)];
+                for (let k = 40; k >= 1 && wp; k--) {
+                    const c = line[Math.min(line.length - 1, k)];
+                    const ct = world.getTile(Hex.wrapQ(c.q, world.width), c.r);
+                    if (ct && ct.terrain && ct.terrain.passable) { toQ = Hex.wrapQ(c.q, world.width); toR = c.r; break; }
+                }
+            }
+            const path = Hex.findPath(this.q, this.r, toQ, toR, world.width, world.height,
                 (q, r) => { const t = world.getTile(q, r); return !!(t && t.terrain && t.terrain.passable); },
-                (q, r) => MountainBarriers.marchCost(world.getTile(q, r), day));
+                (q, r) => (roads ? MountainBarriers.roadPlanCost(world.getTile(q, r), day) : MountainBarriers.marchCost(world.getTile(q, r), day)));
             plan = { key, path: path || null, i: 0 };
             // (not saved with the unit: planned afresh after a load)
             Object.defineProperty(this, '_marchPlan', { value: plan, enumerable: false, writable: true, configurable: true });
@@ -393,19 +410,24 @@ export class WorldUnit {
             if (u.type !== 'pirate' || u.destroyed) continue;
             if (Hex.wrappingDistance(this.q, this.r, u.q, u.r, world.width) <= 1) {
                 u.destroyed = true;
+                u._slain = true; // her hands went down with her (world/unitCrews.js)
                 world.events.push({ text: `${this.name} sank a ${u.name}!`, type: 'military' });
             }
         }
     }
 
-    /** What a traveler does on reaching its destination settlement. */
+    /**
+     * What a traveler does on reaching its destination settlement. Refugees:
+     * all of them settle there — the people their town lost (UnitCrews.settle
+     * adds them as the column leaves the map; a column from an old save, drawn
+     * from no town, brings no one).
+     */
     _onArrive(world) {
         if (this.type !== 'refugee') return;
         const tile = world.getTile(this.q, this.r);
-        if (tile && tile.settlement) {
-            const settlers = Math.floor(this.population / 2);
-            tile.settlement.population += settlers;
-            world.events.push({ text: `${settlers} refugees settle in ${tile.settlement.name}.`, type: 'social' });
+        if (tile && tile.settlement && this.crewFrom) {
+            const settlers = Math.max(0, Math.floor(this.population || 0));
+            if (settlers > 0) world.events.push({ text: `${settlers} refugees settle in ${tile.settlement.name}.`, type: 'social' });
         }
     }
 
@@ -673,6 +695,7 @@ export class WorldUnit {
         if (patrol && !this.sagaKey) {
             world.events.push({ text: `A ${this.name} was defeated by a ${patrol.name}!`, type: 'military' });
             this.destroyed = true;
+            this._slain = true; // cut down on the road; the patrol carries their spoils to town (world/unitCrews.js)
         }
     }
 
@@ -790,19 +813,22 @@ export class WorldUnit {
                 return;
             }
 
-            // Default: build neutral village
-            if (tile && !tile.settlement) {
+            // Default: build neutral village — of the settlers who came, and what they carried
+            // (a party drawn from no town — an old save's — founds nothing: no people from nowhere)
+            const people = this.crewFrom ? Math.max(0, Math.floor(this.population || 0)) : 0;
+            if (tile && !tile.settlement && people > 0) {
                 const name = Kingdom.generateCityName(Utils.randPick(['Imperial', 'Woodland', 'Nomadic', 'Religious', 'Maritime']), world);
                 tile.settlement = {
                     type: 'village',
                     name: name,
-                    population: Utils.randInt(50, 150),
+                    population: people,
                     level: 0,
                     kingdom: null,
                 };
                 // (a new village has no coin it wasn't given — world/barter.js, Economy.townPurse —
                 // in any world: its starting purse would be coin from nothing)
                 tile.settlement.freshPurse = true;
+                UnitCrews.foundWith(this, tile.settlement);
                 if (typeof world.invalidateSettlements === 'function') world.invalidateSettlements();
                 world.events.push({ text: `A new settlement, ${name}, has been established!`, type: 'growth' });
             }

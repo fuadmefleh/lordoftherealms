@@ -54,6 +54,7 @@ import { Utils } from '../core/utils.js';
 import { PlayerInventory } from '../core/inventory.js';
 import { SettlementMarket } from '../world/settlementMarket.js';
 import { Economy } from '../world/economy.js';
+import { Hex } from '../core/hex.js';
 import { Ledger } from './ledger.js';
 
 const _num = (v, d = 0) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
@@ -531,6 +532,34 @@ export const Arms = {
         return !!settlement && ['town', 'city', 'capital'].includes(settlement.type);
     },
 
+    /**
+     * The nearest town with a smith (not `except`) whose market holds `goods`
+     * ({ good: n }, those it trades) — for the pointer when there is none here,
+     * or none with the iron. → { s, dist } or null
+     */
+    nearestSmith(world, q, r, goods = {}, except = null) {
+        if (!world || typeof world.getSettlementViews !== 'function' || typeof world.getTile !== 'function' || !Number.isFinite(q)) return null;
+        let best = null;
+        for (const v of world.getSettlementViews()) {
+            if (!v || !Number.isFinite(v.q)) continue;
+            const t = world.getTile(v.q, v.r);
+            const s = t && t.settlement;
+            if (!s || s === except || !Arms.hasSmith(s)) continue;
+            if (Object.entries(goods || {}).some(([g, n]) => SettlementMarket.tracks(g) && s.market && SettlementMarket.available(s, g) < n)) continue;
+            const dist = Hex.wrappingDistance(q, r, v.q, v.r, world.width || 0);
+            if (!best || dist < best.dist) best = { s, dist };
+        }
+        return best;
+    },
+
+    /** " The nearest smith (with the iron) is in X, N hexes off." — or ''. */
+    _smithPointer(world, at, goods = {}, except = null) {
+        if (!at || !Number.isFinite(at.q)) return '';
+        const e = Arms.nearestSmith(world, at.q, at.r, goods, except);
+        const what = Object.keys(goods || {}).length ? ` with the ${Object.keys(goods).join(', ').replace(/_/g, ' ')}` : '';
+        return e ? ` The nearest smith${what} is in ${e.s.name}, ${e.dist} hex${e.dist === 1 ? '' : 'es'} off.` : '';
+    },
+
     /** The goods a mending of this piece takes. */
     repairGoods(id) {
         const def = Arms.item(id);
@@ -619,8 +648,13 @@ export const Arms = {
             return { success: true, text: `You mend the ${Arms.nameOf(q.id).toLowerCase()} (${PlayerInventory.describe(q.goods)}).`, hours: 1, self: true };
         }
         const s = opts.settlement;
-        if (!q.smith) return { success: false, reason: 'There is no smith here.' };
-        if (q.smith.short.length) return { success: false, reason: `The smith has no ${q.smith.short.join(', ').replace(/_/g, ' ')} to mend it with.` };
+        const at = (s && Number.isFinite(s.q) ? s : null) || (opts.world && player && Number.isFinite(player.q) ? { q: player.q, r: player.r } : null);
+        if (!q.smith) return { success: false, reason: `There is no smith here.${Arms._smithPointer(opts.world, at, q.goods, s)}` };
+        if (q.smith.short.length) {
+            const want = {};
+            for (const g of q.smith.short) want[g] = q.goods[g];
+            return { success: false, reason: `The smith has no ${q.smith.short.join(', ').replace(/_/g, ' ')} to mend it with.${Arms._smithPointer(opts.world, at, want, s)}` };
+        }
         if (_num(player.gold) < q.smith.total) return { success: false, reason: `The smith wants ${Utils.formatGold(q.smith.total)} gold.` };
         for (const [g, n] of Object.entries(q.goods)) if (SettlementMarket.tracks(g) && Arms._mkt(s)) SettlementMarket.take(s, g, n);
         player.gold -= q.smith.total;
@@ -1027,11 +1061,12 @@ export const Arms = {
 
     /** Mend every worn kit at the town's smith: the fee and the iron (out of the town's stock) paid. */
     mendKits(player, settlement, world = null) {
-        if (!Arms.hasSmith(settlement)) return { success: false, reason: 'There is no smith here.' };
+        const at = (settlement && Number.isFinite(settlement.q) ? settlement : null) || (player && Number.isFinite(player.q) ? { q: player.q, r: player.r } : null);
+        if (!Arms.hasSmith(settlement)) return { success: false, reason: `There is no smith here.${Arms._smithPointer(world, at, {}, settlement)}` };
         const q = Arms.kitMendQuote(player, settlement, world);
         if (!q.units) return { success: false, reason: 'Your soldiers\' arms need no mending.' };
         if (q.iron > 0 && Arms._mkt(settlement) && SettlementMarket.available(settlement, 'iron') < q.iron) {
-            return { success: false, reason: `The smiths of ${settlement.name} have no iron to spare (${q.iron} wanted).` };
+            return { success: false, reason: `The smiths of ${settlement.name} have no iron to spare (${q.iron} wanted).${Arms._smithPointer(world, at, { iron: q.iron }, settlement)}` };
         }
         if (_num(player.gold) < q.total) return { success: false, reason: `The smiths want ${Utils.formatGold(q.total)} gold.` };
         if (q.iron > 0 && Arms._mkt(settlement)) SettlementMarket.take(settlement, 'iron', q.iron);

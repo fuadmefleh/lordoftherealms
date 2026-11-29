@@ -1,0 +1,14 @@
+{
+    "_doc": "A Stable: the player's horse dealer's yard (systems/stableTrade.js; a property of type stable, a livestock place that keeps up to twelve horses: data/livestock.json places.properties.stable). Each day customers come: the town's own people who can afford a horse, a few a day by the size of the place (perDay), more at a low price and fewer at a high (levels[level].demand), each paying the asking price (the market's price for a horse here × levels[level].ask, less for a foal, an old or a sick horse as the market pays: data/livestock.json market) out of their own purse into the player's. A customer takes the best horse that suits their purse (the dearest they can pay; a poor man is sold an old nag, a rich one the best). No one able to pay, no sale. Hands: perDay is scaled by the town's staffing of the yard (hire). skill: each point of Commerce lifts the day's footfall by this share. The stable's name is a good one: reputation grows by sales (rep, per sale) up to repMax, and lifts footfall by repShare each point.",
+    "perDay": { "village": 0.35, "town": 0.7, "city": 1.1, "capital": 1.4 },
+    "skill": 0.04,
+    "rep": 0.5,
+    "repMax": 20,
+    "repShare": 0.015,
+    "levels": {
+        "low": { "name": "Cheap", "ask": 0.92, "demand": 1.5, "desc": "A bargain: more come, for less" },
+        "fair": { "name": "Fair", "ask": 1.08, "demand": 1, "desc": "A dealer's fair price, a little over the market's" },
+        "high": { "name": "Dear", "ask": 1.35, "demand": 0.5, "desc": "A fine horse at a fine price: few can pay it" }
+    },
+    "pickBuyers": 8
+}

@@ -276,9 +276,12 @@ Object.assign(InnerMap, {
 
     /**
      * A pirate ship alongside: a hull moored on the open water beside yours
-     * (north of it, or south where there is no room). → { q, r, side } or null
+     * (north of it, or south where there is no room). `tie`: whose hull she is —
+     * { band } (a captain's id, or 'nameless') or { realm } — written on the
+     * moored object, so that breaking her up takes that hull from them
+     * (ui/game/gameLoop.js). → { q, r, side } or null
      */
-    _layPirateHull(hullId = 'hull_sloop') {
+    _layPirateHull(hullId = 'hull_sloop', tie = null) {
         const L = this._deck || this._deckLayout();
         const def = CustomObjects.getDef(hullId) || CustomObjects.getDef('hull_sloop');
         if (!L || !def || !this._berth) return null;
@@ -291,7 +294,8 @@ Object.assign(InnerMap, {
             if (at) break;
         }
         if (!at) return null;
-        this._moorShip(this.tiles, def, at.q, at.r, { pirateShip: true, label: 'Pirates' });
+        const t = tie && typeof tie === 'object' ? tie : {};
+        this._moorShip(this.tiles, def, at.q, at.r, { pirateShip: true, label: t.label || 'Pirates', band: t.band != null ? t.band : null, realm: t.realm != null ? t.realm : null });
         L.pirate = { q: at.q, r: at.r, defId: def.id, side: at.r < L.anchor.r ? 'N' : 'S' };
         return L.pirate;
     },

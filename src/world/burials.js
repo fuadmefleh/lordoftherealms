@@ -42,7 +42,11 @@
 //
 // A cache comes back to whoever digs that spot; anyone who watched it buried
 // may come back for it, and now and then someone turns it up by chance
-// (processDay: a hash of the day, never the shared RNG).
+// (processDay: a hash of the day, never the shared RNG) — its coin spent and
+// its goods sold in the nearest town, none of it lost. Left long enough
+// (world/lostHoards.js forgottenDays), a cache or a burial's grave goods can
+// turn up on a treasure map: dug from the world map, they come out of these
+// records (systems/treasureDigs.js _fromRef), never copied.
 //
 // Pure data and arithmetic: no RNG, no globals (world, player, day passed in).
 
@@ -51,6 +55,8 @@ import { PlayerInventory } from '../core/inventory.js';
 import { GraveBook } from './graveBook.js';
 import { MoneySupply } from './moneySupply.js';
 import { Economy } from './economy.js';
+import { SettlementMarket } from './settlementMarket.js';
+import { LostHoards } from './lostHoards.js';
 
 const DEFAULTS = {
     settleDays: 360,
@@ -601,13 +607,27 @@ export const Burials = {
             }
             if (!by) continue;
             cache.taken = { by, day: d };
-            cache.items = {};
-            // (the coin dug up is spent in the nearest town: back into the world's purses)
+            // (what is dug up goes where finds go: the coin spent in the nearest town, back into
+            // the world's purses; the goods sold into its market, or kept in its folk's houses
+            // (settlement.finds). With no town near, the finder buries it again elsewhere — back
+            // in the land's lost hoards, world/lostHoards.js)
             const coin = Math.floor(_num(cache.gold));
-            if (coin > 0) {
-                const [hq, hr] = String(hex).split(',').map(Number);
-                if (Economy.payNearest(world, hq, hr, coin)) MoneySupply.leak(world, coin, 'buried');
+            const [hq, hr] = String(hex).split(',').map(Number);
+            const s = Economy.nearestPurse(world, hq, hr);
+            const goods = {};
+            for (const [id, n] of Object.entries(cache.items || {})) if (_num(n) > 0) goods[id] = _num(n);
+            if (s) {
+                if (coin > 0 && Economy.payTown(s, coin)) MoneySupply.leak(world, coin, 'buried');
+                for (const [id, n] of Object.entries(goods)) {
+                    if (SettlementMarket.tracks(id) && SettlementMarket.add(s, id, n) > 0) continue;
+                    if (!_obj(s.finds)) s.finds = {};
+                    s.finds[id] = _num(s.finds[id]) + n;
+                }
+            } else {
+                if (coin > 0) MoneySupply.leak(world, coin, 'buried');
+                LostHoards.lose(world, hq, hr, { gold: coin, items: goods }, 'cache', { day: d });
             }
+            cache.items = {};
             cache.gold = 0;
             out.push({ kind: 'cacheTaken', hex, q, r, by });
         }

@@ -4,6 +4,48 @@ import { PlayerEconomy, PlayerMilitary } from './_imports.js';
 import { PlayerInventory } from '../../core/inventory.js';
 import { Traits } from '../traits.js';
 import { Utils } from '../../core/utils.js';
+import { Economy } from '../../world/economy.js';
+import { MoneySupply } from '../../world/moneySupply.js';
+import { Ledger } from '../ledger.js';
+
+const _n = (v) => (typeof v === 'number' && Number.isFinite(v) ? v : 0);
+
+/** Where the work is done: the property's tile, else where the player stands. */
+function _site(player, property) {
+    if (property && Number.isFinite(property.q) && Number.isFinite(property.r)) return { q: property.q, r: property.r };
+    return player && Number.isFinite(player.q) ? { q: player.q, r: player.r } : null;
+}
+
+/**
+ * Pay the scholars, masons and suppliers: the coin goes into the town nearest
+ * the work (every coin goes somewhere: systems/coinCensus.js). → the site paid
+ * at ({ q, r }), or null when no town took it (and the coin left the world).
+ */
+function _payWork(player, world, amount, site) {
+    const a = Utils.cents(amount);
+    if (!(a > 0)) return null;
+    player.gold = Utils.cents(_n(player.gold) - a);
+    Ledger.record(player, 'research', -a);
+    if (world && site && Economy.payNearest(world, site.q, site.r, a)) return { q: site.q, r: site.r };
+    MoneySupply.leak(world, -a, 'research');
+    return null;
+}
+
+/**
+ * A refund of work paid for: drawn back from the town nearest where it was
+ * paid (what it can give). Work paid before towns were paid (no `paidAt`,
+ * or no world) is refunded as it always was. → what came back.
+ */
+function _refundWork(player, world, amount, paidAt) {
+    const a = Utils.cents(amount);
+    if (!(a > 0)) return 0;
+    const back = paidAt && world ? Economy.drawNearest(world, paidAt.q, paidAt.r, a) : a;
+    if (back > 0) {
+        player.gold = Utils.cents(_n(player.gold) + back);
+        Ledger.record(player, 'research', back);
+    }
+    return back;
+}
 
 Object.assign(Technology, {
     // ═══════════════════════════════════════
@@ -51,14 +93,14 @@ Object.assign(Technology, {
     /**
      * Build a lab on a property
      */
-    buildLab(player, property) {
+    buildLab(player, property, world = null) {
         const check = Technology.canBuildLab(player, property);
         if (!check.can) return { success: false, reason: check.reason };
 
         const config = check.config;
 
-        // Deduct gold
-        player.gold -= config.labCost;
+        // Pay the builders (in the town nearest the property)
+        _payWork(player, world, config.labCost, _site(player, property));
 
         // Deduct materials
         for (const [mat, qty] of Object.entries(config.labMaterials)) {
@@ -224,8 +266,8 @@ Object.assign(Technology, {
 
         const info = Technology.getResearchInfo(techId);
 
-        // Deduct gold
-        player.gold -= info.gold;
+        // Pay the scholars and their books (in the town nearest where you work)
+        const paidAt = _payWork(player, world, info.gold, _site(player, null));
         Traits.recordDeed(player, 'learning', 2);
 
         // Deduct materials
@@ -247,6 +289,7 @@ Object.assign(Technology, {
             progress: 0,
             totalDays: totalDays,
             startDay: world ? world.day : 0,
+            paidAt,
         };
 
         return { success: true, tech, estimatedDays: totalDays };
@@ -290,14 +333,13 @@ Object.assign(Technology, {
     /**
      * Cancel current research (refund 50% gold only, materials are lost)
      */
-    cancelResearch(player) {
+    cancelResearch(player, world = null) {
         Technology.initPlayer(player);
         if (!player.technology.currentResearch) return { success: false, reason: 'Not researching anything' };
 
         const tech = Technology.getTechByID(player.technology.currentResearch.techId);
         const info = Technology.getResearchInfo(tech.id);
-        const refund = Math.floor(info.gold * 0.5);
-        player.gold += refund;
+        const refund = _refundWork(player, world, Math.floor(info.gold * 0.5), player.technology.currentResearch.paidAt);
         player.technology.currentResearch = null;
 
         return { success: true, refund, tech };
@@ -344,14 +386,14 @@ Object.assign(Technology, {
     /**
      * Start crafting parts at a lab
      */
-    startCrafting(player, property) {
+    startCrafting(player, property, world = null) {
         const check = Technology.canCraftParts(player, property);
         if (!check.can) return { success: false, reason: check.reason };
 
         const { partsType, recipe } = check;
 
-        // Deduct gold
-        player.gold -= recipe.gold;
+        // Pay the smiths and suppliers (in the town nearest the workshop)
+        const paidAt = _payWork(player, world, recipe.gold, _site(player, property));
 
         // Deduct materials
         for (const [mat, qty] of Object.entries(recipe.materials)) {
@@ -364,6 +406,7 @@ Object.assign(Technology, {
             progress: 0,
             totalDays: recipe.days,
             quantity: recipe.quantity,
+            paidAt,
         };
 
         return { success: true, partsType, recipe, estimatedDays: recipe.days };
@@ -411,14 +454,13 @@ Object.assign(Technology, {
     /**
      * Cancel current crafting (refund 50% gold, materials lost)
      */
-    cancelCrafting(player) {
+    cancelCrafting(player, world = null) {
         Technology.initPlayer(player);
         if (!player.technology.currentCrafting) return { success: false, reason: 'Not crafting anything' };
 
         const crafting = player.technology.currentCrafting;
         const recipe = Technology.PARTS_CRAFTING[crafting.partsType];
-        const refund = Math.floor((recipe ? recipe.gold : 0) * 0.5);
-        player.gold += refund;
+        const refund = _refundWork(player, world, Math.floor((recipe ? recipe.gold : 0) * 0.5), crafting.paidAt);
         player.technology.currentCrafting = null;
 
         return { success: true, refund };

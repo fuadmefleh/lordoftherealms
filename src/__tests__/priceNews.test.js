@@ -14,6 +14,7 @@ import { Utils } from '../core/utils.js';
 import { SettlementMarket } from '../world/settlementMarket.js';
 import { Economy } from '../world/economy.js';
 import { PriceKnowledge } from '../systems/priceKnowledge.js';
+import { Townsfolk } from '../systems/townsfolk.js';
 import { PriceNews } from '../systems/priceNews.js';
 import { Underworld } from '../systems/underworld.js';
 import { loadData, newGame, endDay, roundTrip } from './playtest/harness.js';
@@ -232,9 +233,15 @@ describe('price news by post', () => {
         expect(PriceNews.hireCorrespondent(player, world, 7).success).toBe(true);
         player.q = towns[2].q;
         const wage = PriceNews.wage(towns[0].type);
+        // (a named, lettered townsperson of the town writes, the wage into their own purse; else the town's)
+        const c = PriceNews.correspondents(player)[0];
+        const writer = PriceNews._writer(world, c);
+        if (writer) Townsfolk.purse(writer.folk, writer.p, world);
         const t0 = towns[0].economy.gold;
+        const p0 = writer ? writer.p.purse : 0;
         const outs = days(world, player, 12);
-        expect(towns[0].economy.gold).toBe(Utils.cents(t0 + wage));
+        if (writer) expect(writer.p.purse).toBe(Utils.cents(p0 + wage));
+        else expect(towns[0].economy.gold).toBe(Utils.cents(t0 + wage));
         expect(outs.some(o => o.letters.some(L => L.kind === 'corr'))).toBe(true);
         expect(PriceKnowledge.quote(player, world, towns[0].q, towns[0].r, 'grain').src).toBe('k');
         player.gold = 0;

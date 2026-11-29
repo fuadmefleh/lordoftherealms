@@ -10,7 +10,6 @@ import { Ledger } from './ledger.js';
 import { Traits } from './traits.js';
 import { CrownBooks } from '../world/crownBooks.js';
 import { Economy } from '../world/economy.js';
-import { MoneySupply } from '../world/moneySupply.js';
 
 // Tax collection as a choice and its audit; the chaplain's blessing; tuning
 // in data/titles.json → taxCollection / blessing (these are the defaults).
@@ -365,6 +364,8 @@ export const Titles = {
     collectTaxAtSettlement(player, tile, world, mode = 'fair', assessment = null) {
         const block = Titles._taxBlock(player, tile);
         if (block) return { success: false, reason: block };
+        // No crown to levy for, no levy, and no fee: the collector's cut is a share of the crown's take
+        if (!Titles._crownOf(world, tile.settlement)) return { success: false, reason: 'No crown levies taxes here any more.' };
         const cfg = Titles._taxCfg();
         const m = cfg.modes[mode];
         if (!m) return { success: false, reason: 'Unknown way of collecting.' };
@@ -441,10 +442,17 @@ export const Titles = {
      * treasury and booked on its tax lines (world/crownBooks.js). Returns the
      * gold the crown received.
      */
-    _payCrown(world, s, levy, fee, skim) {
+    /** The living crown a town pays its levy to, or null. */
+    _crownOf(world, s) {
         const k = world && s && s.kingdom != null ? ((typeof world.getKingdom === 'function' && world.getKingdom(s.kingdom))
             || (world.kingdoms || []).find(x => x && x.id === s.kingdom)) : null;
-        if (!k || !(levy > 0)) return 0;
+        return k && k.isAlive !== false ? k : null;
+    },
+
+    _payCrown(world, s, levy, fee, skim) {
+        const k = Titles._crownOf(world, s);
+        // (no crown: the caller refused the collection before paying any fee)
+        if (!k) return 0;
         const e = s.economy;
         const purse = e && Number.isFinite(e.gold) ? Math.max(0, e.gold) : null;
         const cut = Math.max(0, _num0(fee)) + Math.max(0, _num0(skim));
@@ -477,13 +485,14 @@ export const Titles = {
         const exposed = rng() < chance;
         if (!exposed) return { exposed: false, skimmed, chance };
         const owed = skimmed * A.repay;
-        const paid = Math.min(Math.max(0, Math.floor(player.gold || 0)), owed);
+        // (repaid to the crown whose books were robbed; no crown, to the nearest town;
+        // neither, and there is no one to take it)
+        const crown = _crownOf(world, player.allegiance);
+        let paid = Math.min(Math.max(0, Math.floor(player.gold || 0)), owed);
+        if (crown) crown.treasury = _num0(crown.treasury) + paid;
+        else if (paid > 0 && !(world && Economy.payNearest(world, player.q, player.r, paid))) paid = 0;
         player.gold -= paid;
         Ledger.record(player, 'fines', -paid);
-        // (repaid to the crown whose books were robbed)
-        const crown = _crownOf(world, player.allegiance);
-        if (crown) crown.treasury = _num0(crown.treasury) + paid;
-        else if (paid > 0 && world && !Economy.payNearest(world, player.q, player.r, paid)) MoneySupply.leak(world, -paid, 'fines');
         if (player.reputation && player.allegiance) {
             const short = owed > 0 ? (owed - paid) / owed : 0;
             player.reputation[player.allegiance] = (player.reputation[player.allegiance] || 0) + Math.round(A.reputation * (1 + short));
@@ -730,38 +739,102 @@ export const Titles = {
     /**
      * The crown pays its office-holder `gold` (a salary, a commission): out of the
      * chests of the realm they serve, the rest out of its towns' purses — never
-     * coin from nothing; a crown that can't pay pays what it can. A caller with no
-     * world to hand (the old record* hooks) credits the pay now and the crown
-     * settles it at the day's end (processDaily), the shortfall booked as found.
-     * → what was paid
+     * coin from nothing. What the crown can't pay now (or a caller with no world
+     * to hand, the old record* hooks) is owed: arrears on player.titlePayOwed, paid
+     * at a day's end when the crown has the coin (_settleOwed). → what was paid now
      */
     _crownWage(player, world, gold) {
         const g = Math.max(0, Math.round(_num0(gold)));
         if (!(g > 0) || !player) return 0;
         const kid = player.allegiance;
-        if (!world) {
-            if (!player.titlePayOwed || typeof player.titlePayOwed !== 'object') player.titlePayOwed = {};
-            player.titlePayOwed[kid == null ? '_' : kid] = _num0(player.titlePayOwed[kid == null ? '_' : kid]) + g;
-            player.gold = _num0(player.gold) + g;
-            return g;
-        }
-        const k = _crownOf(world, kid);
+        const k = world ? _crownOf(world, kid) : null;
         const paid = k ? Economy.crownPays(k, world, g) : 0;
         player.gold = _num0(player.gold) + paid;
+        // (a living crown, or none known yet without the world, owes the rest)
+        if (g - paid > 0 && (!world || (k && k.isAlive !== false))) Titles._owe(player, kid, g - paid);
         return paid;
     },
 
-    /** Settle the pay credited by callers without the world (see _crownWage). */
+    _owe(player, kid, n) {
+        const began = !(Titles.payOwed(player) > 0);
+        if (!player.titlePayOwed || typeof player.titlePayOwed !== 'object') player.titlePayOwed = {};
+        const key = kid == null ? '_' : kid;
+        player.titlePayOwed[key] = Math.round((_num0(player.titlePayOwed[key]) + n) * 100) / 100;
+        // (for the day's notices: Titles.takePayNotices)
+        const news = Titles._payNews(player);
+        news.short = Math.round((_num0(news.short) + n) * 100) / 100;
+        if (began) news.began = true;
+    },
+
+    /** All the office pay the crowns still owe the player (player.titlePayOwed). */
+    payOwed(player) {
+        const owed = player && player.titlePayOwed;
+        if (!owed || typeof owed !== 'object') return 0;
+        return Math.round(Object.values(owed).reduce((a, n) => a + Math.max(0, _num0(n)), 0) * 100) / 100;
+    },
+
+    /** The pay news since it was last told: player.titlePayNews { since, short, paid, began, cleared }. */
+    _payNews(player) {
+        if (!player.titlePayNews || typeof player.titlePayNews !== 'object') player.titlePayNews = { since: null, short: 0, paid: 0 };
+        return player.titlePayNews;
+    },
+
+    /**
+     * The day's notices about office pay: when the crown first falls short, when
+     * arrears are paid off, and a weekly line while it pays them down in part
+     * (or falls further behind). → [{ icon, title, text, type }]
+     */
+    takePayNotices(player, world) {
+        const news = player && player.titlePayNews;
+        if (!news || typeof news !== 'object') return [];
+        const day = world && Number.isFinite(world.day) ? world.day : 0;
+        if (news.since == null) news.since = day;
+        const owed = Titles.payOwed(player);
+        const g = (n) => Utils.formatGold(n);
+        const out = [];
+        if (news.cleared) {
+            out.push({ icon: '💰', title: 'Arrears Paid', text: `The crown has paid what it owed you for your office: ${g(news.paid)} gold.`, type: 'success' });
+        }
+        if (news.began && owed > 0) {
+            out.push({ icon: '💰', title: 'Your Pay Falls Short', text: `The crown's chests and towns could not pay your office in full: ${g(news.short)} gold is owed to you, to be paid when it has the coin.`, type: 'warning' });
+        }
+        if (out.length) {
+            // (told)
+        } else if (day - news.since >= 7 && (news.paid > 0 || news.short > 0)) {
+            const parts = [];
+            if (news.paid > 0) parts.push(`${g(news.paid)} gold of your arrears paid`);
+            if (news.short > 0) parts.push(`${g(news.short)} gold more fell short`);
+            out.push({ icon: '💰', title: 'Office Pay Owed', text: `This week: ${parts.join(', ')}. The crown still owes you ${g(owed)} gold.`, type: 'info' });
+        } else {
+            return out;
+        }
+        delete player.titlePayNews;
+        return out;
+    },
+
+    /**
+     * Pay the office arrears the crowns owe (see _crownWage): each crown pays what
+     * it can, the rest stays owed. A crown that has fallen owes nothing more —
+     * there is no one left to pay it, and no coin was ever credited for it.
+     */
     _settleOwed(player, world) {
         const owed = player && player.titlePayOwed;
         if (!owed || typeof owed !== 'object' || !world) return;
+        const left = {};
         for (const [kid, n] of Object.entries(owed)) {
             if (!(n > 0)) continue;
             const k = kid === '_' ? null : (_crownOf(world, kid) || _crownOf(world, Number(kid)));
-            const paid = k ? Economy.crownPays(k, world, n) : 0;
-            if (n - paid > 0) MoneySupply.leak(world, Math.round((n - paid) * 100) / 100, 'officePay');
+            if (!k || k.isAlive === false) continue;
+            const paid = Economy.crownPays(k, world, n);
+            player.gold = _num0(player.gold) + paid;
+            if (paid > 0) { const news = Titles._payNews(player); news.paid = Math.round((_num0(news.paid) + paid) * 100) / 100; }
+            if (n - paid > 0.005) left[kid] = Math.round((n - paid) * 100) / 100;
         }
-        delete player.titlePayOwed;
+        if (Object.keys(left).length) player.titlePayOwed = left;
+        else {
+            delete player.titlePayOwed;
+            if (player.titlePayNews && player.titlePayNews.paid > 0) player.titlePayNews.cleared = true;
+        }
     },
 
     /**
@@ -795,7 +868,11 @@ export const Titles = {
      */
     processDaily(player, world) {
         Titles._settleOwed(player, world);
-        if (!player.currentTitle) return null;
+        // (arrears still paid, and told, after the office is laid down)
+        if (!player.currentTitle) {
+            const payNotices = Titles.takePayNotices(player, world);
+            return payNotices.length ? { salary: 0, payNotices } : null;
+        }
 
         const titles = Titles.getTitleDefinitions();
         const title = titles[player.currentTitle];
@@ -807,6 +884,7 @@ export const Titles = {
         // The Chancellor's office raises its own pay ("allSalaryBonus")
         // (paid by the crown the office serves: its chests, then its towns)
         results.salary = Titles._crownWage(player, world, Math.round((title.salary || 0) * (1 + ((title.perks && title.perks.allSalaryBonus) || 0))));
+        results.payNotices = Titles.takePayNotices(player, world);
 
         // Check fugitive timer (jailer)
         if (player.currentTitle === 'jailer' && player.activeFugitive) {

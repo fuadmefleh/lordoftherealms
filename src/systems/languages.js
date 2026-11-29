@@ -41,6 +41,10 @@ import { MoneySupply } from '../world/moneySupply.js';
 import { Ledger } from './ledger.js';
 import { Names } from '../core/names.js';
 import { Utils } from '../core/utils.js';
+// (an interpreter is one of the townsfolk who speaks the tongues: systems/townsfolk.js; run time only)
+import { Townsfolk } from './townsfolk.js';
+import { TownJobs } from './townJobs.js';
+import { FarHire } from './farHire.js';
 
 const _num = (v, d = 0) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
 const _obj = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : null);
@@ -128,10 +132,11 @@ export const Languages = {
         return _num(player && _obj(player.languages) && player.languages[lang]);
     },
 
-    /** The interpreter's fluency in a tongue (0 when there's none, or not this tongue) */
+    /** The interpreter's fluency in a tongue (0 when there's none, not this tongue, or not yet come) */
     translatorIn(player, lang) {
         const t = player && _obj(player.translator);
         if (!t || !lang || !Array.isArray(t.tongues) || !t.tongues.includes(lang)) return 0;
+        if (t.arrives != null) return 0;
         return _num(t.fluency, _num((Languages.cfg().translator || {}).fluency, 70));
     },
 
@@ -252,13 +257,26 @@ export const Languages = {
             if (n) out.notices.push(n);
         }
         const t = _obj(player.translator);
-        if (t) {
+        // One sent for from another town: on the road until the day they arrive (unpaid meanwhile)
+        if (t && t.arrives != null) {
+            if (_day(world) < _num(t.arrives)) return out;
+            delete t.arrives;
+            out.notices.push({ icon: '🗣️', title: 'Your interpreter arrives', text: `${t.name} has come from ${t.town || 'afar'} to speak for you.`, type: 'success' });
+        }
+        const who = t && t.home ? Languages.translatorPerson(world, t) : null;
+        if (t && t.home && !who) {
+            out.notices.push({ icon: '🗣️', title: 'Your interpreter is gone', text: `${t.name} is no longer with you.`, type: 'warning' });
+            player.translator = null;
+        } else if (t) {
             const wage = _num(t.wage);
             if (_num(player.gold) >= wage) {
-                player.gold -= wage;
                 Ledger.record(player, 'languages', -wage);
-                // (the interpreter keeps no purse of their own here: they spend it on the road, in the nearest town)
-                _spendNear(world, player, wage, 'translator');
+                if (who) FarHire.pay(player, who.folk, who.p, wage, world);
+                else {
+                    player.gold -= wage;
+                    // (one of no roster keeps no purse here: they spend it on the road, in the nearest town)
+                    _spendNear(world, player, wage, 'translator');
+                }
                 t.paid = _num(t.paid) + wage;
             } else {
                 out.notices.push({ icon: '🗣️', title: 'Your interpreter leaves', text: `${t.name} goes unpaid and leaves your service.`, type: 'warning' });
@@ -318,16 +336,130 @@ export const Languages = {
     // ── Interpreters ───────────────────────────────────────
 
     /**
-     * The interpreter for hire in the town the player is in (the same one all
-     * week): { name, tongues, hire, wage, fluency } or null.
+     * The tongues a townsperson speaks: their town's, their own people's
+     * (person.culture), the town they came from, any they are known to
+     * (person.tongue / person.langs), and — for the worldly (merchants,
+     * innkeepers, carters, priests…) — one or two of those spoken about
+     * (a hash of the person). `teach` = Languages.teachable for their town.
+     */
+    folkTongues(world, folk, s, p, teach = null) {
+        const out = new Set();
+        const C = _obj((Languages.cfg().translator || {}).folk) || {};
+        const own = Languages.settlementLanguage(world, s);
+        if (own) out.add(own);
+        if (typeof p.tongue === 'string') out.add(p.tongue);
+        if (Array.isArray(p.langs)) {
+            for (const l of p.langs) if (typeof l === 'string') out.add(l);
+        } else if (_obj(p.langs)) {
+            for (const [l, v] of Object.entries(p.langs)) if (_num(v) >= _num(C.speaksAt, 50)) out.add(l);
+        }
+        if (p.culture) { const l = Cultures.languageOfCulture(p.culture); if (l) out.add(l); }
+        if (p.from && Number.isFinite(p.from.q) && world && typeof world.getTile === 'function') {
+            const ft = world.getTile(p.from.q, p.from.r);
+            const l = ft && ft.settlement ? Languages.settlementLanguage(world, ft.settlement) : null;
+            if (l) out.add(l);
+        }
+        const worldly = _num((C.roles || {})[p.retired || p.role]) + _num((C.jobs || {})[p.job && p.job.id]);
+        if (worldly > 0) {
+            const extra = (teach || Languages.teachable(world, s)).filter(l => !out.has(l));
+            const uid = `${folk.q},${folk.r}#${p.id}`;
+            const h = _hash(`${uid}:tongues`);
+            const n = Math.min(extra.length, Math.floor(worldly));
+            for (let i = 0; i < n; i++) out.add(extra[(h >>> (i * 4)) % extra.length]);
+        }
+        return [...out];
+    },
+
+    /** The roster record behind the player's interpreter → { folk, p } or null (dead, gone, or one of no roster). */
+    translatorPerson(world, t) {
+        if (!t || !t.home) return null;
+        const r = FarHire.person(world, t.home);
+        return r && r.p && Townsfolk.isHere(r.p) ? { folk: r.at.folk, p: r.p } : null;
+    },
+
+    /** Would this townsperson do as the player's interpreter? → their tongues, or null. */
+    _folkInterpreter(world, player, folk, s, p, teach) {
+        if (!p || p.role === 'child' || p.farCall || p.wedHouse || !Townsfolk.isHere(p)) return null;
+        const age = Townsfolk.age(p, _day(world));
+        const C = _obj((Languages.cfg().translator || {}).folk) || {};
+        if (age < _num(C.minAge, 18) || age > _num(C.maxAge, 70)) return null;
+        const tongues = Languages.folkTongues(world, folk, s, p, teach);
+        const native = player.nativeLanguage;
+        // (they must speak the player's tongue, and at least one other)
+        if (native && !tongues.includes(native)) return null;
+        if (tongues.filter(l => l !== native).length < 1) return null;
+        return tongues;
+    },
+
+    /**
+     * The interpreter for hire in the town the player is in: one of its
+     * people who speaks the player's tongue and another (the most tongues,
+     * then a hash of the week: the same one all week); none here, one of the
+     * nearest town that has one, sent for (dearer, and days on the road); no
+     * rosters at all, a stranger of the town's sort.
+     * → { name, tongues, hire, wage, fluency, town, folkUid?, home?, far?, days? } or null.
      */
     translatorOffer(player, world) {
         const t = world && world.getTile(player.q, player.r);
         const s = t && t.settlement;
         if (!s) return null;
         const C = _obj(Languages.cfg().translator) || {};
-        const own = Languages.settlementLanguage(world, s);
+        const F = _obj(C.folk) || {};
         const week = Math.floor(_day(world) / 7);
+        const big = s.type === 'capital' || s.type === 'city' ? 1.5 : 1;
+        const current = _obj(player.translator) && player.translator.folkUid;
+        let folk = s.folk;
+        if (!_obj(folk) || !Array.isArray(folk.people)) {
+            try { folk = s.folk = Townsfolk.seed(s, world, { q: t.q, r: t.r }); } catch (e) { folk = null; }
+        }
+        if (_obj(folk) && Array.isArray(folk.people)) {
+            if (!Number.isFinite(folk.q)) { folk.q = t.q; folk.r = t.r; }
+            try { TownJobs.ensure(folk, s, world); } catch (e) { /* no trades yet */ }
+            const teach = Languages.teachable(world, s);
+            let best = null;
+            const busy = FarHire.serving(world, player, 'interpreter');
+            for (const p of Townsfolk.residents(folk)) {
+                if (current === `${folk.q},${folk.r}#${p.id}` || busy(p, folk)) continue;
+                const tongues = Languages._folkInterpreter(world, player, folk, s, p, teach);
+                if (!tongues) continue;
+                const order = tongues.length + (_hash(`${folk.q},${folk.r}#${p.id}:${week}`) % 1000) / 1000;
+                if (!best || order > best.order) best = { p, tongues, order };
+            }
+            if (best) {
+                return {
+                    name: Townsfolk.name(best.p), tongues: best.tongues,
+                    hire: Math.round(_num(C.hire, 25) * big), wage: Math.round(_num(C.wage, 4) * big),
+                    fluency: _num(C.fluency, 70), town: s.name, role: Townsfolk.roleTitle(best.p),
+                    folkUid: `${folk.q},${folk.r}#${best.p.id}`, home: { q: folk.q, r: folk.r, pid: best.p.id, town: s.name },
+                };
+            }
+            // None here: the nearest town's who would come (FarHire: the journey's cost into their purse with the fee)
+            if (typeof world.getSettlementViews === 'function') {
+                let far = [];
+                const teachAt = new Map();
+                try {
+                    far = FarHire.find(world, t.q, t.r, (p, at) => {
+                        if (current === `${at.folk.q},${at.folk.r}#${p.id}`) return false;
+                        if (!teachAt.has(at.s)) teachAt.set(at.s, Languages.teachable(world, at.s));
+                        return !!Languages._folkInterpreter(world, player, at.folk, at.s, p, teachAt.get(at.s));
+                    }, { candidates: 1, perTown: 1, maxAge: _num(F.maxAge, 70), minAge: _num(F.minAge, 18), player, role: 'interpreter' });
+                } catch (e) { far = []; }
+                const c = far[0];
+                if (c) {
+                    const tongues = Languages.folkTongues(world, c.at.folk, c.at.s, c.p, teachAt.get(c.at.s));
+                    return {
+                        name: c.name, tongues,
+                        hire: Math.round(_num(C.hire, 25) * big * _num(F.farMult, 1.5) + c.travel),
+                        wage: Math.round(_num(C.wage, 4) * big * _num(F.farWageMult, 1.25)),
+                        fluency: _num(C.fluency, 70), town: c.town, role: Townsfolk.roleTitle(c.p),
+                        folkUid: `${c.at.folk.q},${c.at.folk.r}#${c.id}`, home: { q: c.q, r: c.r, pid: c.id, town: c.town },
+                        far: true, days: c.days, dist: c.dist,
+                    };
+                }
+            }
+        }
+        // (no one with the tongues in any roster near — or no rosters: a stranger of the town's sort, as before)
+        const own = Languages.settlementLanguage(world, s);
         const h = _hash(`${s.name}:${week}`);
         const tongues = new Set();
         if (own) tongues.add(own);
@@ -336,7 +468,6 @@ export const Languages = {
         const [lo, hi] = Array.isArray(C.extraTongues) ? C.extraTongues : [1, 2];
         const n = Math.min(extra.length, lo + (h % (Math.max(0, hi - lo) + 1)));
         for (let i = 0; i < n; i++) tongues.add(extra[(h >>> (i * 3)) % extra.length]);
-        const big = s.type === 'capital' || s.type === 'city' ? 1.5 : 1;
         return {
             name: `${NAMES[h % NAMES.length]} the Tongue`,
             tongues: [...tongues],
@@ -351,11 +482,21 @@ export const Languages = {
         const offer = Languages.translatorOffer(player, world);
         if (!offer) return { success: false, reason: 'There is no one to hire here.' };
         if (_num(player.gold) < offer.hire) return { success: false, reason: `${offer.name} asks ${offer.hire} gold to take service.` };
-        player.gold -= offer.hire;
+        const who = offer.home ? Languages.translatorPerson(world, offer) : null;
+        if (offer.home && !who) return { success: false, reason: `${offer.name} is no longer to be found.` };
         Ledger.record(player, 'languages', -offer.hire);
-        _spendNear(world, player, offer.hire, 'translator');
-        player.translator = { ...offer, since: _day(world), paid: 0 };
-        return { success: true, spent: offer.hire, text: `${offer.name} enters your service: ${offer.tongues.map(Cultures.languageName).join(', ')}, for ${offer.wage} gold a day.` };
+        // (the fee — and one sent for, their journey — into their own purse)
+        if (who) FarHire.pay(player, who.folk, who.p, offer.hire, world);
+        else {
+            player.gold -= offer.hire;
+            _spendNear(world, player, offer.hire, 'translator');
+        }
+        const rec = { ...offer, since: _day(world), paid: 0 };
+        if (offer.far) rec.arrives = _day(world) + Math.max(1, _num(offer.days, 1));
+        player.translator = rec;
+        const tongues = offer.tongues.map(Cultures.languageName).join(', ');
+        if (offer.far) return { success: true, spent: offer.hire, text: `You send to ${offer.town} for ${offer.name}, who speaks ${tongues}: on the road ${rec.arrives - rec.since} day(s), then ${offer.wage} gold a day.` };
+        return { success: true, spent: offer.hire, text: `${offer.name} enters your service: ${tongues}, for ${offer.wage} gold a day.` };
     },
 
     dismissTranslator(player) {

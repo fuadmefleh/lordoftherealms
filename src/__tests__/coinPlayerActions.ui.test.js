@@ -173,15 +173,23 @@ describe('the player pays and is paid by someone: the census closes', () => {
         expect(r.booked).toBe(0);
     });
 
-    it("a wreck's coin off the bottom is booked found; let go in a blackout, booked lost", () => {
+    it("a wreck's coin off the bottom comes out of the sea's keeping (never more than it holds); let go in a blackout, back into it", () => {
         rich();
+        const ms = MoneySupply.state(game.world);
+        ms.sea = 25;
         game.player.dive = { gold: 0, haul: {}, treasures: 0, finds: 0 };
         const r = conserves(() => Diving.take(game.player, { gold: 40 }, game.world));
-        expect(r.moved).toBe(40);
-        expect(r.booked).toBe(40);
-        const r2 = conserves(() => PlayerCoin.lost(game.world, game.player, 40, 'lostAtSea'));
+        // (the sea held 25: that is all the chest holds; the coin moves, nothing is booked)
+        expect(r.moved).toBe(25);
+        expect(r.booked).toBe(0);
+        expect(ms.sea).toBe(0);
+        const r0 = conserves(() => Diving.take(game.player, { gold: 40 }, game.world));
+        expect(r0.moved).toBe(0);
+        expect(r0.out.empty).toBe(true);
+        const r2 = conserves(() => Diving.coinToWater(game.world, game.player, 40));
         expect(r2.moved).toBe(-40);
-        expect(r2.booked).toBe(-40);
+        expect(r2.booked).toBe(0);
+        expect(ms.sea).toBe(40);
         game.player.dive = null;
     });
 

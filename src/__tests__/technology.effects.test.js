@@ -31,12 +31,52 @@ describe('Tech effects', () => {
         expect(Technology.getEffectTotal(player([]), 'researchBonus')).toBe(0);
     });
 
-    it('banking systems pays daily interest on gold', () => {
+    it("banking systems pays daily interest on gold, out of the nearest town's purse", () => {
         const p = player(['banking_systems']);
         const w = worldWith([]);
+        const town = { name: 'Lendham', population: 2000, economy: { gold: 5000 } };
+        w.tile.settlement = town;
+        w.getSettlementViews = () => [{ q: 5, r: 5, name: 'Lendham' }];
         const out = Technology.applyDailyEffects(p, w);
         expect(out.interest).toBe(20);
         expect(p.gold).toBe(10020);
+        expect(town.economy.gold).toBe(4980);
+    });
+
+    it("banking interest is capped by the borrowers' purse, and none without a town", () => {
+        const p = player(['banking_systems']);
+        const w = worldWith([]);
+        const town = { name: 'Poorham', population: 200, economy: { gold: 500 } };
+        w.tile.settlement = town;
+        w.getSettlementViews = () => [{ q: 5, r: 5 }];
+        expect(Technology.applyDailyEffects(p, w).interest).toBe(5);
+        expect(town.economy.gold).toBe(495);
+        const p2 = player(['banking_systems']);
+        expect(Technology.applyDailyEffects(p2, worldWith([])).interest).toBe(0);
+        expect(p2.gold).toBe(10000);
+    });
+
+    it('banking interest is booked in the Ledger, and told once a week', () => {
+        const p = player(['banking_systems']);
+        const w = worldWith([]);
+        w.day = 10;
+        const town = { name: 'Lendham', population: 2000, economy: { gold: 5000 } };
+        w.tile.settlement = town;
+        w.getSettlementViews = () => [{ q: 5, r: 5, name: 'Lendham' }];
+        let told = null;
+        let total = 0;
+        for (let d = 0; d < 8; d++) {
+            const out = Technology.applyDailyEffects(p, w);
+            total += out.interest;
+            if (out.interestWeek) { expect(told).toBe(null); told = out.interestWeek; }
+            w.day++;
+        }
+        expect(p.financeToday.income.depositInterest).toBeCloseTo(total, 5);
+        expect(told).not.toBe(null);
+        expect(told.from).toBe('Lendham');
+        // (the week's line counts all of the first seven days' interest)
+        expect(told.gold).toBeGreaterThan(0);
+        expect(told.gold).toBeLessThanOrEqual(total);
     });
 });
 

@@ -399,6 +399,71 @@ export const AnimalCompanions = {
         return { success: true, text: homeKey == null ? `${a.name} comes along with you again.` : `${a.name} stays at the house.` };
     },
 
+    /** The animals kept at this home (its key): for a "sell the house" warning. */
+    keptAtHome(player, homeKey) {
+        if (!homeKey) return [];
+        return AnimalCompanions.list(player).filter(a => a && a.keptAt === String(homeKey));
+    },
+
+    /**
+     * Does the home (its key) still stand as the player's? ctx.homeExists(key)
+     * decides when given; else a larder there (ctx.larder) says it does; a town
+     * house ("house:q,r") is player.houses; any other (a lot's, a manor's) is
+     * a home on player.household.homes — and with no household book at all
+     * there is nothing to say it is gone.
+     */
+    _homeStands(player, key, ctx = {}) {
+        if (!key) return false;
+        if (ctx && typeof ctx.homeExists === 'function') return !!ctx.homeExists(key);
+        if (ctx && typeof ctx.larder === 'function' && _obj(ctx.larder(key))) return true;
+        if (/^house:-?\d+,-?\d+$/.test(String(key))) return ((player && player.houses) || []).some(h => h && `house:${h.q},${h.r}` === key);
+        const homes = _obj(player && player.household && player.household.homes);
+        return homes ? !!homes[key] : true;
+    },
+
+    /** The player's homes still standing: [{ key, q, r }] (town houses and household homes). */
+    _standingHomes(player, ctx = {}) {
+        const out = [];
+        const seen = new Set();
+        for (const h of (player && player.houses) || []) {
+            if (!h) continue;
+            const key = `house:${h.q},${h.r}`;
+            seen.add(key);
+            out.push({ key, q: _num(h.q), r: _num(h.r) });
+        }
+        for (const [key, rec] of Object.entries(_obj(player && player.household && player.household.homes) || {})) {
+            if (seen.has(key) || !AnimalCompanions._homeStands(player, key, ctx)) continue;
+            out.push({ key, q: _num(rec && rec.q), r: _num(rec && rec.r) });
+        }
+        return out;
+    },
+
+    /**
+     * A pet kept at a home that is no longer yours (sold, lost, given up)
+     * would eat from a larder that is gone and starve: it goes to your nearest
+     * home still standing, else back to you. → notices pushed
+     */
+    _rehomeStrays(player, ctx, notices) {
+        for (const a of AnimalCompanions.list(player)) {
+            if (!a || !a.keptAt || a.id === 'mount') continue;
+            if (AnimalCompanions._homeStands(player, a.keptAt, ctx)) continue;
+            const at = /^[a-z]+:(-?\d+),(-?\d+)/.exec(String(a.keptAt));
+            const q0 = at ? Number(at[1]) : _num(player.q), r0 = at ? Number(at[2]) : _num(player.r);
+            let best = null, bd = Infinity;
+            for (const h of AnimalCompanions._standingHomes(player, ctx)) {
+                const d = Math.hypot(h.q - q0, h.r - r0);
+                if (d < bd) { bd = d; best = h; }
+            }
+            if (best) {
+                a.keptAt = best.key;
+                notices.push({ icon: AnimalCompanions.icon(a), title: 'A New Home', text: AnimalCompanions.line('rehomed', { name: a.name }) || `With that house gone, ${a.name} is taken to another home of yours.`, type: 'info' });
+            } else {
+                a.keptAt = null;
+                notices.push({ icon: AnimalCompanions.icon(a), title: 'Back With You', text: AnimalCompanions.line('cameBack', { name: a.name }) || `With that house gone, ${a.name} is brought back to you.`, type: 'info' });
+            }
+        }
+    },
+
     /** Let one go (not the horse: sell it at a stable). */
     release(player, id, world = null) {
         const st = AnimalCompanions.state(player);
@@ -498,6 +563,7 @@ export const AnimalCompanions = {
         const winter = AnimalCompanions._winter(world);
         const boarded = [];
         let boardCost = 0;
+        AnimalCompanions._rehomeStrays(player, ctx, notices);
         for (const a of AnimalCompanions.list(player, world)) {
             const sp = AnimalCompanions.species(a.species) || {};
             // Old age

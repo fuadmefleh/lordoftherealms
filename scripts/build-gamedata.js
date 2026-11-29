@@ -55,6 +55,8 @@ const topLevel = [
     'townsfolk',
     'npcTasks',
     'npcKnowledge',
+    // Street conversation lines by type and by occupation (ui/npcDialog, ui/npcDialog.data.js)
+    'npcDialog',
     'townLife',
     'streetSeasons',
     // The weather on the street map hour by hour: rain, mud, puddles, getting wet (world/streetWeather.js)
@@ -106,6 +108,8 @@ const topLevel = [
     // Children promised to bind Houses and realms (systems/betrothals.js)
     'betrothals',
     'rivalVoice',
+    // What rulers say in a royal audience (systems/lordVoice.js)
+    'lordVoice',
     // Cadet branches of the House (systems/cadetBranches.js)
     'cadetBranches',
     // The war for your own crown at the seat's passing (systems/crownSuccession.js)
@@ -171,6 +175,8 @@ const topLevel = [
     'crops',
     'craftGrades',
     'livestock',
+    'stables',
+    'faithFollowers',
     // Your own dogs, cats, hawks and the horse, walking with you (systems/animalCompanions.js)
     'animalCompanions',
     // Your horse through fords and swimming you across rivers on the street map (player/horseSwim.js, ui/innerMapHorseSwim.js)
@@ -182,6 +188,12 @@ const topLevel = [
     'autoUpkeep',
     // What the spare hours of each day go on (player/standingOrders.js)
     'standingOrders',
+    // Who the day's last hours are spent with (player/eveningCompany.js)
+    'eveningCompany',
+    'templeKeeping',
+    'farHire',
+    'faithClergy',
+    'playerSchemes',
     'riverDrift',
     // Goods left on the ground, per hex: dropped, abandoned, taken, rotting (systems/groundGoods.js)
     'groundGoods',
@@ -304,6 +316,8 @@ const topLevel = [
     'interiorState',
     // Ports as places, ferries and the working boats: harbourmaster and dues, the slip, careening, the fishing fleet, ferries, barges (systems/ports.js, world/ferries.js, systems/barges.js)
     'ports',
+    // Passage as a passenger: barges between river towns, berths on merchant ships between ports (systems/passage.js)
+    'passage',
     // River size in play: brooks, rivers, great rivers; crossing costs, natural fords, boats by river size (world/rivers.js)
     'rivers',
     // The player's caravans: waiting for coin, going on to a buyer or home, the hire by load and way (player/playerEconomy/caravanSales.js)

@@ -56,6 +56,7 @@ import { Upbringing } from './upbringing.js';
 import { Duels } from './duels.js';
 import { Ledger } from './ledger.js';
 import { Economy } from '../world/economy.js';
+import { RealmMuster } from '../world/realmMuster.js';
 import { Mail } from './mail.js';
 import { Coalitions } from './coalitions.js';
 import { LlmProse } from './llmProse.js';
@@ -819,6 +820,36 @@ export const CourtLetters = {
         }
     },
 
+    /** Days a promise to ride has to be kept in (data call_to_arms.promiseDays). */
+    ridePromiseDays() {
+        return _num((this.kind('call_to_arms') || {}).promiseDays, 30);
+    },
+
+    /**
+     * Swear in person (a royal audience, ui/actionMenu/lordAudience.js) to ride
+     * against the liege's enemy: the same promise a call to arms makes (kept by
+     * a campaign win against that enemy within the term, broken if not:
+     * _promises), and the liege remembers the call answered.
+     * → { success, reason?, enemyName, days, due }
+     */
+    swearToRide(player, world, liege, enemyId) {
+        if (!player || !liege || player.allegiance !== liege.id) return { success: false, reason: 'Only a sworn vassal rides in their liege\'s war.' };
+        if (!(liege.wars || []).includes(enemyId)) return { success: false, reason: 'That war is over.' };
+        const st = this.state(player);
+        if (st.promises.some(p => p.liegeId === liege.id && p.enemyId === enemyId)) return { success: false, reason: 'You have already sworn to ride in that war.' };
+        const enemy = world.getKingdom(enemyId);
+        const enemyName = enemy ? enemy.name : 'the enemy';
+        const day = _day(world);
+        const days = this.ridePromiseDays();
+        const merit = (player.politics && player.politics.merit) || {};
+        st.promises.push({
+            liegeId: liege.id, enemyId, enemyName, lordName: liege.lord ? liege.lord.name : liege.name,
+            day, due: day + days, meritAtStart: _num(merit[`${liege.id}:${enemyId}`]),
+        });
+        if (liege.lord) NPCLords.rememberDeed(world, liege.lord, 'call_answered', { note: `against ${enemyName}, sworn in audience` });
+        return { success: true, enemyName, days, due: day + days };
+    },
+
     /** Promises to ride for the liege: kept by a campaign win against that enemy, broken when the term runs out. */
     _promises(world, player, out) {
         const st = this.state(player);
@@ -1054,8 +1085,13 @@ export const CourtLetters = {
             case 'call_to_arms:gold': {
                 this._gold(player, 'diplomacy', -amount);
                 if (k) {
-                    k.treasury = _num(k.treasury) + amount;
-                    k.military = _num(k.military) + Math.floor(amount / 20);
+                    // The gold buys levies: men out of the realm's towns (never below a town's
+                    // floor: world/realmMuster.js), their bounty into those towns' purses; the
+                    // rest into the war chest
+                    const levy = RealmMuster.draw(k, world, Math.floor(amount / 20));
+                    const bounty = RealmMuster.payTowns(levy, levy.men * 20);
+                    k.treasury = Utils.cents(_num(k.treasury) + amount - bounty);
+                    k.military = _num(k.military) + levy.men;
                     if ((k.wars || []).includes(letter.data.enemyId) && amount >= 300) KingdomAI._warState(k, letter.data.enemyId, world).gains += 1;
                 }
                 remember('call_gold', { note: `${Utils.formatGold(amount)} gold` });

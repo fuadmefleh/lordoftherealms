@@ -24,6 +24,7 @@ import { Ports } from '../../systems/ports.js';
 import { PlayerMilitary } from '../playerMilitary.js';
 import { Plague } from '../../systems/plague.js';
 import { DataLoader } from '../../core/dataLoader.js';
+import { TravelModes } from '../../core/travelModes.js';
 
 export const PlayerMovementMethods = {
     /**
@@ -110,7 +111,8 @@ export const PlayerMovementMethods = {
         // Aboard a river boat: the rivers and the lakes they run into (systems/riverBoats.js)
         // (and a brook, only to float down it: RiverBoats.link's leg is Infinity any other way)
         if (this._onRiverBoat()) return (q === this.q && r === this.r) || RiverBoats.navigable(world, q, r) || RiverBoats._brook(world, q, r);
-        if (!this.boardedShip) return !!tile.terrain.passable;
+        // On land: the ground, and for a cart a way through it (none in mountains or marsh off the road: core/travelModes.js)
+        if (!this.boardedShip) return !!tile.terrain.passable && ((q === this.q && r === this.r) || !Infrastructure.modeBlocks(tile, this));
         if (q === this.q && r === this.r) return true;
         if (this.SHIP_TERRAINS.includes(tile.terrain.id)) return true;
         const jetty = tile.infrastructure && tile.infrastructure.id === 'jetty' && !tile.infrastructure.underConstruction;
@@ -208,7 +210,17 @@ export const PlayerMovementMethods = {
         let x = Rivers.crossExtra(world, fq, fr, tq, tr, host ? 'host' : 'player');
         // (a ferry plies there and you can pay the fare: its share and the wait, systems/ports.js)
         if (x > 0) { const leg = Ports.ferryLeg(world, this, fq, fr, tq, tr, host); if (leg) x = leg.extra; }
-        return x > 0 ? x * Infrastructure.riverCrossFactor(this) : 0;
+        if (!(x > 0)) return 0;
+        // (a cart's wheels in a great river: longer still, core/travelModes.js ford)
+        const M = Infrastructure.playerMode(this);
+        return x * Infrastructure.riverCrossFactor(this) * (M.walk ? 1 : TravelModes.fordFactor(M.eff));
+    },
+
+    /** The horse's day of work: `spent` movement of travel (a hex, or a crossing's day), as days of the full day. */
+    _horseWork(spent, hexDone) {
+        if (!(spent > 0) || !this.mount) return;
+        const note = TravelModes.work(this, spent / this._travelPace(), hexDone);
+        if (note) (this.seaNotes || (this.seaNotes = [])).push(note);
     },
 
     /** Days to cross a tile on foot (or, aboard ship, its sailing cost as a share of the day). */
@@ -312,7 +324,11 @@ export const PlayerMovementMethods = {
     _hexPathCost(tile) {
         const cost = this._hexMoveCost(tile);
         if (this.boardedShip || this._onRiverBoat() || !Number.isFinite(cost)) return cost;
-        return this._isRoadHex(tile) ? cost : cost + this.OFF_ROAD_PATH_PENALTY;
+        if (this._isRoadHex(tile)) return cost;
+        // (a cart keeps to the road: its mode's extra weight for leaving it, data/travel.json modes offRoadPath)
+        const M = Infrastructure.playerMode(this);
+        const extra = M.walk ? 0 : TravelModes.offRoadPathDays(M.eff) * this._travelPace();
+        return cost + this.OFF_ROAD_PATH_PENALTY + extra;
     },
 
     /**
@@ -350,6 +366,8 @@ export const PlayerMovementMethods = {
         // Can't move during jail or indentured servitude
         if (this.jailState) return false;
         if (this.indenturedServitude) return false;
+        // (a passenger aboard someone else's barge or ship goes where it goes: systems/passage.js)
+        if (this.passage && this.passage.status === 'aboard') return false;
         if (!this._overlandReachable(targetQ, targetR, world)) return false;
         this._noteTravelDay(world);
 
@@ -442,7 +460,27 @@ export const PlayerMovementMethods = {
         // warns when they run out first — lives set out from a town on two days' bread for a
         // hill road of four and starved on it). Aboard ship the hold feeds the voyage.
         const food = !this.boardedShip && typeof this.getFoodCount === 'function' ? this.getFoodCount() : null;
-        return { path, steps: path.length - 1, days, stops, crossings, travelDays, food, foodShort: food != null && food < days };
+        const out = { path, steps: path.length - 1, days, stops, crossings, travelDays, food, foodShort: food != null && food < days };
+        // Overland: how you go (on foot, riding, by cart: core/travelModes.js), what the way asks in
+        // tolls and fares, and whether the mode carries what you hold
+        if (!this.boardedShip && !this._onRiverBoat()) {
+            const eff = TravelModes.effectiveCached(this);
+            let fees = 0;
+            for (let i = 1; i < path.length; i++) {
+                const t = world.getTile(path[i].q, path[i].r);
+                if (t && (t.tollGate || t.roadCross === 'ferry')) fees += PublicWorks.crossingFee(world, this, t);
+                const leg = Ports.ferryLeg(world, this, path[i - 1].q, path[i - 1].r, path[i].q, path[i].r, Rivers.crossesAsHost(this));
+                if (leg && leg.fare > 0) fees += leg.fare;
+            }
+            const fits = TravelModes.loadFits(this);
+            out.mode = {
+                key: eff.key, want: eff.want, auto: eff.auto, fellBack: eff.fellBack, why: eff.why,
+                label: TravelModes.label(this, eff), horse: TravelModes.horseWorking(this, eff) ? TravelModes.horseState(this) : '',
+                overloaded: !fits.ok, load: fits.load, max: fits.max,
+            };
+            out.costs = { fees };
+        }
+        return out;
     },
 
     /**
@@ -584,6 +622,8 @@ export const PlayerMovementMethods = {
                         c.days = Math.max(c.day, c.day - 1 + Math.ceil((c.need - c.done) / this._fullDayMovement() - EPS));
                     }
                     c.done += this.movementRemaining;
+                    // (the horse under you or in the shafts works the day too: core/travelModes.js)
+                    this._horseWork(this.movementRemaining, false);
                     this.movementRemaining = 0;
                     return queueRest();
                 }
@@ -609,6 +649,8 @@ export const PlayerMovementMethods = {
 
             this.movementRemaining = Math.max(0, this.movementRemaining - moveCost);
             if (this.movementRemaining < EPS) this.movementRemaining = 0;
+            // The horse ridden or in the shafts tires, and pushed on spent may go lame (core/travelModes.js)
+            if (!this.boardedShip && !this._onRiverBoat()) this._horseWork(moveCost, true);
             if (!under) this.actionPoints = Math.max(0, (this.actionPoints || 0) - 1);
             this.crossing = null;
             // The Dawn of Man: a clan kept in step walks with you, hex for hex (world/dawn.js)

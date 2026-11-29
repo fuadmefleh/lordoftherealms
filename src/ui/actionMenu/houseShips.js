@@ -8,6 +8,8 @@ import { PenalLabour } from '../../systems/penalLabour.js';
 import { PlayerActions, PlayerEconomy, Trading, PlayerMilitary, Hex, Utils, Banking, MarketDynamics, Taxation, Technology, Titles, Quests, Terrain, Kingdom, NPCLords, Peoples, LegendaryArtifacts, BountyHunting, Religion, Espionage, Infrastructure, Tavern, Ships, Housing, Cartography, Colonization, Relationships, Councils, SaveLoad, Economy, DataLoader, InnerMap, KingdomNavy, Discovery } from './_imports.js';
 import { Names } from '../../core/names.js';
 import { SeaPassage } from '../../systems/seaPassage.js';
+import { ShipOfficers } from '../../systems/shipOfficers.js';
+import { AnimalCompanions } from '../../systems/animalCompanions.js';
 
 // The action menu's voice (ui/actionMenu/uiKit.js): muted notes, the one
 // full-width button a panel ends on, small stat tags inside a row, a thin bar
@@ -208,6 +210,12 @@ Object.assign(ActionMenu, {
         window._sellHouseConfirm = () => {
             let confirmHtml = lede(`Are you sure you want to sell your ${ht.name} in ${house.settlementName}?`);
             confirmHtml += `<div style="font-size:12px; color:#cbbf9f;">You'll receive approximately <strong style="color:#ffcf6a;">${Utils.formatGold(salePrice)}g</strong> (${Math.round(Housing._getSellPenalty() * 100)}% of value).</div>`;
+            // Animals kept at this house (systems/animalCompanions.js): they leave with you, not with the house
+            const pets = AnimalCompanions.keptAtHome(player, `house:${tile.q},${tile.r}`);
+            if (pets.length) {
+                const names = pets.map(a => `${AnimalCompanions.icon(a)} ${esc(a.name || AnimalCompanions.kindName(a))}`).join(', ');
+                confirmHtml += `<div style="font-size:12px; color:#f0b35a; margin-top:6px;">🐾 Kept here: ${names}. ${pets.length === 1 ? 'It' : 'They'} will not go with the house: ${pets.length === 1 ? 'it comes' : 'they come'} back to you (or to another home of yours).</div>`;
+            }
             confirmHtml += '<div style="display:flex;gap:6px;margin-top:10px;">';
             confirmHtml += `<button onclick="window._doSellHouse()" style="${BTN_RED} flex:1; margin:0;">Confirm Sale</button>`;
             confirmHtml += `<button onclick="ActionMenu.showManageHouseMenu(window._game, window._tile)" style="${BTN_PLAIN} flex:1; margin:0;">Cancel</button>`;
@@ -240,6 +248,10 @@ Object.assign(ActionMenu, {
         const usedShips = Ships.getUsedShipsForSale(tile, game.world);
         const buildable = Ships._getShipTypes();
         const playerShipsHere = Ships.getShipsAt(player, tile.q, tile.r);
+        // Every ship of yours: those on the slipway here, and the rest wherever they are
+        const allShips = Ships.getAllShips(player).filter(s => s && Ships.getShipType(s.typeId));
+        const buildingHere = allShips.filter(s => s.status === 'building' && s.q === tile.q && s.r === tile.r);
+        const elsewhere = allShips.filter(s => !playerShipsHere.includes(s) && !buildingHere.includes(s));
 
         const btnTab = BTN_PLAIN;
 
@@ -249,11 +261,12 @@ Object.assign(ActionMenu, {
             ['🏷️', 'Used', usedShips.length],
             ['🔨', 'Build Types', buildable.length],
             ['⚓', 'Docked', playerShipsHere.length],
+            ...(allShips.length > playerShipsHere.length ? [['⛵', 'Your fleet', allShips.length]] : []),
         ]);
 
         // Used / Build / My Ships are the window's tab bar; the tab shown survives re-renders
         const shipTabs = [['used', '🏷️ Used Ships'], ['build', '🔨 Build New']];
-        if (playerShipsHere.length > 0) shipTabs.push(['docked', `⚓ My Ships (${playerShipsHere.length})`]);
+        if (allShips.length > 0) shipTabs.push(['docked', `⚓ My Ships (${allShips.length})`]);
         const ui = game.ui || {};
         const shipTab = shipTabs.some(([k]) => k === ui._shipyardTab) ? ui._shipyardTab : 'used';
         if (typeof ui.setPanelNav === 'function') {
@@ -264,8 +277,13 @@ Object.assign(ActionMenu, {
         }
 
         html += '<div id="shipTabUsed">';
+        // (the used hulls are the port merchants' own: its fleet — Ships.getUsedShipsForSale)
+        const portFleet = Ships.portFleet(game.world, tile.q, tile.r);
+        const fleetN = portFleet ? portFleet.n : 0;
         if (usedShips.length === 0) {
-            html += `<div style="${MUTED} padding:8px 0;">No used ships available here today.</div>`;
+            html += `<div style="${MUTED} padding:8px 0;">${fleetN > 0 ? `The port's merchants have no hull to spare: ${fleetN} ship${fleetN === 1 ? '' : 's'} in its fleet, and they keep them working.` : 'The port has no ships of its own to sell.'}</div>`;
+        } else {
+            html += `<div style="${MUTED} padding:4px 0 8px;">Hulls the port's merchants will sell, out of its fleet of ${fleetN}. What you pay goes into the town's purse.</div>`;
         }
         const usedRows = [];
         for (let i = 0; i < usedShips.length; i++) {
@@ -297,8 +315,13 @@ Object.assign(ActionMenu, {
                 ['👥', `${st.crewRequired} crew (${Utils.formatGold(st.crewRequired * Ships._getCrewSettings().wagePerSailorPerDay)}g/day wages)`],
                 ['💰/day', `${Utils.formatGold(st.dailyUpkeep)}g`], ['🏗️ Days', st.buildDays]];
             if (st.customizations && st.customizations.length > 0) p.push(['🔧 Mods', st.customizations.length]);
+            // (the nearest yards that can: Ships.canBuild at each port)
+            const yards = craft.ok ? [] : Ships.portsThatBuild(player, game.world, st, tile.q, tile.r, 3);
+            const where = yards.length
+                ? `the nearest yards that can: ${yards.map(y => `${esc(y.name)} (${y.dist} leagues)`).join(', ')}`
+                : 'no harbour you know of builds her yet';
             const why = !craft.ok
-                ? `🔒 The shipwrights here don't know how: needs ${craft.names}. Research it yourself (Technology), or find a realm whose shipwrights do.`
+                ? `🔒 The shipwrights here don't know how: needs ${craft.names}. Research it yourself (Technology), or have her built elsewhere — ${where}.`
                 : `Need ${Utils.formatGold(buildCost)}g`;
             buildRows.push({
                 icon: st.icon, name: st.name, desc: st.description,
@@ -312,7 +335,9 @@ Object.assign(ActionMenu, {
 
         html += '<div id="shipTabDocked" style="display:none;">';
         if (playerShipsHere.length === 0) {
-            html += `<div style="${MUTED} padding:8px 0;">No ships docked here.</div>`;
+            html += `<div style="${MUTED} padding:8px 0;">None of your ships is docked here.</div>`;
+        } else {
+            html += sectionHead(`⚓ Docked at ${esc(settlement.name)}`);
         }
         for (const ship of playerShipsHere) {
             const st = Ships.getShipType(ship.typeId);
@@ -335,8 +360,56 @@ Object.assign(ActionMenu, {
             shipRows.push({ icon: '🧭', name: 'Move her', desc: 'Send her to another of your ports', attrs: `onclick="window._moveShipMenu('${ship.id}')"` });
             html += rowList(shipRows);
         }
+        // On the slipway here: the ships you commissioned at this yard
+        if (buildingHere.length) {
+            html += rowList(buildingHere.map(ship => {
+                const st = Ships.getShipType(ship.typeId);
+                const total = Math.max(1, Number(ship.buildDaysTotal || st.buildDays || 1));
+                const left = Math.max(0, Number(ship.buildDaysLeft || 0));
+                const pct = Math.round(Math.max(0, Math.min(1, 1 - left / total)) * 100);
+                return { icon: st.icon, name: esc(ship.name), desc: `${esc(st.name)} · ${left} day${left === 1 ? '' : 's'} of work left`, note: condBar(pct, '#f5c542'),
+                    side: 'Manage ›', attrs: `onclick="window._manageShip('${ship.id}')"` };
+            }), `🏗️ On the slipway at ${esc(settlement.name)}`);
+        }
+        // The rest of your fleet, wherever it lies: manage each, or call her here
+        if (elsewhere.length) {
+            const rows = [];
+            for (const ship of elsewhere) {
+                const st = Ships.getShipType(ship.typeId);
+                const stl = Ships.statusLabel(ship.status);
+                const where = ship.voyage ? `at sea, bound for ${ship.voyage.destName}`
+                    : Ships.isIceHeld(game.world, ship) ? `held by the ice off ${ship.destinationName || 'port'}: divert her`
+                    : ship.status === 'moving' ? `sailing to ${ship.destinationName || 'port'} (${ship.travelDaysLeft || '?'} days)`
+                    : ship.status === 'building' ? `on the slipway at ${ship.dockedAt || 'another yard'}, ${ship.buildDaysLeft || '?'} days left`
+                    : `at ${ship.dockedAt || 'sea'}`;
+                const condition = Math.max(0, Math.min(100, Number(ship.condition || 0)));
+                const crew = Ships.getCrew(ship);
+                const need = Ships.getShipEffectiveStats(ship).crewRequired;
+                rows.push({ icon: st.icon, name: `${esc(ship.name)} <span style="font-size:11px; font-weight:400; color:#9d937c;">${esc(st.name)}</span>`,
+                    desc: `${esc(where)} · 🔧 ${condition}% · 👥 ${crew}/${need}${Ships.isLaidUp(ship) ? ' · laid up' : ''}`,
+                    side: `${stl.icon} Manage ›`, attrs: `onclick="window._manageShip('${ship.id}')"` });
+                if (ship.status === 'docked') {
+                    const noSail = Ships.crewSailReason(ship) || Ships.iceSailReason(game.world, ship);
+                    rows.push({ icon: '🧭', name: `Call ${esc(ship.name)} to ${esc(settlement.name)}`, desc: noSail ? esc(noSail) : 'She sails here to the yard',
+                        off: !!noSail, why: noSail ? esc(noSail) : '', attrs: `onclick="window._callShipHere('${ship.id}')"` });
+                }
+            }
+            html += rowList(rows, '⛵ Elsewhere');
+        }
+        html += rowList([
+            { icon: '📋', name: 'Fleet overview', desc: 'Every ship, her place and her state at a glance', side: '›', attrs: 'onclick="ActionMenu.showFleetMenu(window._game, window._tile)"' },
+            { icon: '🔁', name: 'Trade Lines', desc: 'Put a ship on a standing loop of harbours', act: 'showTradeLines', side: '›' },
+        ]);
         html += '</div>';
         game.ui.showCustomPanel('⚓ Shipyard', html);
+        window._game = game;
+        window._tile = tile;
+
+        window._callShipHere = (sid) => {
+            const result = Ships.moveShip(player, sid, tile.q, tile.r, settlement.name, game.world);
+            game.ui.showNotification(result.success ? '🧭 Ship Called' : 'Cannot Sail', result.message, result.success ? 'info' : 'error');
+            if (result.success) { ui._shipyardTab = 'docked'; ActionMenu.showShipyardMenu(game, tile); }
+        };
 
         const setShipTab = (tab) => {
             const usedEl = document.getElementById('shipTabUsed');
@@ -545,6 +618,12 @@ Object.assign(ActionMenu, {
         } else if (crewOpen > 0) {
             crewBody += `<div>Short-handed: ${Math.round(Ships.getCrewSpeedFactor(ship) * 100)}% speed, ${Math.round(Ships.getCrewCombatFactor(ship) * 100)}% fighting strength, fewer fish in the nets.</div>`;
         }
+        // The port's hands (Ships.sailorsAt): how many will sign on where she lies
+        const portHands = ship.status === 'docked' && Ships.isPortTile(game.world, ship.q, ship.r) ? Ships.sailorsAt(game.world, ship.q, ship.r) : null;
+        const elsewhere = portHands && crewOpen > portHands.n ? Ships.portWithHands(game.world, ship.q, ship.r, crewOpen) : null;
+        if (portHands) {
+            crewBody += `<div>${portHands.n} hand${portHands.n === 1 ? '' : 's'} to be had in ${esc(portHands.town)} (of ${portHands.cap} who would go to sea).${elsewhere ? ` ${esc(elsewhere.town)}, ${elsewhere.dist} leagues off, has ${elsewhere.n}.` : ''}</div>`;
+        }
         crewBody += `<div>Wages ${Utils.formatGold(Ships._getCrewSettings().wagePerSailorPerDay)}g per sailor a day. Storms, defeats and missed wages sap morale; below ${Ships._getCrewSettings().desertionMorale} morale, sailors desert.</div>`;
         if (!Ships.isLaidUp(ship)) crewBody += `<div>Away from port the crew eats from the hold: ${Math.round(Ships.getDailyRations(ship) * 10) / 10} provisions a day. A hungry crew loses heart, then scurvy comes aboard.</div>`;
         html += card(`<div style="font-size:11px; color:#cbbf9f;">${crewBody}</div>`, { icon: '👥', title: 'Crew', side: `<span style="color:${crewColor}">${crew}/${eff.crewRequired}</span>` });
@@ -554,11 +633,65 @@ Object.assign(ActionMenu, {
             note: `${ship.convictOars || 0} of her ${crew} hands are convicts: no wages (${Utils.formatGold((ship.convictOars || 0) * Ships._getCrewSettings().wagePerSailorPerDay)}g a day saved), resting morale ${Ships.convictMoraleShift(ship)}. In port they slip away; at sea, a big sullen bench may rise.`,
         });
 
-        // What can be done with her: one row an action
+        // What can be done with her: one row an action. The yard's work (hiring, victuals,
+        // repairs, upgrades, a sale) wants her at the quay where you stand; a ship
+        // elsewhere takes orders by letter: pay off hands, rename her, send her somewhere
+        const atYard = ship.status === 'docked' && ship.q === tile.q && ship.r === tile.r;
+        const here = tile && tile.settlement;
         const acts = [];
-        if (ship.status === 'docked' && crewOpen > 0 && Ships.isPortTile(game.world, ship.q, ship.r)) {
-            const hire = Ships.getHireCost(crewOpen);
-            acts.push({ icon: '👥', name: `Hire ${crewOpen} sailors`, desc: 'Fill her empty berths', attrs: `onclick="window._hireCrew('${ship.id}')"`, side: price(hire, player.gold >= hire) });
+        if (!atYard) {
+            const where = ship.voyage ? `at sea, bound for ${ship.voyage.destName}`
+                : ship.status === 'moving' ? `sailing to ${ship.destinationName || 'port'}, ${ship.travelDaysLeft || '?'} days out`
+                : ship.status === 'building' ? `on the slipway at ${ship.dockedAt || 'the yard'}`
+                : `at ${ship.dockedAt || 'anchor'}`;
+            html += card(`<div style="font-size:11px; color:#cbbf9f;">She is ${esc(where)}. Repairs, upgrades, hiring, victuals and a sale are done at the quay where she lies${ship.status === 'docked' && here ? `: call her to ${esc(here.name)}, or go to her` : ''}.</div>`, { icon: '📍', title: 'Not at this yard' });
+            if (ship.status === 'docked' && here) {
+                const noSail = Ships.crewSailReason(ship) || Ships.iceSailReason(game.world, ship);
+                acts.push({ icon: '🧭', name: `Call her to ${esc(here.name)}`, desc: noSail ? esc(noSail) : 'She sails here to the yard', off: !!noSail, why: noSail ? esc(noSail) : '', attrs: `onclick="window._callShipHere('${ship.id}')"`, tone: 'gold' });
+            }
+        }
+        if (ship.status === 'docked' && !atYard) {
+            acts.push({ icon: '🗺️', name: 'Send her to another port', desc: 'Choose any harbour', attrs: `onclick="window._moveShipMenu('${ship.id}')"` });
+        }
+        // Held off a harbour frozen in: bear away for an open one, or put back (Ships.divert)
+        const ice = Ships.divertOptions(player, game.world, ship.id);
+        if (ice) {
+            html += card(`<div style="font-size:11px; color:#cbbf9f;">❄️ ${esc(ice.from.name)} is frozen in: she stands off the ice and will not make port till the thaw. Send word to bear away for an open harbour, or put back to her last port.</div>`, { icon: '❄️', title: 'Held by the ice' });
+            for (const p of ice.ports) {
+                acts.push({ icon: '🧭', name: `Divert to ${esc(p.name)}`, desc: `${p.dist} leagues from the ice · ~${p.days} day${p.days === 1 ? '' : 's'}`, tone: 'gold',
+                    attrs: `onclick="window._divertShip('${ship.id}', ${p.q}, ${p.r})"` });
+            }
+            if (ice.back) {
+                acts.push({ icon: '↩️', name: `Put back to ${esc(ice.back.name)}`, desc: ice.back.frozen ? `${esc(ice.back.name)} is frozen in too` : `${ice.back.dist} leagues · ~${ice.back.days} day${ice.back.days === 1 ? '' : 's'}`,
+                    off: ice.back.frozen, why: ice.back.frozen ? `${esc(ice.back.name)} is frozen in too.` : '', attrs: ice.back.frozen ? '' : `onclick="window._putBackShip('${ship.id}')"` });
+            }
+        }
+        if (atYard && crewOpen > 0 && Ships.isPortTile(game.world, ship.q, ship.r)) {
+            const can = Math.min(crewOpen, portHands ? portHands.n : 0);
+            const hire = Ships.getHireCost(can);
+            const where = elsewhere ? ` ${esc(elsewhere.town)} has ${elsewhere.n}, ${elsewhere.dist} leagues off.` : '';
+            acts.push({
+                icon: '👥', name: can < crewOpen ? `Hire ${can} of ${crewOpen} sailors` : `Hire ${crewOpen} sailors`,
+                desc: can < crewOpen ? `All the hands ${esc(portHands ? portHands.town : 'the port')} has to give.${where}` : 'Fill her empty berths',
+                off: can <= 0, why: `No one here will sign on now.${where || ' More come in as the days pass.'}`,
+                attrs: can > 0 ? `onclick="window._hireCrew('${ship.id}')"` : '', side: can > 0 ? price(hire, player.gold >= hire) : '',
+            });
+        }
+        // Officers signed on from the port's old hands (systems/shipOfficers.js hire)
+        if (atYard && Ships.isPortTile(game.world, ship.q, ship.r)) {
+            for (const post of ShipOfficers.postsFor(ship)) {
+                if (ShipOfficers.of(ship, post)) continue;
+                const P = ShipOfficers.post(post);
+                const c = ShipOfficers.portCandidates(game.world, ship, post, player)[0];
+                if (!c) continue;
+                const why = ShipOfficers.hireReason(player, game.world, ship, post, c.pid);
+                acts.push({
+                    icon: P.icon || '⚓', name: `Sign on ${esc(c.name)} as ${esc(P.title)}`,
+                    desc: `An old hand of ${esc(c.town)}, ${c.years} years at sea · skill ${c.skill} · ${Utils.formatGold(P.pay)}g a day`,
+                    off: !!why, why: why ? esc(why) : '', side: price(c.fee, player.gold >= c.fee),
+                    attrs: why ? '' : `onclick="window._hireOfficer('${ship.id}', '${post}', ${c.pid})"`,
+                });
+            }
         }
         if (ship.status === 'docked' && crew > 0) {
             acts.push({ icon: '👋', name: 'Pay off 1 sailor', desc: 'One fewer mouth and wage', attrs: `onclick="window._dismissCrew('${ship.id}')"` });
@@ -567,28 +700,45 @@ Object.assign(ActionMenu, {
                 acts.push({ icon: '⚓', name: 'Pay off the whole crew and lay her up', desc: `No wages, and ${Utils.formatGold(laidUp)}g a day in upkeep instead of ${Utils.formatGold(st.dailyUpkeep)}g, until you crew her again`, attrs: `onclick="window._dismissCrew('${ship.id}', ${crew})"`, tone: 'warn' });
             }
         }
-        const victual = ship.status === 'docked' && Ships.isPortTile(game.world, ship.q, ship.r) ? Ships.provisionsNeeded(ship, 10, { player }) : 0;
+        const victual = atYard && Ships.isPortTile(game.world, ship.q, ship.r) ? Ships.provisionsNeeded(ship, 10, { player }) : 0;
         if (victual > 0) {
             const unit = Ships.provisionPrice(game.world, ship.q, ship.r);
             acts.push({ icon: '🍞', name: 'Provision for 10 days', desc: `${victual} × ${Utils.formatGold(unit)}g`, attrs: `onclick="window._provisionShip('${ship.id}', ${victual})"`, side: price(victual * unit, player.gold >= victual * unit) });
         }
-        if (ship.condition < 100 && ship.status === 'docked') {
+        if (ship.condition < 100 && atYard) {
             const repCost = Ships.getRepairCost(ship);
             acts.push({ icon: '🔧', name: 'Repair', desc: `Mend her hull (${condition}% now)`, attrs: `onclick="window._repairShip('${ship.id}')"`, side: price(repCost, player.gold >= repCost) });
         }
-        if (ship.status === 'docked') {
+        if (atYard) {
             if (availableUpgrades.length > 0) {
                 acts.push({ icon: '⬆️', name: 'Upgrade', desc: 'Install additional upgrades while docked', attrs: `onclick="window._upgradeShipMenu('${ship.id}')"`, side: `${availableUpgrades.length}`, tone: 'gold' });
             }
-            acts.push({ icon: '✏️', name: 'Rename', desc: 'Give her a new name', attrs: `onclick="window._renameShip('${ship.id}')"` });
             acts.push({ icon: '🏷️', name: 'Sell', desc: 'Sell her at the yard', attrs: `onclick="window._sellShipConfirm('${ship.id}', ${salePrice})"`, side: `~${Utils.formatGold(salePrice)}g`, tone: 'bad' });
         }
+        acts.push({ icon: '✏️', name: 'Rename', desc: 'Give her a new name', attrs: `onclick="window._renameShip('${ship.id}')"` });
         html += rowList(acts, 'Orders');
         html += `<button onclick="ActionMenu.showShipyardMenu(window._game, window._tile)" style="${BTN_PLAIN}${WIDE}">← Back to Shipyard</button>`;
 
         game.ui.showCustomPanel(`${st.icon} ${ship.name}`, html);
         window._game = game;
         window._tile = tile;
+
+        window._callShipHere = (sid) => {
+            const result = Ships.moveShip(player, sid, tile.q, tile.r, here ? here.name : 'the yard', game.world);
+            game.ui.showNotification(result.success ? '🧭 Ship Called' : 'Cannot Sail', result.message, result.success ? 'info' : 'error');
+            if (result.success) ActionMenu._showShipManagePanel(game, tile, sid);
+        };
+        window._moveShipMenu = (sid) => ActionMenu._showMoveShipMenu(game, tile, sid);
+
+        const afterDivert = (sid, result) => {
+            game.ui.showNotification(result.success ? '🧭 New Course' : 'Cannot Divert', result.message, result.success ? 'info' : 'error');
+            if (result.success) ActionMenu._showShipManagePanel(game, tile, sid);
+        };
+        window._divertShip = (sid, dq, dr) => {
+            const t = game.world.getTile(Number(dq), Number(dr));
+            afterDivert(sid, Ships.divert(player, sid, Number(dq), Number(dr), t && t.settlement ? t.settlement.name : null, game.world));
+        };
+        window._putBackShip = (sid) => afterDivert(sid, Ships.putBack(player, sid, game.world));
 
         window._repairShip = (sid) => {
             const result = Ships.repairShip(player, sid, game.world);
@@ -619,8 +769,18 @@ Object.assign(ActionMenu, {
             }
         };
 
+        window._hireOfficer = (sid, post, pid) => {
+            const s2 = Ships.getShipById(player, sid);
+            const result = ShipOfficers.hire(player, game.world, s2, post, Number(pid));
+            game.ui.showNotification(result.success ? '⚓ Officer Signed On' : 'Cannot Hire', result.message, result.success ? 'success' : 'error');
+            if (result.success) {
+                game.ui.updateStats(player, game.world);
+                ActionMenu._showShipManagePanel(game, tile, sid);
+            }
+        };
+
         window._dismissCrew = (sid, count = 1) => {
-            const result = Ships.dismissCrew(player, sid, Number(count) || 1);
+            const result = Ships.dismissCrew(player, sid, Number(count) || 1, game.world);
             game.ui.showNotification(result.success ? '👋 Crew Paid Off' : 'Error', result.message, result.success ? 'info' : 'error');
             if (result.success) ActionMenu._showShipManagePanel(game, tile, sid);
         };
@@ -646,18 +806,38 @@ Object.assign(ActionMenu, {
             ActionMenu._showShipUpgradePanel(game, tile, sid);
         };
 
-        window._sellShipConfirm = (sid, price) => {
+        window._sellShipConfirm = (sid, price, mode = 'auto') => {
+            // What goes with her: the hold, the hands, the officers (Ships.saleQuote)
+            const q = Ships.saleQuote(player, game.world, sid, { cargo: mode });
             let cHtml = sectionHead('🏷️ Sell Ship');
-            cHtml += lede(`Sell <b>${ship.name}</b> for approximately <b>${Utils.formatGold(price)}g</b>?`);
+            cHtml += lede(`Sell <b>${esc(ship.name)}</b> for approximately <b>${Utils.formatGold(q ? q.asked : price)}g</b>?`);
+            const lines = [];
+            if (q) {
+                const hasCargo = Object.keys(ship.cargo || {}).some(k => ship.cargo[k] > 0);
+                if (!hasCargo) lines.push('📦 Her hold is empty.');
+                if (Object.keys(q.packs).length) lines.push(`🎒 Into your packs: ${esc(Ships._goodsList(q.packs))}.`);
+                if (Object.keys(q.market).length) lines.push(`⚖️ ${esc(q.town || 'The port')}'s merchants buy ${esc(Ships._goodsList(q.market))} into their stores for about ${Utils.formatGold(q.marketGold)}g.`);
+                if (Object.keys(q.stuck).length) lines.push(`<span style="color:#e0846a;">⛔ Nobody here can pay for ${esc(Ships._goodsList(q.stuck))}: unload or sell it before she can be sold.</span>`);
+                if (q.crewAshore > 0) lines.push(`👥 ${q.crewAshore} hand${q.crewAshore === 1 ? '' : 's'} paid off ashore${q.officersAshore.length ? ` (with ${esc(q.officersAshore.join(', '))}, raised from them)` : ''}: back among the sailors of ${esc(q.town || 'the port')}.`);
+                if (q.officersHome.length) lines.push(`⚓ ${esc(q.officersHome.join(', '))}, signed on ashore, go${q.officersHome.length === 1 ? 'es' : ''} home.`);
+                if (q.convicts > 0) lines.push(`⛓️ ${q.convicts} convict${q.convicts === 1 ? '' : 's'} at her oars pass to the crown (or, where no law holds them, go free).`);
+                if (hasCargo) {
+                    lines.push(mode === 'withShip'
+                        ? `<a href="#" onclick="window._sellShipConfirm('${sid}', ${price}, 'auto'); return false;" style="color:#f6e0a0;">Take what fits into your packs instead</a>`
+                        : `<a href="#" onclick="window._sellShipConfirm('${sid}', ${price}, 'withShip'); return false;" style="color:#f6e0a0;">Sell her hold with her instead</a>`);
+                }
+            }
+            if (lines.length) cHtml += `<div style="font-size:12px; color:#cbbf9f; display:flex; flex-direction:column; gap:3px;">${lines.map(l => `<div>${l}</div>`).join('')}</div>`;
+            const blocked = !!(q && Object.keys(q.stuck).length);
             cHtml += '<div style="display:flex;gap:6px;margin-top:10px;">';
-            cHtml += `<button onclick="window._doSellShip('${sid}')" style="${BTN_RED} flex:1; margin:0;">Confirm</button>`;
+            cHtml += `<button ${blocked ? 'disabled' : ''} onclick="window._doSellShip('${sid}', '${mode}')" style="${BTN_RED} flex:1; margin:0;${blocked ? ' opacity:0.5;' : ''}">Confirm</button>`;
             cHtml += `<button onclick="ActionMenu._showShipManagePanel(window._game, window._tile, '${sid}')" style="${BTN_PLAIN} flex:1; margin:0;">Cancel</button>`;
             cHtml += '</div>';
             game.ui.showCustomPanel('Sell Ship', cHtml);
         };
 
-        window._doSellShip = (sid) => {
-            const result = Ships.sellShip(player, sid, game.world);
+        window._doSellShip = (sid, mode = 'auto') => {
+            const result = Ships.sellShip(player, sid, game.world, { cargo: mode });
             if (result.success) {
                 game.ui.hideCustomPanel();
                 game.ui.showNotification('🏷️ Ship Sold!', result.message, 'success');
@@ -751,8 +931,10 @@ Object.assign(ActionMenu, {
 
         // Find coastal settlements the ship can move to
         const allSettlements = game.world.getAllSettlements();
+        // (from where she lies: a ship called on from another yard sails from her own port)
+        const from = Number.isFinite(ship.q) ? { q: ship.q, r: ship.r } : tile;
         const coastalDests = allSettlements.filter(s => {
-            if (s.q === tile.q && s.r === tile.r) return false;
+            if (s.q === from.q && s.r === from.r) return false;
             return Hex.neighbors(s.q, s.r).some(n => {
                 const nt = game.world.getTile(n.q, n.r);
                 return nt && ['ocean', 'deep_ocean', 'coast', 'lake', 'sea'].includes(nt.terrain.id);
@@ -766,7 +948,7 @@ Object.assign(ActionMenu, {
             html += `<div style="${MUTED} padding:8px 0;">No reachable ports found.</div>`;
         }
         html += rowList(coastalDests.map(dest => {
-            const dist = Hex.distance(tile.q, tile.r, dest.q, dest.r);
+            const dist = Hex.distance(from.q, from.r, dest.q, dest.r);
             const travelDays = Math.max(1, Math.ceil(dist / sailSpeed));
             return {
                 icon: '⚓', name: `${dest.name} (${dest.type})`, desc: `${dist} hexes · ~${travelDays} days`,
@@ -800,8 +982,14 @@ Object.assign(ActionMenu, {
         const player = game.player;
         const crewCfg = Ships._getCrewSettings();
         const rows = Ships.shortHandedAt(player, game.world, tile.q, tile.r);
+        // The port's hands: so many will sign on here, and no more (Ships.sailorsAt)
+        const pool = Ships.sailorsAt(game.world, tile.q, tile.r);
+        let hands = pool ? pool.n : 0;
+        const wanted = rows.reduce((a, r) => a + r.open, 0);
+        const other = wanted > hands ? Ships.portWithHands(game.world, tile.q, tile.r, wanted - hands) : null;
 
-        let html = chips([purse(player.gold), ['', 'To sign on', `${Utils.formatGold(crewCfg.hireCostPerSailor)}g each`], ['', 'Wages', `${Utils.formatGold(crewCfg.wagePerSailorPerDay)}g a day`]]);
+        let html = chips([purse(player.gold), ['', 'Hands here', `${hands}`], ['', 'To sign on', `${Utils.formatGold(crewCfg.hireCostPerSailor)}g each`], ['', 'Wages', `${Utils.formatGold(crewCfg.wagePerSailorPerDay)}g a day`]]);
+        if (pool) html += `<div style="${MUTED} padding:2px 0 6px;">${hands} hand${hands === 1 ? '' : 's'} to be had in ${esc(pool.town)} (of ${pool.cap} who would go to sea; more come in as the days pass).${other ? ` Short here: ${esc(other.town)}, ${other.dist} leagues off, has ${other.n}.` : ''}</div>`;
         html += bullets([
             `Sailors sign on for ${Utils.formatGold(crewCfg.hireCostPerSailor)}g each and draw ${Utils.formatGold(crewCfg.wagePerSailorPerDay)}g a day in wages.`,
             'A ship needs at least part of its crew to leave port; short-handed she sails slower and fights weaker.',
@@ -816,13 +1004,14 @@ Object.assign(ActionMenu, {
             const crew = Ships.getCrew(ship);
             const canSail = crew >= Ships.getMinCrew(ship);
             const affordable = Math.min(open, Math.floor((player.gold || 0) / Math.max(1, crewCfg.hireCostPerSailor)));
-            // The row hires: all the berths, or as many as the purse allows
-            const n = Math.min(open, affordable);
+            // The row hires: all the berths, or as many as the purse (and the port's hands) allow
+            const n = Math.min(open, affordable, hands);
+            hands -= n;
             shipRows.push(actRow({
                 icon: st.icon || '⛵', name: n > 0 ? `Hire ${n}${n < open ? ` of ${open}` : ''} sailors for the ${esc(ship.name)}` : esc(ship.name),
                 desc: `${crew}/${need} crew. ${canSail ? 'She can sail, short-handed.' : `She needs ${Ships.getMinCrew(ship)} to leave port.`} Wages afterwards ${Utils.formatGold(need * crewCfg.wagePerSailorPerDay)}g/day.`,
-                note: n > 0 && n < open ? 'All your purse allows' : '',
-                off: n <= 0, why: `${crew}/${need} crew. Not enough gold: ${Utils.formatGold(crewCfg.hireCostPerSailor)}g per sailor.`,
+                note: n > 0 && n < open ? (n < affordable ? 'All the hands the port has left' : 'All your purse allows') : '',
+                off: n <= 0, why: affordable <= 0 ? `${crew}/${need} crew. Not enough gold: ${Utils.formatGold(crewCfg.hireCostPerSailor)}g per sailor.` : `${crew}/${need} crew. No hands left here to sign on.${other ? ` Try ${esc(other.town)}.` : ''}`,
                 side: n > 0 ? price(Ships.getHireCost(n), true) : '', tone: 'gold',
                 attrs: n > 0 ? `onclick="window._hireSailors('${ship.id}')"` : '',
             }));
@@ -1189,7 +1378,7 @@ Object.assign(ActionMenu, {
         } else if (pilotOffer) {
             html += rowList([{
                 icon: '🧭', name: `Hire ${esc(pilotOffer.name)}, a pilot of ${esc(pilotOffer.port)}`,
-                desc: `Knows every reef, bar and shoal within ${pilotOffer.radius} leagues; aboard for the voyage`,
+                desc: `${pilotOffer.years ? `${pilotOffer.years} years on these waters. ` : ''}Knows every reef, bar and shoal within ${pilotOffer.radius} leagues; aboard for the voyage. The fee is theirs`,
                 side: `${Utils.formatGold(pilotOffer.fee)}g`, tone: 'gold', attrs: `onclick="window._hirePilot('${ship.id}')"`,
             }], 'Pilot');
         }

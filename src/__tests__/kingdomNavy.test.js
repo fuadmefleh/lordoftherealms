@@ -57,7 +57,7 @@ function makeWorld(aExtra = {}, bExtra = {}) {
             if (owner) owner.territory.push({ q, r });
         }
     }
-    const town = (q, r, k, type) => { tiles[`${q},${r}`].settlement = { name: `${k.id}-${q}-${r}`, type, kingdom: k.id, population: 3000 }; };
+    const town = (q, r, k, type) => { tiles[`${q},${r}`].settlement = { name: `${k.id}-${q}-${r}`, type, kingdom: k.id, population: 3000, economy: { gold: 1000 } }; };
     town(2, 1, a, 'capital'); town(2, 3, a, 'town');
     town(12, 1, b, 'capital'); town(12, 3, b, 'town');
     a.capital = { q: 2, r: 1 };
@@ -98,6 +98,9 @@ describe('royal fleets', () => {
         KingdomNavy.updateFleet(a, world);
         expect(n.strength).toBeGreaterThan(s0);
         expect(a.treasury).toBeLessThan(before);
+        // (the shipwrights at the capital are paid: what left the chests is in its purse)
+        const capTown = world.getTile(a.capital.q, a.capital.r).settlement;
+        expect(capTown.economy.gold).toBeGreaterThan(1000);
 
         const naval = makeWorld({ traits: ['naval'] }).a;
         const nn = KingdomNavy.updateFleet(naval, makeWorld().world);
@@ -454,12 +457,13 @@ describe('military cap leftovers', () => {
         const ev = WorldEvents.generateMilitaryEvent(world);
         Utils.resetRng();
         expect(ev.text).toMatch(/training/i);
-        expect(k.military).toBe(1050);
+        // (recruits now come out of the realm's towns: this bare world has none, so the army can't grow — only never past its cap)
+        expect(k.military).toBeLessThanOrEqual(1050);
 
         Utils.setRng(() => 0);
         WorldEvents.generateMilitaryEvent(world);
         Utils.resetRng();
-        expect(k.military).toBe(1050);
+        expect(k.military).toBeLessThanOrEqual(1050);
     });
 
     it('a turncoat mercenary company joins a rival only up to its cap', () => {

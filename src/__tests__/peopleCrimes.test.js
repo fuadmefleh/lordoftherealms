@@ -138,7 +138,10 @@ describe('PeopleCrimes — bondage', () => {
         expect(res.ok).toBe(true);
         expect(res.seen).toBe(false);
         expect(player.gold).toBe(500 + res.price);
-        expect(w.town.economy.gold).toBe(2000 - res.price);
+        // (what Will had in his purse stays at home — his heir's or his town's: an away one's roster purse is in no count)
+        const home = w.town.economy.gold + w.tom.purse + w.ann.purse + w.babe.purse;
+        expect(home).toBe(2000 - res.price + 20 * 4);
+        expect(w.will.purse).toBe(0);
         expect(w.will.away).toBeTruthy();
         expect(PeopleCrimes.state(player).sold).toHaveLength(1);
     });

@@ -347,24 +347,35 @@ export const Scavengers = {
         return { took, text, caught, crime, what, by };
     },
 
-    /** The goods go where stolen goods go: fenced into the town's market; the coin into the robber's purse (robber.pid: a townsperson). */
+    /**
+     * The goods go where stolen goods go: fenced into the town's market; the coin into the
+     * robber's purse (robber.pid: a townsperson). Nothing is lost on the way: a robber who is
+     * no townsperson (an outlaw, a snatcher) spends the coin in the town and sells what the
+     * market won't take to its folk (settlement.finds), as the fence does.
+     */
     fence(s, robber, took, opts = {}) {
         const p = robber && robber.pid != null && s.folk ? Townsfolk.get(s.folk, robber.pid) : null;
         let coin = _num(took.gold);
         for (const [id, n] of Object.entries(took.items || {})) {
             // A good the market keeps goes into its stock (sold on); any other (trinkets, grave goods) to a
-            // fence at fenceShare of its worth — his coin is the town's (out of its purse) — when a
-            // townsperson robbed it; an outlaw or a snatcher carries it off out of town
+            // fence — the townsfolk who buy such things (settlement.finds) — at fenceShare of its worth,
+            // his coin the town's (out of its purse), when a townsperson robbed it
             if (SettlementMarket.tracks(id)) { SettlementMarket.add(s, id, _num(n)); continue; }
+            if (!s.finds || typeof s.finds !== 'object') s.finds = {};
+            s.finds[id] = _num(s.finds[id]) + _num(n);
+            took.fenced = _num(took.fenced) + _num(n);
             if (!p) continue;
             const want = Math.floor(PlayerInventory.goodValue(id) * _num(n) * _num(Scavengers.config().graveRobbers.fenceShare, 0.5));
             if (want > 0 && s.economy) coin += Economy.drawTown(s, want) || 0;
-            took.fenced = _num(took.fenced) + _num(n);
         }
         if (p && coin > 0) p.purse = _num(p.purse) + coin;
-        // Coin out of the ground (opts.found) into a townsperson's purse comes back into the books; the
-        // player's coin taken by a looter who is no townsperson is spent in the town (its purse)
-        if (p && opts.found && opts.world && _num(took.gold) > 0) MoneySupply.leak(opts.world, _num(took.gold), 'buried');
+        // Coin out of the ground (opts.found) comes back into the books — into a townsperson's purse,
+        // or spent in the town by a robber who is none; the player's coin taken by a looter who is no
+        // townsperson is spent in the town (its purse)
+        if (opts.found && opts.world && _num(took.gold) > 0) {
+            if (p) MoneySupply.leak(opts.world, _num(took.gold), 'buried');
+            else if (Economy.payTown(s, _num(took.gold)) > 0) MoneySupply.leak(opts.world, _num(took.gold), 'buried');
+        }
         if (!p && took.fromPlayer && _num(took.gold) > 0) Economy.payTown(s, _num(took.gold));
         took.coin = coin;
     },

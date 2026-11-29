@@ -34,6 +34,9 @@ import { Ledger } from '../systems/ledger.js';
 import { Ships } from '../systems/ships.js';
 import { PlayerInventory } from './inventory.js';
 import { PlayerCoin } from './playerCoin.js';
+import { GoodsOwed } from '../systems/goodsOwed.js';
+import { OutlawLairs } from '../systems/outlawLairs.js';
+import { Hex } from '../core/hex.js';
 
 function _hash(str) {
     let h = 2166136261;
@@ -147,11 +150,43 @@ export const MercContracts = {
         return { [pick.id]: qty };
     },
 
+    /**
+     * What the beaten enemy really held of the rolled loot: the outlaws the
+     * contract is fought against keep their plunder in their lair's hoard
+     * (systems/outlawLairs.js) — the nearest standing lair within reach of the
+     * contract's ground gives up what it has of it. Nothing there, no spoils:
+     * the table only says what kind of goods such a foe carries. → { id: qty } or null
+     */
+    _spoilsFrom(player, world, c, items) {
+        if (!items || !world || !player) return null;
+        const at = (c && c.at) || (Number.isFinite(player.q) ? { q: player.q, r: player.r } : null);
+        if (!at) return null;
+        const reach = _num(MercContracts.config().spoilsReach, 14);
+        let best = null;
+        for (const l of OutlawLairs.active(player)) {
+            if (!l || !l.hoard || !l.hoard.goods) continue;
+            const d = Hex.wrappingDistance(at.q, at.r, l.q, l.r, world.width || 0);
+            if (d <= reach && (!best || d < best.d)) best = { l, d };
+        }
+        if (!best) return null;
+        const out = {};
+        for (const [id, want] of Object.entries(items)) {
+            const have = _num(best.l.hoard.goods[id]);
+            const got = Math.min(have, _num(want));
+            if (!(got > 0)) continue;
+            best.l.hoard.goods[id] = have - got;
+            if (!(best.l.hoard.goods[id] > 0)) delete best.l.hoard.goods[id];
+            out[id] = got;
+        }
+        return Object.keys(out).length ? out : null;
+    },
+
     /** Put rolled loot in the packs (what doesn't fit is sold on the spot): a text fragment, or ''. */
     _takeItems(player, c, items, world = null) {
         if (!items) return '';
-        // (what won't fit is sold to the nearest town: its purse pays, capped by what it holds)
-        const res = PlayerInventory.addOrSell(player, items, PlayerCoin.payerHere(world, player));
+        // (what won't fit is sold into the market of the town here or nearest: the goods into its
+        // stock, its purse paying as far as it holds; what no one buys is left on the ground)
+        const res = world ? GoodsOwed.give(world, player, items) : PlayerInventory.addOrSell(player, items, PlayerCoin.payerHere(world, player));
         if (!c.items || typeof c.items !== 'object') c.items = {};
         for (const [id, q] of Object.entries(res.added)) c.items[id] = _num(c.items[id]) + q;
         if (res.gold > 0) {
@@ -160,7 +195,8 @@ export const MercContracts = {
         }
         const parts = [];
         if (Object.keys(res.added).length) parts.push(PlayerInventory.describe(res.added));
-        if (res.gold > 0) parts.push(`${PlayerInventory.describe(res.sold)} sold on the spot for ${Utils.formatGold(res.gold)} gold (no room in the packs)`);
+        if (res.gold > 0) parts.push(`${PlayerInventory.describe(res.sold)} sold on the spot${res.where ? ` in ${res.where}` : ''} for ${Utils.formatGold(res.gold)} gold (no room in the packs)`);
+        if (res.ground && Object.keys(res.ground).length) parts.push(`${PlayerInventory.describe(res.ground)} left on the ground (no room, no buyer)`);
         return parts.join('; ');
     },
 
@@ -227,6 +263,9 @@ export const MercContracts = {
             duration: _num(contract.duration, 3),
             risk: _num(contract.risk),
             settlement: settlement ? settlement.name : null,
+            // (where it is fought: the spoils are what the enemy there really holds)
+            at: settlement && Number.isFinite(settlement.q) ? { q: settlement.q, r: settlement.r }
+                : (Number.isFinite(player.q) ? { q: player.q, r: player.r } : null),
             kingdomId: q.kingdomId,
             opposition,
             startStrength: Math.round(_num(strength)),
@@ -300,7 +339,7 @@ export const MercContracts = {
             c.loot += gold;
             // ...and sometimes goods from the contract's loot table (own streams)
             const lucky = r.items.length > 0 && _stream(world, `${c.type}:lootItem`)() < r.itemChance;
-            const items = lucky ? MercContracts._rollItems(world, c, 'loot') : null;
+            const items = lucky ? MercContracts._spoilsFrom(player, world, c, MercContracts._rollItems(world, c, 'loot')) : null;
             const got = items ? MercContracts._takeItems(player, c, items, world) : '';
             return { type, text: `Your company seized a strongbox: +${Utils.formatGold(gold)} gold.${got ? ` Among the spoils: ${got}.` : ''}`, gold, items };
         }
@@ -408,7 +447,7 @@ export const MercContracts = {
         if (outcome === 'victory' || outcome === 'pyrrhic') {
             const r = MercContracts.rules(c);
             if (r.items.length && _stream(world, `${c.type}:spoils?`)() < r.spoilsChance) {
-                spoils = MercContracts._takeItems(player, c, MercContracts._rollItems(world, c, 'spoils'), world);
+                spoils = MercContracts._takeItems(player, c, MercContracts._spoilsFrom(player, world, c, MercContracts._rollItems(world, c, 'spoils')), world);
             }
         }
         if (totalLost) message += ` ${totalLost} soldier${totalLost === 1 ? '' : 's'} lost.`;

@@ -49,7 +49,9 @@ import { Hex } from '../core/hex.js';
 import { DataLoader } from '../core/dataLoader.js';
 import { Economy } from '../world/economy.js';
 import { TownEras } from '../world/townEras.js';
+import { TownLand } from '../world/townLand.js';
 import { RealmArms } from '../world/realmArms.js';
+import { RealmMuster } from '../world/realmMuster.js';
 import { KingdomNavy } from '../world/kingdomNavy.js';
 import { House } from './house.js';
 import { Holdings } from './holdings.js';
@@ -65,6 +67,7 @@ import { NpcMemory } from './npcMemory.js';
 import { Names } from '../core/names.js';
 import { Water } from './water.js';
 import { EatingTheDead } from './eatingTheDead.js';
+import { Ledger } from './ledger.js';
 
 const _num = (v, d = 0) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
 const _day = (world) => (world && world.day) || 0;
@@ -426,7 +429,12 @@ export const HoldingSieges = {
                 if (!host.inventory) host.inventory = { gold: 0 };
                 host.inventory.gold = _num(host.inventory.gold) + chest;
                 unit.inventory.gold = 0;
-            } else RealmWars._homeChest(kingdom, unit, rec);
+            } else RealmWars._homeChest(kingdom, unit, rec, world);
+            // (its victuals join the lines' stores)
+            if (host && unit.inventory && _num(unit.inventory.food) > 0) {
+                host.inventory.food = _num(host.inventory.food) + _num(unit.inventory.food);
+                unit.inventory.food = 0;
+            }
             unit.destroyed = true;
             war.hosts = war.hosts.filter(h => h.id !== rec.id);
             if (host) host.strength = Math.round(existing.besiegers);
@@ -436,6 +444,8 @@ export const HoldingSieges = {
         }
         Holdings.ensure(settlement);
         Holdings.refresh(settlement);
+        // (the quarters outside its walls are raided first, as the host comes up: world/townLand.js)
+        const raided = TownLand.raidQuarters(world, settlement, day, rec.name);
         const aid = HoldingSieges.crownAid(player, world, settlement);
         const baseStores = Sieges.storesOf(settlement, world);
         const stores = aid.stores > 0 ? _r1(baseStores * (1 + aid.stores)) : baseStores;
@@ -474,6 +484,7 @@ export const HoldingSieges = {
         unit.besieging = key;
         const text = `${rec.name} (strength ${rec.strength}) lays siege to ${settlement.name}: ${s.garrison} defenders, ${Math.round(stores)} days of food. Relieve it, supply it, or pay them off — see Holdings Under Siege.`;
         HoldingSieges._log(s, world, `${rec.name} invests the town.`);
+        if (raided) HoldingSieges._log(s, world, `On the way up to the walls they fall on ${[raided.faubourg, raided.quarter].filter(Boolean).join(' and ')}: ${raided.people} people killed or fled, ${raided.houses} houses burnt.`);
         const crownHelp = [aid.marshal && `the Marshal ${aid.marshal} sends captains`, aid.steward && `the Steward ${aid.steward} fills the granaries`,
             aid.walls > 0 && 'the royal masons have raised the walls'].filter(Boolean);
         if (crownHelp.length) HoldingSieges._log(s, world, `The crown stands by ${settlement.name}: ${crownHelp.join('; ')}.`);
@@ -975,6 +986,7 @@ export const HoldingSieges = {
         if (gold > _num(player.gold)) return { success: false, reason: `You have only ${Utils.formatGold(_num(player.gold))} gold.` };
         if (food > Sieges._foodInPacks(player)) return { success: false, reason: `You carry only ${Sieges._foodInPacks(player)} food.` };
         player.gold = _num(player.gold) - gold;
+        if (gold) Ledger.record(player, 'holdings', -gold);
         if (food) food = Sieges._eatFromPacks(player, food);
         const convoy = { via, gold, food, arriveDay: _day(world) + route.days, catch: route.catch };
         s.convoys.push(convoy);
@@ -1037,6 +1049,7 @@ export const HoldingSieges = {
             return { success: true, accepted: false, chance, text };
         }
         player.gold -= price;
+        Ledger.record(player, 'diplomacy', -price);
         const kingdom = world.getKingdom(s.kingdomId);
         if (kingdom) kingdom.treasury = _num(kingdom.treasury) + price; // (the price, into the besiegers' crown's chests)
         const war = HoldingSieges._war(player, s);
@@ -1053,6 +1066,7 @@ export const HoldingSieges = {
         const price = HoldingSieges.buyOffPrice(player, world, s);
         if (_num(player.gold) < price) return { success: false, reason: `Need ${Utils.formatGold(price)} gold.` };
         player.gold -= price;
+        Ledger.record(player, 'diplomacy', -price);
         const kingdom = world.getKingdom(s.kingdomId);
         const war = HoldingSieges._war(player, s);
         if (kingdom && war) HoldingSieges._sendHome(world, kingdom, war, s);
@@ -1100,10 +1114,14 @@ export const HoldingSieges = {
     /** The host marches home with what is left of it. */
     _sendHome(world, kingdom, war, s) {
         const unit = HoldingSieges._hostUnit(world, s);
-        if (unit) { RealmWars._homeChest(kingdom, unit); unit.destroyed = true; }
+        if (unit) { RealmWars._homeChest(kingdom, unit, null, world); unit.destroyed = true; }
         war.hosts = war.hosts.filter(h => h.id !== s.hostId);
-        const back = s.besiegers * HoldingSieges.config().besiegers.returnShare;
-        kingdom.military = _num(kingdom.military) + Math.round(back);
+        // (the fallen are already gone from s.besiegers: of the living, returnShare rejoin
+        // the army, the rest go home to the realm's towns — world/realmMuster.js)
+        const men = Math.max(0, Math.round(_num(s.besiegers)));
+        const back = Math.min(men, Math.round(men * HoldingSieges.config().besiegers.returnShare));
+        kingdom.military = _num(kingdom.military) + back;
+        RealmMuster.release(kingdom, world, men - back, { q: s.q, r: s.r });
         // ...with the arms of those who come home (world/realmArms.js)
         if (s.arms) RealmArms.attach(kingdom, { stock: s.arms }, Math.min(1, back / Math.max(1, _num(s.besiegersStart))));
     },

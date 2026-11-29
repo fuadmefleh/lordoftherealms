@@ -45,7 +45,6 @@
 import { DataLoader } from '../core/dataLoader.js';
 import { Utils } from '../core/utils.js';
 import { Hex } from '../core/hex.js';
-import { PlayerInventory } from '../core/inventory.js';
 import { WorldUnit } from '../world/units.js';
 import { WorldEvents } from '../world/worldEvents.js';
 import { House } from './house.js';
@@ -61,6 +60,9 @@ import { Taxation } from './marketDynamics.js';
 import { Pressure } from './pressure.js';
 import { Economy } from '../world/economy.js';
 import { MoneySupply } from '../world/moneySupply.js';
+import { Ledger } from './ledger.js';
+import { GoodsOwed } from './goodsOwed.js';
+import { SettlementMarket } from '../world/settlementMarket.js';
 
 const DEFAULT_CONFIG = {
     firstStart: [60, 120],
@@ -71,6 +73,12 @@ const DEFAULT_CONFIG = {
     doneCap: 12,
     heardCap: 14,
     repeatAfterDays: 600,
+    // What a slain beast or a found hoard yields of itself (its scales, the gems it lay on, a relic
+    // dug up): everything else a band yields is what it plundered, and a saga's reward of other
+    // goods is given out of the asking town's stock - nothing made from nothing
+    foundGoods: ['dragon_scale', 'gems', 'ancient_artifact', 'treasure_map'],
+    // The share of a raided town's store of the goods its raiders could yield that they carry off
+    raidPlunder: 0.15,
 };
 
 const WATER = new Set(['ocean', 'deep_ocean', 'coast', 'sea']);
@@ -111,6 +119,34 @@ function _liveMap(world) {
 function _liveSettlement(world, q, r) {
     const tile = world && world.getTile ? world.getTile(q, r) : null;
     return tile && tile.settlement ? tile.settlement : null;
+}
+
+/** People moving into `to` (a saga's growth): out of the nearest other towns, never from nowhere. -> how many came */
+function _migrants(world, to, n, qr = to) {
+    let want = Math.floor(_num(n));
+    if (!(want > 0) || !world || typeof world.getAllSettlements !== 'function') return 0;
+    const near = world.getAllSettlements()
+        .filter(v => v && Number.isFinite(v.q) && !(v.q === qr.q && v.r === qr.r))
+        .map(v => ({ s: _liveSettlement(world, v.q, v.r), d: _dist(world, qr.q, qr.r, v.q, v.r) }))
+        .filter(x => x.s && x.s !== to && _num(x.s.population) > 50)
+        .sort((a, b) => a.d - b.d).slice(0, 3);
+    let came = 0;
+    for (const { s } of near) {
+        const k = Math.min(want, Math.floor((_num(s.population) - 50) * 0.05));
+        if (!(k > 0)) continue;
+        s.population = _num(s.population) - k;
+        want -= k; came += k;
+        if (!(want > 0)) break;
+    }
+    to.population = _num(to.population) + came;
+    return came;
+}
+
+/** A population change by fraction `pct`: a loss falls on the town; a gain comes from its neighbours. */
+function _popShift(world, s, pct, qr) {
+    const p = _num(pct);
+    if (p < 0) s.population = Math.max(10, Math.floor(_num(s.population) * (1 + p)));
+    else if (p > 0 && qr) _migrants(world, s, Math.floor(_num(s.population) * p), qr);
 }
 
 function _kingdom(world, id) {
@@ -217,7 +253,7 @@ const EFFECTS = {
     /** Population loss/gain (fraction) at the saga's settlement or across its kingdom. */
     population(c, e) {
         for (const s of Sagas._scopeSettlements(c.world, c.saga, e.scope || 'settlement')) {
-            s.population = Math.max(10, Math.floor(_num(s.population) * (1 + _num(e.pct))));
+            _popShift(c.world, s, e.pct, Number.isFinite(s.q) ? s : null);
         }
     },
 
@@ -441,8 +477,10 @@ const EFFECTS = {
         const pick = Utils.randPick(pool);
         const live = _liveSettlement(world, pick.q, pick.r);
         if (!live) return;
-        if (e.population) live.population = Math.max(10, Math.floor(_num(live.population) * (1 + _num(e.population))));
+        if (e.population) _popShift(world, live, e.population, pick);
         if (e.damage) live.damage = Math.min(0.9, _num(live.damage) + _num(e.damage));
+        // (the raiders carry off a share of the goods they could later be made to give up)
+        Sagas._plunder(saga, live);
         const text = Sagas.fill(e.text || 'Raiders struck {target}.', saga, { target: live.name || 'a village' });
         if (Array.isArray(world.events)) world.events.push({ text: `${saga.icon} ${text}`, type: 'military' });
         const owned = Taxation.getPlayerSettlements(player, world).some(s => s.q === pick.q && s.r === pick.r);
@@ -481,6 +519,7 @@ const EFFECTS = {
                 else g = -lost;
             }
             player.gold = Math.max(0, _num(player.gold) + g);
+            if (g) Ledger.record(player, 'sagas', g);
             parts.push(`${g > 0 ? '+' : ''}${Utils.formatGold(g)} gold`);
         }
         if (e.renown) {
@@ -506,14 +545,13 @@ const EFFECTS = {
             parts.push(`${e.reputation > 0 ? '+' : ''}${e.reputation} reputation in ${saga.anchor.kingdomName}`);
         }
         if (e.items) {
-            const res = PlayerInventory.addOrSell(player, e.items);
-            for (const [item, n] of Object.entries(e.items)) parts.push(`${n} ${item.replace(/_/g, ' ')}`);
-            if (res && res.gold > 0) {
-                parts.push(`(${res.gold} gold for what would not fit)`);
-                // (sold on the spot to the nearest town: its purse pays, and what it cannot is booked found)
-                const paid = Economy.drawNearest(world, player.q, player.r, res.gold);
-                if (paid < res.gold) MoneySupply.leak(world, res.gold - paid, 'sagas');
-            }
+            const items = Sagas._rewardGoods(world, saga, e.items);
+            const res = Object.keys(items).length ? GoodsOwed.give(world, player, items) : null;
+            for (const [item, n] of Object.entries(items)) parts.push(`${n} ${item.replace(/_/g, ' ')}`);
+            // (what would not fit is sold into the market here or nearest — goods into its stock,
+            // its purse paying as far as it holds — or left on the ground: systems/goodsOwed.js)
+            if (res && res.gold > 0) parts.push(`(${res.gold} gold for what would not fit)`);
+            if (res && res.ground && Object.keys(res.ground).length) parts.push('(what would not fit is left on the ground)');
         }
         if (e.deeds) Traits.recordDeeds(player, e.deeds);
         if (e.chronicle && player.house) House._chronicle(player.house, world, Sagas.fill(e.chronicle, saga), ['saga', saga.id]);
@@ -813,6 +851,75 @@ export const Sagas = {
     // (BountyHunting.generateBoardOffers → Sagas.bountyOffers).
 
     /** A unit record's bounty block (old saves: looked up from the template). */
+    /** The goods a saga's bands could yield in loot (not their found goods): what raiders carry off. */
+    _plunderGoods(saga) {
+        const found = new Set(Sagas.config().foundGoods || []);
+        const tmpl = Sagas.template(saga.id);
+        const out = new Set();
+        for (const ch of Object.values((tmpl && tmpl.chapters) || {})) {
+            const all = [...(ch.effects || []), ...(ch.daily || []), ...(ch.actions || []).flatMap(a => a.effects || [])];
+            for (const x of all) {
+                if (!x || x.do !== 'unit' || !x.bounty) continue;
+                for (const g of [...Object.keys(x.bounty.loot || {}), ...Object.keys(x.bounty.rare || {})]) if (!found.has(g)) out.add(g);
+            }
+        }
+        return [...out];
+    },
+
+    /** Raiders carry off a share of a town's store of what they could yield, into the saga's hold. */
+    _plunder(saga, live) {
+        const goods = Sagas._plunderGoods(saga);
+        if (!goods.length || !live) return;
+        const share = Math.max(0, Math.min(1, _num(Sagas.config().raidPlunder)));
+        if (!saga.plunder || typeof saga.plunder !== 'object') saga.plunder = {};
+        // (a share of a small store — a city's three enchanted blades — is less than one: the part
+        // carried over raid to raid, saga.plunderCarry, so the band takes one in time, never from nothing)
+        if (!saga.plunderCarry || typeof saga.plunderCarry !== 'object') saga.plunderCarry = {};
+        for (const g of goods) {
+            const have = SettlementMarket.available(live, g);
+            const want = have * share + (have >= 1 ? _num(saga.plunderCarry[g]) : 0);
+            const n = Math.min(Math.floor(have), Math.floor(want + 1e-9));
+            if (have >= 1) saga.plunderCarry[g] = Math.round(Math.max(0, want - n) * 1000) / 1000;
+            const got = n > 0 ? SettlementMarket.take(live, g, n) : 0;
+            if (got > 0) saga.plunder[g] = Math.round((_num(saga.plunder[g]) + got) * 100) / 100;
+        }
+    },
+
+    /** A band's leader slain: what is left in its hold is recovered into the nearest town's market. */
+    _returnPlunder(world, saga, rec) {
+        const hold = saga.plunder;
+        if (!hold || !world || typeof world.getAllSettlements !== 'function') return;
+        const at = rec && Number.isFinite(rec.q) ? rec : (saga.anchor && saga.anchor.settlement) || null;
+        if (!at) return;
+        let best = null, bestD = Infinity;
+        for (const v of world.getAllSettlements()) {
+            if (!v || !Number.isFinite(v.q)) continue;
+            const d = _dist(world, at.q, at.r, v.q, v.r);
+            if (d < bestD) { bestD = d; best = v; }
+        }
+        const live = best ? _liveSettlement(world, best.q, best.r) : null;
+        if (!live) return;
+        for (const [g, n] of Object.entries(hold)) if (n > 0) SettlementMarket.add(live, g, n);
+        saga.plunder = {};
+    },
+
+    /**
+     * A saga's reward of goods: its found goods (a slain beast's parts, a hoard) as given;
+     * anything else out of the asking town's stock (the saga's settlement), as far as it holds.
+     */
+    _rewardGoods(world, saga, items) {
+        const found = new Set(Sagas.config().foundGoods || []);
+        const at = saga.anchor && saga.anchor.settlement;
+        const town = at ? _liveSettlement(world, at.q, at.r) : null;
+        const out = {};
+        for (const [item, n] of Object.entries(items || {})) {
+            const want = Math.max(0, Math.floor(_num(n)));
+            const got = found.has(item) ? want : (town ? Math.floor(SettlementMarket.take(town, item, want)) : 0);
+            if (got > 0) out[item] = got;
+        }
+        return out;
+    },
+
     _unitBounty(saga, rec) {
         if (rec && rec.bounty) return rec.bounty;
         const tmpl = Sagas.template(saga.id);
@@ -855,6 +962,7 @@ export const Sagas = {
         const parts = [];
         if (gold > 0) {
             player.gold = _num(player.gold) + gold;
+            Ledger.record(player, 'bounties', gold);
             parts.push(`${Math.round(gold)} gold from ${realm}`);
         }
         if (b.renown) {
@@ -871,23 +979,34 @@ export const Sagas = {
             House.award(player.house, _num(b.prestige), `slew ${rec.name}`, day);
             parts.push(`+${b.prestige} Prestige`);
         }
+        // (the beast's own parts and its hoard are found; any other goods are what the band
+        // plundered, as far as its hold has them - the rest of the hold goes back to market
+        // once its leader is dead)
         const items = {};
+        const found = new Set(Sagas.config().foundGoods || []);
+        const hold = saga.plunder || {};
         for (const [item, n] of Object.entries(b.loot || {})) {
-            const q = Math.max(0, _roll(n));
-            if (q > 0) items[item] = (items[item] || 0) + q;
+            let q = Math.max(0, _roll(n));
+            if (!found.has(item)) q = Math.min(q, Math.floor(_num(hold[item])));
+            if (q > 0) {
+                items[item] = (items[item] || 0) + q;
+                if (!found.has(item)) hold[item] = _num(hold[item]) - q;
+            }
         }
         for (const [item, chance] of Object.entries(b.rare || {})) {
-            if (Utils.random() < _num(chance)) items[item] = (items[item] || 0) + 1;
-        }
-        if (Object.keys(items).length) {
-            const res = PlayerInventory.addOrSell(player, items);
-            parts.push(Object.entries(items).map(([item, n]) => `${n} ${item.replace(/_/g, ' ')}`).join(', '));
-            if (res && res.gold > 0) {
-                parts.push(`(${res.gold} gold for what would not fit)`);
-                // (sold on the spot to the nearest town: its purse pays, and what it cannot is booked found)
-                const paid = Economy.drawNearest(world, player.q, player.r, res.gold);
-                if (paid < res.gold) MoneySupply.leak(world, res.gold - paid, 'sagas');
+            if (Utils.random() < _num(chance) && (found.has(item) || _num(hold[item]) >= 1)) {
+                items[item] = (items[item] || 0) + 1;
+                if (!found.has(item)) hold[item] = _num(hold[item]) - 1;
             }
+        }
+        if (b.post) Sagas._returnPlunder(world, saga, rec);
+        if (Object.keys(items).length) {
+            const res = GoodsOwed.give(world, player, items);
+            parts.push(Object.entries(items).map(([item, n]) => `${n} ${item.replace(/_/g, ' ')}`).join(', '));
+            // (what would not fit is sold into the market here or nearest — goods into its stock,
+            // its purse paying as far as it holds — or left on the ground: systems/goodsOwed.js)
+            if (res && res.gold > 0) parts.push(`(${res.gold} gold for what would not fit)`);
+            if (res && res.ground && Object.keys(res.ground).length) parts.push('(what would not fit is left on the ground)');
         }
         Traits.recordDeeds(player, { valor: b.post ? 3 : 1 });
         st.stats.beastsSlain = _num(st.stats.beastsSlain) + 1;
@@ -1370,6 +1489,8 @@ export const Sagas = {
         }
         saga.ended = { day, chapter: chapterId, title: Sagas.fill(def.title, saga), outcome: end.outcome || 'mixed', success: !!end.success };
         saga.chapterEnds = null;
+        // (the bands scatter: whatever they still hold is sold off in the nearest market)
+        Sagas._returnPlunder(world, saga, null);
         st.active = st.active.filter(s => s !== saga);
         st.done.unshift(saga);
         const cap = Sagas.config().doneCap;
@@ -1461,7 +1582,10 @@ export const Sagas = {
         if (!can.ok) return { success: false, reason: can.reason };
         const cost = action.cost || {};
         const day = _day(world);
-        if (cost.gold) player.gold = _num(player.gold) - cost.gold;
+        if (cost.gold) {
+            player.gold = _num(player.gold) - cost.gold;
+            Ledger.record(player, 'sagas', -cost.gold);
+        }
         if (cost.prestige && player.house) House.spend(player.house, cost.prestige, saga.name, day);
         for (const [item, n] of Object.entries(cost.items || {})) {
             player.inventory[item] -= n;

@@ -178,7 +178,7 @@ describe('Landings — a colony founded from a landing', () => {
         for (const h of Hex.hexesInRange(shore.q + 2, shore.r, 2)) land[`${h.q},${h.r}`] = { terrain: GRASS };
         land[`${shore.q},${shore.r}`] = { terrain: GRASS };
         const { world } = makeWorld(land);
-        const ship = makeShip({ q: 60, r: 60, cargo: { grain: 6, timber: 4, wine: 2 } });
+        const ship = makeShip({ q: 60, r: 60, cargo: { grain: 6, timber: 4, wine: 2 }, crew: 20 });
         const player = makePlayer({ q: shore.q, r: shore.r, ships: [ship], army: [] });
         return { world, ship, player };
     }
@@ -195,11 +195,24 @@ describe('Landings — a colony founded from a landing', () => {
         expect(s.name).toBe('Gullhaven');
         expect(s.colony.isPlayerColony).toBe(true);
         expect(s.colony.landfall).toBeTruthy();
+        // (the settlers are hands off her crew, not people from nowhere)
         expect(s.population).toBe(Landings.config().landfall.settlers);
+        expect(res.settlers).toBe(Landings.config().landfall.settlers);
+        expect(ship.crew).toBe(20 - Landings.config().landfall.settlers);
         const landed = Object.values(res.landed).reduce((a, b) => a + b, 0);
         expect(landed).toBe(Landings.config().landfall.supplies);
         expect(Ships.getCargoUsed(ship)).toBe(12 - landed);
         expect(s.economy.food).toBeGreaterThan(0);
+    });
+
+    it('lands only as many settlers as her crew has hands', () => {
+        const { world, ship, player } = setup();
+        ship.crew = 5;
+        const res = Landings.foundLandfall(player, world, 'Smallhaven');
+        expect(res.success).toBe(true);
+        expect(res.settlers).toBe(5);
+        expect(ship.crew).toBe(0);
+        expect(world.getTile(shore.q, shore.r).settlement.population).toBe(5);
     });
 
     it('has no quay: a boat-load a day until a jetty is built on it', () => {

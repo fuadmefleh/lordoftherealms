@@ -3,6 +3,7 @@ import { Characters } from './_ref.js';
 import { Cultures } from '../cultures.js';
 import { Utils } from './_imports.js';
 import { Kingdom } from '../kingdom.js';
+import { RealmMuster } from '../realmMuster.js';
 
 Object.assign(Characters, {
     // ── Name pools by culture ──────────────────────────────────────────
@@ -304,6 +305,11 @@ Object.assign(Characters, {
         dynasty.members.unshift(ruler.id);
         dynasty.bloodline.push(ruler.id);
 
+        // The royal family and the court are people of the capital: counted out
+        // of its head count (world/realmMuster.js), never people from nowhere
+        Characters.seatAtCapital(kingdom, world, 1 + (spouse ? 1 : 0) + children.length
+            + Object.values(advisors).filter(Boolean).length);
+
         return {
             dynasty,
             ruler,
@@ -311,6 +317,22 @@ Object.assign(Characters, {
             children,
             advisors,
         };
+    },
+
+    /**
+     * Count `n` people of a court as the capital's own: they come out of its
+     * head count (a settlement's population is its common folk). → taken
+     */
+    seatAtCapital(kingdom, world, n) {
+        const c = kingdom && kingdom.capital;
+        if (!world || !c || !(n > 0) || typeof world.getTile !== 'function') return 0;
+        const tile = world.getTile(c.q, c.r);
+        const town = tile && tile.settlement;
+        if (!town) return 0;
+        // (a capital keeps a handful of commoners whatever its court)
+        const took = RealmMuster.takeHeads(town, Math.min(Math.floor(n), Math.max(0, Math.floor((Number(town.population) || 0) - 10))));
+        if (took > 0 && Number.isFinite(kingdom.population)) kingdom.population = Math.max(0, kingdom.population - took);
+        return took;
     },
 
     /**

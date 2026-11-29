@@ -229,5 +229,18 @@
         "population": 1,
         "strength": 1
     },
-    "maxAge": { "min": 50, "max": 200 }
+    "maxAge": { "min": 50, "max": 200 },
+    "crews": {
+        "_doc": "world/unitCrews.js: a map unit's people come out of a real town (a patrol's out of its realm's army) and its pack out of that town's market; they go back to a real town (or the army) when it leaves the map. minLeft: a town keeps at least this many; maxShare: sends at most this share of itself at once. goodAlias: the market good a pack item is drawn as (items no market trades, and no alias, are not packed). homeOnArrival: these go home on arriving (their pack stays where they arrived); others join the town they reach. fallenTypes: beaten by the player, their people are counted fallen; others scatter to the nearest town. poorPool: an outlaw band is drawn from the poorest of this many towns nearest where it gathers.",
+        "minLeft": 30,
+        "maxShare": 0.25,
+        "goodAlias": {
+            "food": "grain", "rum": "liquor", "silk": "textiles", "fine_wine": "wine", "gift_chest": "luxuries",
+            "relics": "luxuries", "scriptures": "book", "incense": "herbs", "holy_water": null, "poison": "rare_herbs",
+            "stolen_goods": "luxuries", "forged_documents": "parchment", "royal_seal": null, "treaty": "parchment"
+        },
+        "homeOnArrival": ["caravan", "ship", "trade_caravan", "trade_ship", "diplomatic_envoy", "lord_party", "road_patrol"],
+        "fallenTypes": ["raider", "pirate", "mercenary_band", "smuggler", "war_fleet", "patrol", "road_patrol"],
+        "poorPool": 3
+    }
 }

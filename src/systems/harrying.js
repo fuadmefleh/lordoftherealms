@@ -57,6 +57,7 @@ import { Estates } from '../world/estates.js';
 import { Seasons } from '../world/seasons.js';
 import { CrownBooks } from '../world/crownBooks.js';
 import { Kingdom } from '../world/kingdom.js';
+import { RealmMuster } from '../world/realmMuster.js';
 import { TownMemory } from './townMemory.js';
 import { Townsfolk } from './townsfolk.js';
 import { Livestock } from './livestock.js';
@@ -598,8 +599,14 @@ export const Harrying = {
             const coin = Math.max(0, _num(unit.inventory.gold));
             unit.inventory.gold = 0;
             k.treasury = Math.round((_num(k.treasury) + coin) * 100) / 100;
-            k.military = _num(k.military) + Math.round(rec.strength * 0.15);
         }
+        // (of the broken host: some rejoin the army, more run home to the realm's towns, the rest fell)
+        const P = Harrying.config().pursuit || {};
+        const men = Math.max(0, Math.round(_num(rec.strength)));
+        const rejoin = Math.round(men * _num(P.brokenRejoin, 0.15));
+        const home = Math.min(men - rejoin, Math.round(men * _num(P.brokenHome, 0.35)));
+        if (k && k.isAlive !== false) k.military = _num(k.military) + rejoin;
+        RealmMuster.release(k && k.isAlive !== false ? k : null, world, home + (k && k.isAlive !== false ? 0 : rejoin), { q: unit.q, r: unit.r });
         return rec;
     },
 
@@ -614,7 +621,12 @@ export const Harrying = {
             }
             unit.destroyed = true;
         }
-        if (k && k.isAlive !== false) k.military = _num(k.military) + Math.round(_num(unit ? unit.strength : rec.strength) * share);
+        // (`share` rejoin the army; the rest drift home to the realm's towns: world/realmMuster.js)
+        const men = Math.max(0, Math.round(_num(unit ? unit.strength : rec.strength)));
+        const back = k && k.isAlive !== false ? Math.round(men * share) : 0;
+        if (back > 0) k.military = _num(k.military) + back;
+        const at = unit || rec;
+        RealmMuster.release(k && k.isAlive !== false ? k : null, world, men - back, { q: at.q, r: at.r });
     },
 
     /** The pursuit hosts out are drawn from their realms' armies: booked away (world/kingdom.js menAway) at their live strength. */

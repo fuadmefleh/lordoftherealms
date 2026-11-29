@@ -44,6 +44,14 @@
 //             letter (CourtLetters.deliver, kind family_report). A dishonest
 //             steward's account is rosier than the truth; the town's talk
 //             (suspicion) shows through.
+//   FROM AFAR with no one fit in the place, a townsperson of another town
+//             (the abler and the larger towns first) can be SENT FOR
+//             (farCandidates / sendFor, systems/farHire.js): the journey and
+//             a week's earnest go into their purse now; the seat stays as it
+//             is meanwhile, and on the day they arrive (onFarArrive, via
+//             player/farCalls.js) they move with their household to the
+//             seat's town (estates / company / trade lines: to the town the
+//             local candidates come from) and are appointed there.
 //   THE LORD  audit (fee; may find the pocket, claws most of it back — and
 //             insults the honest), reward (gold, public honour), recall,
 //             punish (fine, disgrace). Offices outlive the lord: at a
@@ -67,6 +75,7 @@ import { Companions } from './companions.js';
 import { Court } from './court.js';
 import { House } from './house.js';
 import { Townsfolk } from './townsfolk.js';
+import { FarHire } from './farHire.js';
 import { Throne } from './throne.js';
 import { Kingship } from './kingship.js';
 import { LandMarket } from './landMarket.js';
@@ -124,6 +133,7 @@ const DEFAULTS = {
     succession: { houseStay: true, personStayLoyalty: 60, personStayHonesty: 0.75, loyaltyShift: -8, defyPower: 55 },
     allowanceSteps: [0, 100, 250, 500, 1000],
     worksPad: 0.25,
+    far: { towns: 6, perTown: 2, listCap: 8, wageMult: 1.25, earnestWeeks: 1 },
 };
 
 const FALLBACK_ORDERS = {
@@ -417,8 +427,12 @@ export const Stewards = {
         };
     },
 
-    /** Townsfolk of a town who could take an office: grown, at home, not already serving. */
-    _folkCandidates(world, settlement, q, r, busy, cfg) {
+    /**
+     * Townsfolk of a town who could take an office: grown, at home, not already
+     * serving (`busy`: ids in office; `serving`: FarHire.serving — none in
+     * another of the player's posts, a spy, a factor…).
+     */
+    _folkCandidates(world, settlement, q, r, busy, cfg, serving = null) {
         if (!settlement) return [];
         let folk = settlement.folk;
         if (!folk) {
@@ -428,13 +442,13 @@ export const Stewards = {
         const day = _day(world);
         const roles = _obj(Stewards.data().folkRoles) || {};
         const ftraits = _obj(Stewards.data().folkTraits) || {};
-        const pool = Townsfolk.residents(folk).filter(p => p.role !== 'child' && p.role !== 'beggar' && !p.wedHouse
+        const pool = Townsfolk.residents(folk).filter(p => p.role !== 'child' && p.role !== 'beggar' && !p.wedHouse && !p.farCall
             && Townsfolk.age(p, day) >= cfg.townsfolkMinAge && Townsfolk.age(p, day) < 70);
         const out = [];
         for (const p of pool) {
             const uid = `${folk.q},${folk.r}#${p.id}`;
             const npc = Relationships.npcForPerson(folk, p);
-            if (busy.has(uid) || (npc && busy.has(npc.id))) continue;
+            if (busy.has(uid) || (npc && busy.has(npc.id)) || (serving && serving(p, folk))) continue;
             if (npc && (npc.atCourt || npc.governing || Relationships.isInTravelParty({ travelParty: [] }, npc.id))) continue;
             const R = roles[p.retired || p.role] || roles.villager || {};
             const traits = [];
@@ -515,27 +529,136 @@ export const Stewards = {
             }
         }
         // The townsfolk of the place (or, for the estates and the company, of the town you stand in or your first holding)
-        let town = seat.settlement || null;
-        let tq = seat.q;
-        let tr = seat.r;
-        if (!town && typeof world.getTile === 'function') {
-            const here = world.getTile(player.q, player.r);
-            if (here && here.settlement) { town = here.settlement; tq = player.q; tr = player.r; }
-            else {
-                const first = Holdings.list(player, world)[0];
-                if (first) { town = first.settlement; tq = first.q; tr = first.r; }
-            }
-        }
-        for (const c of Stewards._folkCandidates(world, town, tq, tr, busy, cfg)) {
-            if (seat.kind === 'province') c.wage = Math.round(c.wage * 1.5);
-            if (seat.kind === 'company' || seat.kind === 'trade') {
-                const [lo, hi] = cfg.companyWage;
-                c.wage = Math.round(lo + (c.stewardship / 10) * (hi - lo));
-            }
+        const pt = Stewards._poolTown(player, world, seat);
+        for (const c of Stewards._folkCandidates(world, pt && pt.town, pt && pt.q, pt && pt.r, busy, cfg, FarHire.serving(world, player, 'steward'))) {
+            Stewards._seatWage(seat, c, cfg);
             push(c);
         }
         out.sort((a, b) => Stewards.fitness(seat, b) - Stewards.fitness(seat, a));
         return out;
+    },
+
+    /** The town a seat's townsfolk come from: the seat's own, else the town you stand in, else your first holding. → { town, q, r } or null */
+    _poolTown(player, world, seat) {
+        if (!seat) return null;
+        if (seat.settlement) return { town: seat.settlement, q: seat.q, r: seat.r };
+        if (!world || typeof world.getTile !== 'function') return null;
+        const here = player && world.getTile(player.q, player.r);
+        if (here && here.settlement) return { town: here.settlement, q: player.q, r: player.r };
+        const first = Holdings.list(player, world)[0];
+        return first ? { town: first.settlement, q: first.q, r: first.r } : null;
+    },
+
+    /** A townsperson's wage for the kind of seat (a royal governor's is higher; a factor's by their stewardship). */
+    _seatWage(seat, c, cfg) {
+        if (seat.kind === 'province') c.wage = Math.round(c.wage * 1.5);
+        if (seat.kind === 'company' || seat.kind === 'trade') {
+            const [lo, hi] = cfg.companyWage;
+            c.wage = Math.round(lo + (c.stewardship / 10) * (hi - lo));
+        }
+        return c;
+    },
+
+    // ──────────── SENT FOR FROM AFAR ────────────
+
+    /** The one on the way to a seat (their coming record on player.farCalls), or null. */
+    coming(player, seatId) {
+        return FarHire.pending(player, { purpose: 'steward', seatId })[0] || null;
+    },
+
+    /**
+     * Townsfolk of other towns who would come to take this office, the ablest
+     * stewards and the larger towns first:
+     * [{ ...candidate, key: 'far:<uid>', far: { town, q, r, pid, days, travel, dist, size }, cost }].
+     * (Their wage is a little higher: data/stewards.json → config.far.wageMult.)
+     */
+    farCandidates(player, world, seatId) {
+        const seat = Stewards.seat(player, world, seatId);
+        const pt = Stewards._poolTown(player, world, seat);
+        if (!seat || !pt) return [];
+        const cfg = Stewards.config();
+        const F = cfg.far;
+        const busy = Stewards._busy(player, world);
+        const serving = FarHire.serving(world, player, 'steward');
+        const out = [];
+        for (const { at, d } of FarHire.towns(world, pt.q, pt.r, { towns: _num(F.towns, 6) })) {
+            const local = Stewards._folkCandidates(world, at.s, at.tile.q, at.tile.r, busy, { ...cfg, maxTownsfolkCandidates: Math.max(1, _num(F.perTown, 2)) }, serving);
+            const j = FarHire.journey(d);
+            const size = _num(at.s.population, at.folk.people.length);
+            for (const c of local) {
+                const pid = Number(String(c.uid).split('#')[1]);
+                const p = Townsfolk.get(at.folk, pid);
+                if (!p || p.farCall || p.templeCall) continue;
+                Stewards._seatWage(seat, c, cfg);
+                c.wage = Math.max(1, Math.round(c.wage * _num(F.wageMult, 1)));
+                c.blurb = `${c.blurb} · ${j.days} day${j.days === 1 ? '' : 's'} away`;
+                const full = Stewards._candidate(c);
+                full.key = `far:${c.uid}`;
+                full.loyalty = _clamp(Math.round(_num(c.loyalty, _num(BASE_LOYALTY.townsfolk, 55)) + _num(c.loyaltyMod)), 0, 100);
+                full.far = { town: at.s.name, q: at.tile.q, r: at.tile.r, pid, days: j.days, travel: j.travel, dist: d, size };
+                full.cost = _r2(j.travel + full.wage * cfg.weekDays * _num(F.earnestWeeks, 1));
+                out.push(full);
+            }
+        }
+        out.sort((a, b) => b.stewardship - a.stewardship || Stewards.fitness(seat, b) - Stewards.fitness(seat, a)
+            || b.far.size - a.far.size || a.far.days - b.far.days || (a.uid < b.uid ? -1 : 1));
+        return out.slice(0, Math.max(1, _num(F.listCap, 8)));
+    },
+
+    /**
+     * Send for one of farCandidates (by key): the journey and a week's earnest
+     * paid now from your purse into theirs. The seat stays as it is until they
+     * arrive. → { success, reason?, coming, candidate, text }
+     */
+    sendFor(player, world, seatId, key) {
+        const seat = Stewards.seat(player, world, seatId);
+        if (!seat) return { success: false, reason: 'That seat is not yours.' };
+        const already = Stewards.coming(player, seatId);
+        if (already) return { success: false, reason: `${already.name} is on the way already.` };
+        const cand = Stewards.farCandidates(player, world, seatId).find(c => c.key === key);
+        if (!cand) return { success: false, reason: 'They will not come.' };
+        if (_num(player.gold) < cand.cost) return { success: false, reason: `Their journey and a week's earnest come to ${Utils.formatGold(cand.cost)}g.` };
+        const f = cand.far;
+        const { at, p } = FarHire.person(world, { q: f.q, r: f.r, pid: f.pid });
+        if (!p) return { success: false, reason: 'They will not come.' };
+        const pt = Stewards._poolTown(player, world, seat);
+        FarHire.pay(player, at.folk, p, cand.cost, world);
+        Ledger.record(player, 'stewardWages', -cand.cost);
+        const snap = {};
+        for (const k of ['name', 'stewardship', 'martial', 'intrigue', 'loyaltyMod', 'loyalty', 'wage', 'traits', 'honesty', 'honestyGuess', 'ambition', 'oath']) snap[k] = cand[k];
+        const coming = FarHire.add(player, FarHire.send(world, { q: f.q, r: f.r, id: f.pid, town: f.town, name: cand.name, days: f.days },
+            { q: pt.q, r: pt.r, name: pt.town.name }, 'steward', { seatId: seat.id, place: seat.place, title: seat.title, cand: snap, paid: cand.cost }));
+        const text = `You send to ${f.town} for ${cand.name} to be ${seat.title.toLowerCase()} of ${seat.place}: ${Utils.formatGold(cand.cost)}g for the road into their purse; they should come in ${f.days} day${f.days === 1 ? '' : 's'}.`;
+        Stewards._log(player, world, text);
+        return { success: true, coming, candidate: cand, text };
+    },
+
+    /** Call off the one on the way to a seat (what was paid is theirs). */
+    callOff(player, world, seatId) {
+        const c = Stewards.coming(player, seatId);
+        if (!c) return { success: false, reason: 'No one is on the way.' };
+        FarHire.cancel(player, world, c.key);
+        return { success: true, text: `You call it off: ${c.name} stays in ${c.from.town}.` };
+    },
+
+    /** The one sent for arrives (player/farCalls.js): appointed to the seat, by their new roster record. */
+    onFarArrive(player, world, rec, arrived) {
+        const what = `${String(rec.title || 'steward').toLowerCase()} of ${rec.place || 'your seat'}`;
+        if (!arrived) return { title: '🏛️ Steward', text: `${rec.name} never came to be ${what}.` };
+        const seat = Stewards.seat(player, world, rec.seatId);
+        const where = arrived.s ? arrived.s.name : 'town';
+        if (!seat) return { title: '🏛️ Steward', text: `${rec.name} came from ${rec.from.town} to be ${what}, but the seat is no longer yours; they settle in ${where}.` };
+        const res = Relationships.fromTownsperson(player, world, arrived.folk, arrived.p, arrived.s);
+        if (!res.success) return { title: '🏛️ Steward', text: `${rec.name} came from ${rec.from.town}, but cannot serve: ${res.reason}` };
+        const uid = Relationships.folkUid(arrived.folk, arrived.p);
+        const c = rec.cand || {};
+        const cand = {
+            ...c, kind: 'townsfolk', id: res.npc.id, uid, folkUid: uid, name: c.name || rec.name,
+            traits: Array.isArray(c.traits) ? c.traits : [], reference: Stewards.reference(_num(c.honestyGuess, 0.5)),
+        };
+        const done = Stewards._install(player, world, seat, cand);
+        if (!done.success) return { title: '🏛️ Steward', text: `${rec.name} has come from ${rec.from.town}, but cannot take the office: ${done.reason}` };
+        return { title: '🏛️ Steward Arrived', text: `${rec.name} has come from ${rec.from.town} and is made ${seat.title.toLowerCase()} of ${seat.place}.` };
     },
 
     /** How well suited a candidate is to a seat and its order (the skills the order wants, a guessed honesty). */
@@ -567,7 +690,6 @@ export const Stewards = {
         if (!seat) return { success: false, reason: 'That seat is not yours.' };
         const cand = Stewards.candidates(player, world, seatId).find(c => c.key === key);
         if (!cand) return { success: false, reason: 'That person cannot take the office.' };
-        const day = _day(world);
         // A townsperson becomes someone the player knows (the relationships bridge)
         if (cand.kind === 'townsfolk') {
             const found = Relationships.folkPerson(world, cand.folkUid);
@@ -576,6 +698,12 @@ export const Stewards = {
             if (!res.success) return { success: false, reason: res.reason };
             cand.id = res.npc.id;
         }
+        return Stewards._install(player, world, seat, cand);
+    },
+
+    /** Put a full candidate record (its id an NPC or a child) over a seat: the old holder vacates. */
+    _install(player, world, seat, cand) {
+        const day = _day(world);
         const st = Stewards.state(player);
         const prev = Stewards.office(player, seat);
         if (prev) Stewards._vacate(player, world, seat, prev, 'replaced', null);
@@ -628,7 +756,8 @@ export const Stewards = {
     fillVacant(player, world) {
         const results = [];
         for (const seat of Stewards.seats(player, world)) {
-            if (Stewards.office(player, seat)) continue;
+            // (a seat someone is on the way to waits for them)
+            if (Stewards.office(player, seat) || Stewards.coming(player, seat.id)) continue;
             const r = Stewards.autoAppoint(player, world, seat.id);
             if (r.success) results.push(r);
         }

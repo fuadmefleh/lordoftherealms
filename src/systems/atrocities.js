@@ -48,6 +48,7 @@ import { Utils } from '../core/utils.js';
 import { Hex } from '../core/hex.js';
 import { Economy } from '../world/economy.js';
 import { SettlementMarket } from '../world/settlementMarket.js';
+import { LostHoards } from '../world/lostHoards.js';
 import { Harvests } from '../world/harvests.js';
 import { NPCLords } from '../world/npcLords.js';
 import { Traits } from './traits.js';
@@ -552,7 +553,9 @@ export const Atrocities = {
         const want = Math.floor(pop0 * Utils.randFloat(M.plunder[0], M.plunder[1]));
         const plunder = Utils.cents(Economy.drawTown(settlement, want));
         player.gold = _num(player.gold) + plunder;
-        SettlementMarket.loot(settlement, _num(M.lootShare, 0.85));
+        // (a share of the durables carried off was hidden outside the walls first: world/lostHoards.js)
+        const sacked = SettlementMarket.loot(settlement, _num(M.lootShare, 0.85));
+        LostHoards.fromSack(world, tile.q, tile.r, sacked, (id) => !(_num((SettlementMarket.good(id) || {}).spoil) > 0), settlement.name);
         settlement.population = keep;
         settlement.happiness = Utils.clamp(_num(settlement.happiness, 50) + _num(M.happiness), 0, 100);
         settlement.lastRaidedDay = _day(world);

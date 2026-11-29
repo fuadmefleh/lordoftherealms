@@ -16,7 +16,7 @@
             { "id": "rigged", "name": "Masted and rigged", "share": 0.14, "goods": { "rope": 1.2, "linen": 1.0 } }
         ],
         "maxStall": 0.5,
-        "townBuild": { "every": 70, "days": 50, "minSize": "town" }
+        "townBuild": { "every": 70, "days": 50, "minSize": "village", "_doc": "The ports' own yards (Ports.townYards): a port of minSize or more (villages too: a rowboat without the craft, a fishing boat with it, a cog in a city) whose merchants have fewer hulls than they were found with (Ships.portFleetTarget) lays down one, no oftener than every (every) days, and builds her over (days) working days out of its market's stock by the yard stages (a day short of any good waits); launched, she joins its fleet (settlement.fleet)." }
     },
     "careen": {
         "beach": { "name": "Careened on the beach", "rate": 6, "costShare": 0.55 },

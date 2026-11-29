@@ -69,6 +69,7 @@ import { Names } from '../core/names.js';
 import { NPCLords } from '../world/npcLords.js';
 import { KingdomAI } from '../world/kingdomAI.js';
 import { WarStakes } from '../world/warStakes.js';
+import { RealmMuster } from '../world/realmMuster.js';
 import { Interrogation } from '../systems/interrogation.js';
 import { Atrocities } from '../systems/atrocities.js';
 import { Traits } from '../systems/traits.js';
@@ -1255,6 +1256,11 @@ export const PrisonerFates = {
         } else {
             st.vengeance[kid] = day + _num(Y.vengeanceDays, 120);
             st.stats.menLost += n;
+            // (the blinded are sent back, led by the hand: they live out their days in the nearest town)
+            if (fate === 'blind') {
+                const town = Number.isFinite(player.q) ? RealmMuster.nearestTown(world, player.q, player.r) : null;
+                if (town) RealmMuster.giveHeads(town, n * 10);
+            }
             text = fate === 'blind'
                 ? `${_cap(realm)} put out the eyes of ${_plural(n, 'company', 'companies')} of your men taken alive and sent them back to you, led by the hand. Your men want blood.`
                 : `${_cap(realm)} cut down ${_plural(n, 'company', 'companies')} of your men who had yielded. Your soldiers will remember it in the next battle.`;
@@ -1332,6 +1338,8 @@ export const PrisonerFates = {
                 }
             }
             ws.columns = ws.columns.filter(x => x !== c);
+            // (blind, they can bear arms no more: they go home to their realm's towns as its people)
+            RealmMuster.release(k && k.isAlive !== false ? k : null, world, _num(c.men), { q: c.q, r: c.r });
             if (!k) continue;
             const cap = WarStakes.captivity(k);
             cap.dismay = { until: Math.max(_num(cap.dismay && cap.dismay.until), day + _num(B.dismayDays, 120)), m: Math.max(_num(cap.dismay && cap.dismay.m), _num(B.dismay, 0.15)), since: day };
@@ -1385,7 +1393,10 @@ export const PrisonerFates = {
                 l.military = _num(l.military) + men;
                 rel(3);
             } else if (fate === 'service') {
-                v.military = _num(v.military) + Math.round(men * _num(A.serviceShare, 0.5));
+                // (those who take the victor's pay join its ranks; the rest are let go and walk home)
+                const served = Math.round(men * _num(A.serviceShare, 0.5));
+                v.military = _num(v.military) + served;
+                RealmMuster.release(l, world, men - served, { q: b.q, r: b.r });
             } else if (fate === 'slaughter') {
                 rel(_num(A.slaughterRelations, -10));
                 if (Array.isArray(world.events)) world.events.push({ text: `⚔️ ${vr} cut down ${men} men of ${lr} who had yielded.`, type: 'military', kingdom: l.id, day });

@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { loadData, newGame } from './playtest/harness.js';
 import { Afterlife } from '../player/afterlife.js';
 import { Relationships } from '../systems/relationships.js';
+import { RivalHouses } from '../systems/rivalHouses.js';
 
 const END_DAY = fileURLToPath(new URL('../ui/game/endDay.js', import.meta.url));
 
@@ -44,7 +45,11 @@ describe('the world day of the interregnum', () => {
 
     it('runs the world systems found in the wait (the rivers among them)', () => {
         const run = Afterlife.worldDaySystems();
-        for (const n of ['RiverFlotsam', 'RiverDrift', 'RiverNets', 'RiverLife', 'Labour', 'Literacy', 'Plague', 'IllnessPlayer']) expect(run).toContain(n);
+        for (const n of ['RiverFlotsam', 'RiverDrift', 'RiverNets', 'RiverLife', 'Labour', 'Literacy', 'Plague', 'IllnessPlayer', 'RivalHouses']) expect(run).toContain(n);
+        // (the rival Houses live on in the wait; the player's own rivals and schemes against the House wait)
+        const skipped = Afterlife.worldDaySkipped();
+        expect('RivalHouses' in skipped).toBe(false);
+        for (const n of ['Schemes', 'Rivals', 'Nemesis']) expect(n in skipped).toBe(true);
         // (no stale step: every step names a system endDay.js still runs)
         const found = new Set(endDaySystems());
         expect(run.filter(n => !found.has(n))).toEqual([]);
@@ -53,6 +58,10 @@ describe('the world day of the interregnum', () => {
     it('the world turns for three years with no one alive, the distant years included', () => {
         const game = newGame(41);
         const { world, player } = game;
+        // The rival Houses, given their heads (as their first day does), to watch them live on in the wait
+        RivalHouses.processDay(player, world);
+        const houses = RivalHouses.rivals(player).filter(r => r.head);
+        const before = new Map(houses.map(r => [r, { age: r.head.age, name: RivalHouses.headName(r), lastDay: r.lastDay }]));
         Afterlife.begin(player, world, 'a fever');
         const Y = Relationships._getHeirSettings().daysPerYear;
         const start = world.day;
@@ -65,5 +74,12 @@ describe('the world day of the interregnum', () => {
         expect(player.gold).toBe(gold);
         expect(Afterlife.yearsWaited(player, world)).toBe(3);
         expect(world.kingdoms.some(k => k.isAlive)).toBe(true);
+        // ...the rival Houses with it: each a day on, and three years older (or under a new head)
+        expect(houses.length).toBeGreaterThan(0);
+        for (const r of houses) {
+            const b = before.get(r);
+            expect(r.lastDay).toBe(world.day);
+            expect(r.head.age > b.age || RivalHouses.headName(r) !== b.name).toBe(true);
+        }
     }, 300000);
 });

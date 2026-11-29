@@ -1,0 +1,230 @@
+{
+    "_doc": "The player's plots and planted agents against a rival House (systems/playerSchemes.js). types: each plot — cost (spent in the town where it is worked) and fee (into the hired townsperson's own purse), days to ripen, base chance (± agent skill, a planted saboteur, a spymaster; − the House's guards and its head's intrigue), what it does, and what being caught costs (feud, reputation, a crime on your sheet). agents.kinds: people planted in a rival's household, paid weekly into their purse, found out by chance.",
+    "enabled": true,
+    "maxActive": 3,
+    "maxPerRival": 1,
+    "types": {
+        "slander": {
+            "name": "Slander",
+            "icon": "🗣️",
+            "where": "seat",
+            "cost": 60,
+            "fee": 20,
+            "days": [
+                6,
+                10
+            ],
+            "base": 0.55,
+            "roles": [
+                "traveler",
+                "merchant",
+                "villager",
+                "priest"
+            ],
+            "standing": 8,
+            "renown": 4,
+            "caughtFeud": 6,
+            "caughtRep": 2,
+            "crime": null,
+            "bounty": 0,
+            "desc": "Lies about them told where it matters: their standing at the courts falls, and their renown."
+        },
+        "theft": {
+            "name": "Rob their purse",
+            "icon": "💰",
+            "where": "seat",
+            "cost": 50,
+            "fee": 30,
+            "days": [
+                8,
+                14
+            ],
+            "base": 0.4,
+            "roles": [
+                "merchant",
+                "villager"
+            ],
+            "share": [
+                0.06,
+                0.12
+            ],
+            "max": 1500,
+            "minPurse": 300,
+            "caughtFeud": 12,
+            "caughtRep": 4,
+            "crime": "theft from a noble House",
+            "bounty": 150,
+            "desc": "A thief inside their household: coin out of their purse and into yours."
+        },
+        "sabotage": {
+            "name": "Sabotage an estate",
+            "icon": "🔥",
+            "where": "estate",
+            "cost": 70,
+            "fee": 25,
+            "days": [
+                8,
+                12
+            ],
+            "base": 0.5,
+            "roles": [
+                "blacksmith_npc",
+                "farmer",
+                "villager"
+            ],
+            "repairs": [
+                80,
+                200
+            ],
+            "caughtFeud": 12,
+            "caughtRep": 4,
+            "crime": "arson",
+            "bounty": 120,
+            "desc": "Fire in the barns of one of their estates: the repairs and the month's rents are lost to them."
+        },
+        "raid": {
+            "name": "Raid an estate",
+            "icon": "⚔️",
+            "where": "estate",
+            "cost": 160,
+            "fee": 60,
+            "days": [
+                10,
+                16
+            ],
+            "base": 0.4,
+            "roles": [
+                "guard",
+                "villager"
+            ],
+            "loot": 0.06,
+            "lootMax": 800,
+            "repairs": [
+                150,
+                350
+            ],
+            "guardsKilled": 1,
+            "caughtFeud": 20,
+            "caughtRep": 6,
+            "crime": "raiding",
+            "bounty": 250,
+            "desc": "Armed men on one of their estates: part of the purse carried off to you, a guard of theirs cut down."
+        },
+        "incite": {
+            "name": "Stir their seat town",
+            "icon": "📣",
+            "where": "seat",
+            "cost": 90,
+            "fee": 30,
+            "days": [
+                10,
+                16
+            ],
+            "base": 0.45,
+            "roles": [
+                "priest",
+                "farmer",
+                "villager"
+            ],
+            "happiness": 12,
+            "standing": 6,
+            "calm": [
+                60,
+                150
+            ],
+            "caughtFeud": 12,
+            "caughtRep": 4,
+            "crime": "sedition",
+            "bounty": 150,
+            "desc": "Agitators in the town of their seat: its people turn on them, their court cools, and calming it costs them."
+        },
+        "assassin": {
+            "name": "Send an assassin",
+            "icon": "🗡️",
+            "where": "seat",
+            "cost": 300,
+            "fee": 150,
+            "days": [
+                14,
+                24
+            ],
+            "base": 0.25,
+            "kill": 0.55,
+            "roles": [
+                "villager",
+                "merchant",
+                "guard"
+            ],
+            "cooldown": 360,
+            "caughtFeud": 40,
+            "caughtRep": 12,
+            "crime": "murder",
+            "grave": true,
+            "bounty": 600,
+            "desc": "A blade for their head (the heir takes the House) or their heir."
+        }
+    },
+    "chance": {
+        "perSkill": 0.04,
+        "skillFrom": 5,
+        "saboteur": 0.15,
+        "spymaster": 0.06,
+        "perGuard": 0.025,
+        "perIntrigue": 0.02,
+        "min": 0.05,
+        "max": 0.9
+    },
+    "discover": {
+        "onFail": 0.65,
+        "onWin": 0.12,
+        "perSkill": 0.03,
+        "perIntrigue": 0.015,
+        "min": 0.02
+    },
+    "caught": {
+        "renown": 2,
+        "memory": 1.5
+    },
+    "agents": {
+        "maxPerRival": 2,
+        "cadence": 7,
+        "offset": 3,
+        "foundMax": 0.5,
+        "kinds": {
+            "informant": {
+                "icon": "👂",
+                "label": "Informant",
+                "cost": 120,
+                "weekly": 8,
+                "roles": [
+                    "merchant",
+                    "villager",
+                    "priest",
+                    "traveler"
+                ],
+                "found": 0.03,
+                "perIntrigue": 0.004,
+                "caughtFeud": 8,
+                "caughtRep": 2,
+                "nameSuspicion": 15,
+                "desc": "Sells word from inside their household: their purse, errands and intentions, and the plots they hatch against you."
+            },
+            "saboteur": {
+                "icon": "🔥",
+                "label": "Saboteur",
+                "cost": 150,
+                "weekly": 10,
+                "roles": [
+                    "blacksmith_npc",
+                    "farmer",
+                    "villager"
+                ],
+                "found": 0.04,
+                "perIntrigue": 0.004,
+                "caughtFeud": 10,
+                "caughtRep": 3,
+                "desc": "Ready to open doors and leave fires laid: your plots against them are likelier."
+            }
+        }
+    }
+}

@@ -22,8 +22,9 @@
 //             stage's timber, planks, pitch, rope and sailcloth out of the
 //             town's market stock; when it has none to give, the day's work
 //             waits (the build day is given back), at most yard.maxStall of
-//             the build days. Towns build hulls of their own now and then
-//             (townBuild, drawn only).
+//             the build days. A port short of the hulls its merchants were
+//             found with builds new ones on the same slip out of its own
+//             market (townYards: yard.townBuild), and they join its fleet.
 //   Careening Hull repair that takes days, the ship out of service (status
 //             'careened': she cannot sail, trade or be sold): hauled down on
 //             the beach anywhere with shipwrights, or in a dry dock (cities,
@@ -82,7 +83,7 @@ const DEFAULTS = {
             { id: 'rigged', name: 'Masted and rigged', share: 0.14, goods: { rope: 1.2, linen: 1 } },
         ],
         maxStall: 0.5,
-        townBuild: { every: 70, days: 50, minSize: 'town' },
+        townBuild: { every: 70, days: 50, minSize: 'village' },
     },
     careen: {
         beach: { name: 'Careened on the beach', rate: 6, costShare: 0.55 },
@@ -469,10 +470,10 @@ export const Ports = {
 
     /**
      * What stands on the port's slip today: your ships building there
-     * ({ ship, ...stageOf }) and, now and then, a hull of the town's own
-     * (by a hash of the place and the day; drawn only). → [{ kind, name, progress, index, stage, within, typeId }]
+     * ({ ship, ...stageOf }), else the hull its own yard is building for its
+     * merchants (settlement.fleet.slip: townYards). → [{ kind, name, progress, index, stage, within, typeId }]
      */
-    slipAt(world, player, q, r, day = _day(world)) {
+    slipAt(world, player, q, r) {
         const out = [];
         for (const ship of _arr(player && player.ships)) {
             if (!ship || ship.status !== 'building' || ship.q !== q || ship.r !== r) continue;
@@ -481,15 +482,73 @@ export const Ports = {
         }
         if (out.length) return out;
         const s = this.portAt(world, q, r);
-        const TB = this.config().yard.townBuild;
-        if (!s || SIZES.indexOf(this._size(s)) < SIZES.indexOf(TB.minSize || 'town')) return out;
-        const craft = Shipcraft.townKnows(world, s);
-        if (!craft.includes('shipbuilding')) return out;
-        const every = Math.max(10, Math.round(_num(TB.every, 70)));
-        const days = Math.max(5, Math.min(every, Math.round(_num(TB.days, 50))));
-        const ph = (_num(day) + (_hash(`yard:${q},${r}`) % every)) % every;
-        if (ph < days) out.push({ kind: 'town', name: `${s.name || 'the town'}'s new hull`, typeId: SIZES.indexOf(this._size(s)) >= 2 ? 'cog' : 'fishing_vessel', ...this.stageAt(ph / days) });
+        const slip = s && s.fleet && s.fleet.slip;
+        if (!slip || !Ships.getShipType(slip.typeId)) return out;
+        const days = Math.max(1, _num(slip.days, 1));
+        out.push({ kind: 'town', name: `${s.name || 'the town'}'s new hull`, typeId: slip.typeId, waiting: slip.waiting || null, ...this.stageAt((days - Math.max(0, _num(slip.left, days))) / days) });
         return out;
+    },
+
+    /** The hull a port's own yard lays down for its merchants: a cog in a city, else a fishing boat; a rowboat without the craft. */
+    _townHullType(world, s) {
+        const craft = Shipcraft.townKnows(world, s);
+        const want = !craft.includes('shipbuilding') ? 'rowboat' : SIZES.indexOf(this._size(s)) >= 2 ? 'cog' : 'fishing_vessel';
+        return Ships.getShipType(want) ? want : null;
+    },
+
+    /**
+     * The ports' own yards (a day): a port of yard.townBuild.minSize or more
+     * whose merchants have fewer hulls than they were found with (rovers cut
+     * them out, they were taken or sunk at sea, sold to you) lays down a new
+     * one — no oftener than every `every` days — and builds her over `days`
+     * working days out of its market's stock, stage by stage as your ships
+     * are built (the stage's wood, planks, iron, resin, rope and linen: a day
+     * with too little of any waits). Launched, she joins its fleet. The
+     * merchants pay their own shipwrights (one purse: no coin moves). State:
+     * settlement.fleet.slip = { typeId, days, left, waiting }, fleet.nextLay.
+     * → how many hulls were launched today.
+     */
+    townYards(world) {
+        if (!world || typeof world.getSettlementViews !== 'function') return 0;
+        const TB = this.config().yard.townBuild;
+        const minSize = Math.max(0, SIZES.indexOf(TB.minSize || 'village'));
+        const every = Math.max(10, Math.round(_num(TB.every, 70)));
+        const days = Math.max(5, Math.round(_num(TB.days, 50)));
+        const day = _day(world);
+        let launched = 0;
+        for (const v of world.getSettlementViews()) {
+            if (!v || !Number.isFinite(v.q)) continue;
+            const t = this._tile(world, v.q, v.r);
+            const s = t && t.settlement;
+            if (!s || !s.market || SIZES.indexOf(this._size(s)) < minSize || !Ships.isPortTile(world, v.q, v.r)) continue;
+            const f = Ships._fleetOf(s);
+            if (!f.slip) {
+                if (f.n >= Ships.portFleetTarget(s) || day < _num(f.nextLay, 0)) continue;
+                const typeId = this._townHullType(world, s);
+                if (!typeId) continue;
+                f.slip = { typeId, days, left: days, waiting: null };
+            }
+            const slip = f.slip;
+            const at = this.stageAt((slip.days - slip.left) / Math.max(1, slip.days));
+            const need = this.stageNeeds({ typeId: slip.typeId, buildDays: slip.days }, at.stage);
+            let short = null;
+            for (const [g, n] of Object.entries(need)) {
+                if (SettlementMarket.tracks(g) && SettlementMarket.stock(s, g) < n) { short = g; break; }
+            }
+            if (short) { slip.waiting = short; continue; }
+            slip.waiting = null;
+            for (const [g, n] of Object.entries(need)) if (SettlementMarket.tracks(g)) SettlementMarket.take(s, g, n);
+            slip.left -= 1;
+            if (slip.left > 0) continue;
+            f.n += 1;
+            f.hulls.push({ typeId: slip.typeId, name: null, day, condition: 100, built: true });
+            const keep = Ships.portFleetSettings().records;
+            if (f.hulls.length > keep) f.hulls.splice(0, f.hulls.length - keep);
+            f.slip = null;
+            f.nextLay = day + every;
+            launched++;
+        }
+        return launched;
     },
 
     // ── Careening and the dry dock ───────────────────────
@@ -761,9 +820,10 @@ export const Ports = {
 
     // ── The day ──────────────────────────────────────────
 
-    /** The day's end (after Ships.processDaily): dues at arrival, what is owed, careening, the quay's cargo. */
+    /** The day's end (after Ships.processDaily): the ports' own yards; dues at arrival, what is owed, careening, the quay's cargo. */
     processDay(world, player) {
         const notices = [];
+        if (world) this.townYards(world);
         if (!world || !player) return { notices };
         this._careenDay(world, player, notices);
         this._arrivals(world, player, notices);

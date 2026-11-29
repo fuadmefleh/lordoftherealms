@@ -20,7 +20,11 @@
 //     occupation decides the subject; their skill in it the pace; their
 //     temper (NPC traits) the character they pass on. Wages are paid monthly
 //     from the ruler's purse into the tutor's own (npc.purse) — a courtier
-//     teaches for a share of the usual wage. Unpaid, they leave.
+//     teaches for a share of the usual wage. Unpaid, they leave. With no one
+//     fit at hand, a lettered teacher of another town can be SENT FOR
+//     (farTutorCandidates / sendForTutor, systems/farHire.js): journey and
+//     first month paid into their purse, they move to the child's home and
+//     take up the lessons on arrival (onFarArrive, via player/farCalls.js).
 //   • Wards taken in. A realm at peace whose standing with the House is good
 //     sends a child of its court to be raised at the House's: its treasury
 //     pays a monthly fosterage fee into the ruler's purse; standing with that
@@ -61,6 +65,8 @@ import { CourtLetters } from './courtLetters.js';
 import { Throne } from './throne.js';
 import { Names } from '../core/names.js';
 import { Brands } from '../world/brands.js';
+import { FarHire } from './farHire.js';
+import { Literacy } from './literacy.js';
 
 const STATS = ['strength', 'charisma', 'intelligence', 'faith', 'luck'];
 const SKILLS = ['commerce', 'combat', 'leadership', 'diplomacy', 'stealth', 'cartography'];
@@ -73,6 +79,7 @@ const DEFAULTS = {
     closeBond: 70, distantBond: 25, closeSeeds: {}, distantSeeds: {},
     tutorWageDays: 4, tutorCourtierShare: 0.5, tutorQualityBase: 1, tutorQualityPerSkill: 0.11,
     tutorQualityCap: 2.2, tutorMinAge: 18, tutorTownRoles: ['priest', 'guard', 'merchant', 'noble'], tutorListCap: 8,
+    far: { pool: 24, perTown: 3, listCap: 6, wageMult: 1.15, minPopulation: 0 },
     focusSkill: {}, tutorOccupations: {}, tutorTraitSeeds: {}, tutorTraitQuality: {},
     summaryGrades: [], activities: [],
     wards: {
@@ -106,7 +113,7 @@ export const Raising = {
 
     config() {
         const d = _obj(DataLoader.upbringing && DataLoader.upbringing.raising) || {};
-        return { ...DEFAULTS, ...d, wards: { ...DEFAULTS.wards, ...(_obj(d.wards) || {}) } };
+        return { ...DEFAULTS, ...d, wards: { ...DEFAULTS.wards, ...(_obj(d.wards) || {}) }, far: { ...DEFAULTS.far, ...(_obj(d.far) || {}) } };
     },
 
     activities() {
@@ -383,8 +390,9 @@ export const Raising = {
         const folk = tile && tile.settlement && tile.settlement.folk;
         if (folk && Array.isArray(folk.people)) {
             const C = Townsfolk.config();
+            const busy = FarHire.serving(world, player, 'tutor');
             for (const p of folk.people) {
-                if (!Townsfolk.isHere(p) || !cfg.tutorTownRoles.includes(p.role)) continue;
+                if (!Townsfolk.isHere(p) || p.farCall || !cfg.tutorTownRoles.includes(p.role) || busy(p, tile)) continue;
                 if (Townsfolk.age(p, _day(world)) < Math.max(cfg.tutorMinAge, _num(C.comeOfAge))) continue;
                 const uid = Relationships.folkUid(folk, p);
                 const known = Relationships.npcForPerson(folk, p);
@@ -399,6 +407,117 @@ export const Raising = {
         const fit = (c) => (focus && c.focus === focus ? 2 : c.focus ? 0 : 1);
         out.sort((a, b) => fit(b) - fit(a) || b.quality - a.quality || a.wage - b.wage || String(a.name).localeCompare(String(b.name)));
         return out.slice(0, cfg.tutorListCap);
+    },
+
+    // ──────────── TUTORS SENT FOR FROM AFAR ────────────
+    // When no one fit lives where the child does: a lettered priest, guard,
+    // merchant, noble or schoolmaster of another town (systems/farHire.js),
+    // the better teachers and the bigger towns first. Their journey and first
+    // month's wage are paid now into their own purse; they move to the child's
+    // home with their household and take up the lessons on the day they come
+    // (Raising.onFarArrive, from player/farCalls.js). Tuned in
+    // data/upbringing.json → raising.far.
+
+    /** Where the child lives: the ruler's first house in a town, else the town the ruler stands in. → { q, r, name } or null */
+    childHome(player, world) {
+        if (!player || !world || typeof world.getTile !== 'function') return null;
+        for (const h of player.houses || []) {
+            if (!h || !Number.isFinite(h.q)) continue;
+            const t = world.getTile(h.q, h.r);
+            if (t && t.settlement) return { q: t.q, r: t.r, name: t.settlement.name };
+        }
+        const t = world.getTile(player.q, player.r);
+        return t && t.settlement ? { q: t.q, r: t.r, name: t.settlement.name } : null;
+    },
+
+    /** The tutor on the way to a child (their coming record on player.farCalls), or null. */
+    tutorComing(player, childId) {
+        return FarHire.pending(player, { purpose: 'tutor', childId })[0] || null;
+    },
+
+    /**
+     * Teachers of other towns who would come to the child's home:
+     * [{ ...candidate, kind: 'far', folkUid, town, q, r, pid, days, travel, total, size, to }].
+     */
+    farTutorCandidates(player, world, childId) {
+        const cfg = Raising.config();
+        const F = cfg.far;
+        const child = Raising._child(player, childId);
+        if (!child || child.isAlive === false) return [];
+        const home = Raising.childHome(player, world);
+        if (!home) return [];
+        const focus = Upbringing.ensure(child).focus;
+        const C = Townsfolk.config();
+        const found = FarHire.find(world, home.q, home.r, (p, at) => {
+            if (!(cfg.tutorTownRoles.includes(p.role) || p.teaches)) return false;
+            if (!Literacy.personReads(p)) return false;
+            if (_num(F.minPopulation) > 0 && _num(at.s.population) < F.minPopulation) return false;
+            // (someone the ruler already knows is asked by name, from the list of the known)
+            const known = Relationships.npcForPerson(at.folk, p);
+            return !(known && (Raising._tutorBarred(player, known) || (player.relationships && player.relationships[known.id])));
+        }, { candidates: _num(F.pool, 24), perTown: _num(F.perTown, 3), minAge: Math.max(cfg.tutorMinAge, _num(C.comeOfAge, 16)), player, role: 'tutor' });
+        const out = [];
+        for (const f of found) {
+            const temp = Raising._folkStandIn(f.at.folk, f.p, world, f.at.s);
+            const c = Raising._candidate(player, world, temp, 'far', {
+                npcId: null, folkUid: Relationships.folkUid(f.at.folk, f.p), town: f.town,
+                role: f.p.teaches ? 'schoolmaster' : Townsfolk.roleTitle(f.p),
+                q: f.q, r: f.r, pid: f.id, days: f.days, travel: f.travel, dist: f.dist,
+                size: _num(f.at.s.population, f.at.folk.people.length), to: home,
+            });
+            c.wage = Math.max(1, Math.round(c.wage * _num(F.wageMult, 1)));
+            c.total = Math.round((c.wage + _num(c.travel)) * 100) / 100;
+            out.push(c);
+        }
+        const fit = (c) => (focus && c.focus === focus ? 2 : c.focus ? 0 : 1);
+        out.sort((a, b) => fit(b) - fit(a) || b.quality - a.quality || b.size - a.size || a.days - b.days || String(a.name).localeCompare(String(b.name)));
+        return out.slice(0, Math.max(1, _num(F.listCap, 6)));
+    },
+
+    /**
+     * Send for a teacher of another town (by their folk uid, from
+     * farTutorCandidates): their journey and first month paid now into their
+     * own purse. → { success, reason?, coming, candidate, child }
+     */
+    sendForTutor(player, world, childId, folkUid) {
+        const child = Raising._child(player, childId);
+        if (!child || child.isAlive === false) return { success: false, reason: 'No such child.' };
+        const up = Upbringing.ensure(child);
+        if (up.comeOfAge) return { success: false, reason: `${child.firstName} is grown; tutors are for children.` };
+        if (HeirAgency.isAway(child)) return { success: false, reason: `${child.firstName} is not at home.` };
+        const already = Raising.tutorComing(player, childId);
+        if (already) return { success: false, reason: `${already.name} is on the way already.` };
+        const c = Raising.farTutorCandidates(player, world, childId).find(x => x.folkUid === folkUid);
+        if (!c) return { success: false, reason: 'They will not come.' };
+        if (_num(player.gold) < c.total) return { success: false, reason: `Their journey and first month come to ${Utils.formatGold(c.total)} gold.` };
+        const { at, p } = FarHire.person(world, { q: c.q, r: c.r, pid: c.pid });
+        if (!p) return { success: false, reason: 'They will not come.' };
+        FarHire.pay(player, at.folk, p, c.total, world);
+        Ledger.record(player, 'family', -c.total);
+        const coming = FarHire.add(player, FarHire.send(world, { q: c.q, r: c.r, id: c.pid, town: c.town, name: c.name, days: c.days }, c.to, 'tutor', {
+            childId, childName: child.firstName, wage: c.wage, focus: c.focus, quality: c.quality, paid: c.total,
+        }));
+        return { success: true, coming, candidate: c, child };
+    },
+
+    /** Call off a tutor on the way (what was paid is theirs). → { success, name } */
+    callOffTutor(player, world, childId) {
+        const c = Raising.tutorComing(player, childId);
+        if (!c) return { success: false, reason: 'No one is on the way.' };
+        FarHire.cancel(player, world, c.key);
+        return { success: true, name: c.name };
+    },
+
+    /** The tutor sent for arrives (player/farCalls.js): they take up the child's lessons, the first month already paid. */
+    onFarArrive(player, world, rec, arrived) {
+        const child = Raising._child(player, rec.childId);
+        const name = rec.name;
+        if (!arrived) return { title: '👨‍🏫 Tutor', text: `${name} never came to teach ${rec.childName || 'the child'}.` };
+        if (!child || child.isAlive === false) return { title: '👨‍🏫 Tutor', text: `${name} came from ${rec.from.town} to teach ${rec.childName || 'a child'} who is no more, and settles in ${arrived.s ? arrived.s.name : 'town'}.` };
+        const res = Raising.hireTutor(player, world, child.id, { folkUid: Relationships.folkUid(arrived.folk, arrived.p), prepaid: true, wage: rec.wage });
+        if (!res.success) return { title: '👨‍🏫 Tutor', text: `${name} has come from ${rec.from.town}, but cannot teach ${child.firstName}: ${res.reason}` };
+        res.tutor.from = rec.from.town;
+        return { title: '👨‍🏫 Tutor Arrived', text: `${name} has come from ${rec.from.town} and takes up ${child.firstName}'s lessons (${Utils.formatGold(res.tutor.wage)}g a month).` };
     },
 
     /**
@@ -456,8 +575,10 @@ export const Raising = {
         const barred = Raising._tutorBarred(player, npc);
         if (barred) return { success: false, reason: barred };
         const c = Raising._candidate(player, world, npc, Court.isMember(player, npc.id) ? 'courtier' : 'known');
-        if (_num(player.gold) < c.wage) return { success: false, reason: `${npc.firstName} wants the first month's wage, ${Utils.formatGold(c.wage)} gold, up front.` };
-        Raising._pay(player, npc, c.wage);
+        // (sent for from afar: the first month went into their purse with the journey, at the far wage)
+        if (ref.prepaid) c.wage = Number.isFinite(ref.wage) ? ref.wage : Math.max(1, Math.round(c.wage * _num(Raising.config().far.wageMult, 1)));
+        else if (_num(player.gold) < c.wage) return { success: false, reason: `${npc.firstName} wants the first month's wage, ${Utils.formatGold(c.wage)} gold, up front.` };
+        if (!ref.prepaid) Raising._pay(player, npc, c.wage);
         up.tutor = {
             kind: 'person', npcId: npc.id, name: c.name, icon: c.kind === 'courtier' ? '🎓' : '👨‍🏫',
             occupation: c.occupation, focus: c.focus, quality: c.quality, wage: c.wage, seeds: c.seeds,

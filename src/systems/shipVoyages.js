@@ -40,6 +40,8 @@ import { ShipOfficers } from './shipOfficers.js';
 import { SeaWinds, SeaStorms } from '../world/seaWinds.js';
 import { NavySquadrons } from '../world/navySquadrons.js';
 import { WarStakes } from '../world/warStakes.js';
+import { SettlementMarket } from '../world/settlementMarket.js';
+import { SeaWrecks } from './seaWrecks.js';
 
 const _num = (v, d = 0) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
 
@@ -565,7 +567,7 @@ export const VoyageMethods = {
             player.boardedShip = null;
             out.arrived = true;
             // (the pilot goes ashore: systems/seaPassage.js)
-            const pilot = SeaPassage.onArrive(ship);
+            const pilot = SeaPassage.onArrive(ship, world);
             if (pilot) this._voyageLog(ship, '🧭', `${pilot} goes ashore, paid off.`, world);
             this._endVoyage(ship, world, `Made port at ${v.destName} after ${v.day} day${v.day === 1 ? '' : 's'} at sea.`);
             Traits.recordDeed(player, 'seafaring', 1);
@@ -827,8 +829,11 @@ export const VoyageMethods = {
                 ship.crew -= lost;
                 if (lost) lines.push(`(${lost} hand${lost === 1 ? '' : 's'} lost)`);
             } else {
+                // (a castaway who signs on is a man off a ship sunk in these waters, else one of the nearest port's who was at sea — systems/seaWrecks.js)
                 const room = Math.max(0, this.getShipEffectiveStats(ship).crewRequired - ship.crew);
-                ship.crew += Math.min(room, fx.crew);
+                const got = world ? SeaWrecks.rescue(world, q, r, Math.min(room, fx.crew)).n : 0;
+                ship.crew += got;
+                if (!got) lines.push('(no one is left alive in the water)');
             }
         }
         let gold = 0;
@@ -836,15 +841,16 @@ export const VoyageMethods = {
         if (fx.goldPerCrew) gold += fx.goldPerCrew * this.getCrew(ship);
         if (gold) {
             if (gold < 0) gold = -Math.min(-gold, Math.max(0, player.gold || 0));
+            // (out at sea no town pays or takes it: salvage, a find is coin that went down in these
+            // waters, as far as there is any — systems/seaWrecks.js takeCoin; a toll, a bribe, coin
+            // lost overboard goes down here — sinkCoin)
+            if (gold > 0 && world) gold = SeaWrecks.takeCoin(world, q, r, gold);
             player.gold = (player.gold || 0) + gold;
-            // (out at sea no town pays or takes it: a toll paid to sea-raiders, a bribe, coin
-            // lost overboard goes into the sea's keeping; salvage, a find, a reward comes out
-            // of it, past that booked found — MoneySupply.seaLost / seaFound)
-            if (gold > 0) MoneySupply.seaFound(world, gold, 'voyages');
-            else MoneySupply.seaLost(world, -gold);
+            // (goods bought off a passing hull: the coin goes ashore to the port they came from)
+            if (gold >= 0) { /* found, or nothing */ } else if (fx.cargo && world && Economy.payNearest(world, q, r, -gold)) { /* paid ashore */ } else if (world) SeaWrecks.sinkCoin(world, q, r, -gold);
             if (player.financeToday && gold > 0) player.financeToday.income.exploration = (player.financeToday.income.exploration || 0) + gold;
             if (player.financeToday && gold < 0) player.financeToday.expenses.ships = (player.financeToday.expenses.ships || 0) - gold;
-            lines.push(gold > 0 ? `(+${Utils.formatGold(gold)}g)` : `(${Utils.formatGold(gold)}g)`);
+            lines.push(gold > 0 ? `(+${Utils.formatGold(gold)}g)` : gold < 0 ? `(${Utils.formatGold(gold)}g)` : '(no coin to be had)');
         }
         if (fx.renown) player.renown = Math.max(0, (player.renown || 0) + fx.renown);
         if (fx.karma) player.karma = (player.karma || 0) + fx.karma;
@@ -860,8 +866,15 @@ export const VoyageMethods = {
         if (fx.delay && v) v.delay = _num(v.delay) + fx.delay;
         if (fx.cargo) {
             if (!ship.cargo) ship.cargo = {};
+            // (goods bought off a passing hull come out of the nearest port's stores; goods found at sea out of what sank in these waters — systems/seaWrecks.js)
+            const bought = _num(fx.gold) < 0;
+            const port = world && bought ? this.portsNear(world, q, r, { limit: 1, here: true })[0] : null;
             for (const [good, n] of Object.entries(fx.cargo)) {
-                const add = Math.min(n, this.getCargoFree(ship));
+                const want = Math.min(n, this.getCargoFree(ship));
+                if (!(want > 0)) continue;
+                let add = want;
+                if (world && bought) add = port ? Math.floor(SettlementMarket.take(port.settlement, good, want) + 1e-9) : 0;
+                else if (world) add = _num(SeaWrecks.take(world, q, r, good, want)[good]);
                 if (add > 0) ship.cargo[good] = (ship.cargo[good] || 0) + add;
             }
         }
@@ -872,11 +885,14 @@ export const VoyageMethods = {
                 if (foods.has(good)) continue;
                 const lost = Math.floor(qty * fx.loseCargo);
                 if (lost <= 0) continue;
+                if (this._dropLots) this._dropLots(ship, good, lost);
                 ship.cargo[good] -= lost;
                 if (ship.cargo[good] <= 0) delete ship.cargo[good];
                 gone[good] = lost;
             }
             if (this._reportSeaLoss) this._reportSeaLoss(player, world, ship, 0, gone, 'cargo lost at sea');
+            // (lost at sea, it lies in these waters)
+            if (world) SeaWrecks.sink(world, q, r, gone);
         }
         if (fx.provisions > 0) this._stowProvisions(ship, fx.provisions);
         if (fx.provisions < 0) this._eatFromHold(ship, -fx.provisions);

@@ -31,7 +31,9 @@
 //               settlement.plague.cleanse, read by Illness._env); sell
 //               remedies at a plague price (coin out of the townsfolk's purses,
 //               the remedy to a sick house); loot a dead household's house (a
-//               burglary; the goods may carry it).
+//               burglary: the coin of the dead's purses and the house's share
+//               of the town's own stores — off its stalls or its folk's odd
+//               things, never made; the goods may carry it).
 //
 // State on the settlement (plagueGate, plague — plain data, saved with the
 // tile; old saves have none). The daily tick rolls hashes of the world seed,
@@ -510,7 +512,8 @@ export const Plague = {
 
     /**
      * Loot a dead household's house: what the dead left in their purses, and
-     * what the table rolls. A burglary (seen the less on empty streets), and
+     * the house's share of the town's stores (the table rolls which goods and
+     * how many; each comes off the town's stock or its folk's finds, or not at all). A burglary (seen the less on empty streets), and
      * the goods may carry the plague. → { success, text, gold, items, seen, caught }
      */
     lootHouse(player, world, s, houseKey, dead = [], rnd = Utils.random) {
@@ -529,12 +532,30 @@ export const Plague = {
             const g = Math.floor(_num(p && p.purse));
             if (g > 0) { gold += g; p.purse -= g; }
         }
+        // ...and the goods in the house: the table says what a house keeps, but the goods
+        // are the town's own (the dead household's share of its stores: off its stalls,
+        // or the odd things its folk hold, s.finds) — a town with none has none to take
         const items = {};
+        const takeFrom = (id, want) => {
+            if (SettlementMarket.tracks(id)) return s.market ? Math.floor(SettlementMarket.take(s, id, Math.min(want, Math.floor(SettlementMarket.available(s, id))))) : 0;
+            const f = s.finds && typeof s.finds === 'object' ? Math.floor(_num(s.finds[id])) : 0;
+            const n = Math.min(want, f);
+            if (n > 0) { s.finds[id] -= n; if (!(s.finds[id] > 0)) delete s.finds[id]; }
+            return Math.max(0, n);
+        };
         for (const [id, ch, lo, hi] of L.table || []) {
-            if (rnd() < _num(ch)) items[id] = (items[id] || 0) + Math.max(1, Math.round(_num(lo, 1) + rnd() * (_num(hi, 1) - _num(lo, 1))));
+            if (!(rnd() < _num(ch))) continue;
+            const want = Math.max(1, Math.round(_num(lo, 1) + rnd() * (_num(hi, 1) - _num(lo, 1))));
+            const n = takeFrom(id, want);
+            if (n > 0) items[id] = (items[id] || 0) + n;
         }
         player.gold = _num(player.gold) + gold;
         const got = PlayerInventory.addItems(player, items);
+        // (what will not fit in the packs stays in the house: back to the town's stores)
+        for (const [id, n] of Object.entries(got.dropped || {})) {
+            if (SettlementMarket.tracks(id) && s.market) SettlementMarket.add(s, id, n);
+            else { if (!s.finds || typeof s.finds !== 'object') s.finds = {}; s.finds[id] = _num(s.finds[id]) + n; }
+        }
         const seen = rnd() < _num(L.seenBase, 0.3) * (1 - sev * _num(L.emptyStreets, 0.6));
         try { Underworld.recordCrime(player, world, L.crime || 'burglary', { kingdom: s.kingdom || null, caught: seen, scale: _num(L.crimeScale, 0.7), q: s.q, r: s.r, victim: { name: 'the dead', type: 'peasant', icon: '🕯️' } }); } catch (e) { /* none */ }
         if (seen) { try { NpcMemory.rememberTown(world, s, { kind: 'robbed', player, day }); } catch (e) { /* none */ } }

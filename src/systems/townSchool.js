@@ -39,6 +39,8 @@ import { Laws } from './laws.js';
 import { Holdings } from './holdings.js';
 import { Mail } from './mail.js';
 import { MailVoice } from './mailVoice.js';
+import { FarHire } from './farHire.js';
+import { Ledger } from './ledger.js';
 
 const DEFAULTS = {
     enabled: true,
@@ -53,11 +55,20 @@ const DEFAULTS = {
         grammar: { label: 'the town school', teacher: 'schoolmaster', fee: 3, litPerYear: 16, towns: ['town', 'city', 'capital'], buildings: ['library', 'church', 'chapel', 'temple'] },
         tutor: { label: 'a tutor at home', teacher: 'schoolmaster', fee: 8, litPerYear: 20, minStation: 2 },
         cloister: { label: 'the church\'s learning', teacher: 'priest', fee: 0, litPerYear: 25, share: 0.08, minSchooling: 3 },
+        yours: { label: 'your class', teacher: 'player', fee: 0, litPerYear: 14, buildings: ['chapel', 'church', 'temple', 'library', 'tavern', 'inn'] },
     },
+    // Grown folk at their letters: an evening class with the priest, the schoolmaster or you
+    adult: { enabled: true, ages: [16, 60], below: 50, litPerYear: 9, fee: 1, hours: [18, 20],
+        share: { 0: 0.03, 1: 0.07, 2: 0.12, 3: 0.08 }, fundShare: 0.5, playerShare: 0.3, minLit: 0 },
+    // The player teaching the town's children (systems/literacy.js teach)
+    player: { minLit: 60, hours: 4, fullDays: 60, share: 0.35, minLearn: 0.25, perPupil: 0.5, wageMax: 6, regard: 1,
+        lesson: { base: 0.4, perLetter: 0.008, help: 0.5, night: 0.8 } },
     home: { literateParent: 15, base: 4 },
     truancy: 0.08,
     patron: { standingPerCoin: 0.05, maxStanding: 6, sponsorCost: 40, sponsorRegard: 20, prestigeAt: 100, loyalRegard: 85 },
     founding: { cost: 300, endowShare: 0.5, share: 0.12, perYear: 0.03, max: 0.3 },
+    // A schoolmaster sent for from another town (farCandidates / sendForMaster)
+    far: { enabled: true, settle: 15, minLiteracy: 60, minAge: 25, maxAge: 65, candidates: 8, perTown: 2, skipRoles: ['guard', 'noble', 'priest', 'beggar'] },
     lines: {},
 };
 
@@ -68,6 +79,7 @@ let _cfgSrc;
 
 function _obj(v) { return v && typeof v === 'object' && !Array.isArray(v) ? v : null; }
 function _num(v, d = 0) { return typeof v === 'number' && isFinite(v) ? v : d; }
+function _arr(v) { return Array.isArray(v) ? v : []; }
 function _seed(world) { return (world && world.generationParams && world.generationParams.seed) || 1; }
 function _h(...parts) { return ((Utils.hashStr(parts.join('|')) >>> 0) % 1000003) / 1000003; }
 
@@ -78,7 +90,7 @@ export const TownSchool = {
             _cfgSrc = src;
             const d = _obj(src) || {};
             _cfg = { ...DEFAULTS, ...d };
-            for (const k of ['share', 'home', 'patron', 'founding', 'lines']) _cfg[k] = { ...DEFAULTS[k], ...(_obj(d[k]) || {}) };
+            for (const k of ['share', 'home', 'patron', 'founding', 'lines', 'player', 'adult', 'far']) _cfg[k] = { ...DEFAULTS[k], ...(_obj(d[k]) || {}) };
             _cfg.kinds = { ...DEFAULTS.kinds };
             for (const [k, v] of Object.entries(_obj(d.kinds) || {})) _cfg.kinds[k] = { ...(DEFAULTS.kinds[k] || {}), ...(_obj(v) || {}) };
         }
@@ -109,7 +121,10 @@ export const TownSchool = {
 
     /** The town's priest (the parish teacher), or null. */
     priest(folk) {
-        return Townsfolk.residents(folk).filter(x => x.role === 'priest').sort((a, b) => a.id - b.id)[0] || null;
+        // (the town's own priest; else the priest keeping the player's temple here: player/templeKeeping.js)
+        const own = Townsfolk.residents(folk).filter(x => x.role === 'priest').sort((a, b) => a.id - b.id)[0];
+        if (own) return own;
+        return Townsfolk.residents(folk).filter(x => x.servesTemple && x.role !== 'child' && Townsfolk.isHere(x)).sort((a, b) => a.id - b.id)[0] || null;
     },
 
     /** The schoolmaster: kept on the book while they live here, else a lettered grown townsperson takes it up. */
@@ -131,7 +146,7 @@ export const TownSchool = {
     /** The teacher for a kind of schooling, or null (no priest: no parish school). */
     teacherFor(world, folk, kind, day) {
         const K = TownSchool.config().kinds[kind];
-        if (!K) return null;
+        if (!K || K.teacher === 'player') return null;   // (your class: you teach it, not a townsperson)
         return K.teacher === 'priest' ? TownSchool.priest(folk) : TownSchool.master(world, folk, day);
     },
 
@@ -161,10 +176,93 @@ export const TownSchool = {
         if (station >= _num(K.tutor.minStation, 2) && u('tutor') < (station >= 3 ? 0.7 : 0.35)) return 'tutor';
         const S = C.share;
         const fund = Math.min(_num(S.fundMax, 0.35), _num(TownSchool.state(folk).fund) * _num(S.fundPerCoin, 0.004));
-        const share = _num(S.byStation[station], 0.3) * _num(S.byTown[type], 1) + fund + TownSchool.foundedShare(folk, day);
+        // (the player's own class this year: more of the town sent, and a school where there was none)
+        const taught = TownSchool.playerTaught(folk, day);
+        const share = _num(S.byStation[station], 0.3) * _num(S.byTown[type], 1) + fund + TownSchool.foundedShare(folk, day)
+            + taught * _num(C.player.share, 0.35);
         if (u('go') >= share) return null;
         if (grammar && u('which') < 0.6) return 'grammar';
-        return TownSchool.priest(folk) ? 'parish' : (grammar ? 'grammar' : null);
+        return TownSchool.priest(folk) ? 'parish' : (grammar ? 'grammar' : (taught > 0 ? 'yours' : null));
+    },
+
+    /**
+     * How much of a full year's teaching the player has given this town this year
+     * (0–1: classes kept / player.fullDays; last year's counts at half until the
+     * next year turns).
+     */
+    playerTaught(folk, day, which = 'day') {
+        // ('night': the night school for grown folk, counted apart from the children's mornings)
+        const t = folk && _obj(folk.school) && _obj(which === 'night' ? folk.school.nightTaught : folk.school.taught);
+        if (!t) return 0;
+        const yr = TownSchool._year(day);
+        const full = Math.max(1, _num(TownSchool.config().player.fullDays, 60));
+        if (t.yr === yr) return Math.min(1, _num(t.days) / full);
+        if (t.yr === yr - 1) return Math.min(1, _num(t.days) / full) * 0.5;
+        return 0;
+    },
+
+    /** Count a class the player kept today (once a day). → this year's classes */
+    notePlayerClass(folk, day, which = 'day') {
+        const st = TownSchool.state(folk);
+        const yr = TownSchool._year(day);
+        const key = which === 'night' ? 'nightTaught' : 'taught';
+        if (!_obj(st[key]) || st[key].yr !== yr) st[key] = { yr, days: 0, last: null };
+        if (st[key].last === day) return st[key].days;
+        st[key].days += 1;
+        st[key].last = day;
+        return st[key].days;
+    },
+
+    /**
+     * This year's evening class for a grown townsperson who cannot yet write:
+     * 'parish' (the priest), 'grammar' (the schoolmaster, in a town school),
+     * 'yours' (the player's class) or null. A share by their station, more where
+     * the school is funded or the player teaches; hashed per person and year.
+     */
+    adultKindFor(world, settlement, folk, p, day) {
+        const C = TownSchool.config();
+        const A = C.adult;
+        if (!C.enabled || !A || A.enabled === false || !p || !Townsfolk.isHere(p) || p.role === 'child') return null;
+        if (typeof p.literacy !== 'number' || p.literacy >= _num(A.below, 50)) return null;
+        const age = Townsfolk.age(p, day);
+        const [lo, hi] = Array.isArray(A.ages) ? A.ages : [16, 60];
+        if (age < lo || age > hi) return null;
+        const yr = TownSchool._year(day);
+        const type = (settlement && settlement.type) || 'village';
+        const st = TownSchool.state(folk);
+        const grammar = (C.kinds.grammar.towns || []).includes(type) || !!st.founded;
+        // (the player's night school: systems/literacy.js teach 'night')
+        const taught = TownSchool.playerTaught(folk, day, 'night');
+        const priest = TownSchool.priest(folk);
+        if (!priest && !grammar && !(taught > 0)) return null;
+        const station = TownFamily.station(p, folk);
+        const fund = Math.min(_num(C.share.fundMax, 0.35), _num(st.fund) * _num(C.share.fundPerCoin, 0.004)) * _num(A.fundShare, 0.5);
+        const share = _num(A.share && A.share[station], 0.06) + fund + taught * _num(A.playerShare, 0.3);
+        // (one who has begun keeps at it, year on year, until they can write)
+        const going = p.adultSchool && _num(p.adultSchool.yr, -9) >= yr - 1;
+        if (!going && _h(_seed(world), folk.q, folk.r, p.id, yr, 'adult') >= share) return null;
+        // (your class where you teach and there is no other; else the school's, the town school's in a town)
+        if (taught > 0 && !priest && !grammar) return 'yours';
+        if (grammar && TownSchool.master(world, folk, day)) return 'grammar';
+        return priest ? 'parish' : (taught > 0 ? 'yours' : null);
+    },
+
+    /** A grown pupil's season's fee: out of their own purse into the teacher's; the fund or the parish for the poor. */
+    _payAdultFee(world, settlement, folk, p, kind, day) {
+        const fee = _num(TownSchool.config().adult.fee, 1);
+        if (fee <= 0 || kind === 'yours') return true;
+        const st = TownSchool.state(folk);
+        const teacher = TownSchool.teacherFor(world, folk, kind, day);
+        if (!teacher) return false;
+        Townsfolk.purse(folk, teacher, world);
+        const pay = amt => { teacher.purse = _num(teacher.purse) + amt; st.fees = _num(st.fees) + amt; };
+        if (Townsfolk.purse(folk, p, world) >= fee) { p.purse -= fee; pay(fee); return true; }
+        if (_num(st.fund) >= fee) { st.fund -= fee; st.given = _num(st.given) + fee; pay(fee); return true; }
+        if (kind === 'parish' && settlement) {
+            const got = Economy.drawTown(settlement, fee);
+            if (got > 0) { pay(got); return true; }
+        }
+        return false;
     },
 
     /** A school day (not every restEvery-th day)? */
@@ -210,6 +308,21 @@ export const TownSchool = {
             const age = Townsfolk.age(p, day);
             if (age >= Townsfolk.config().comeOfAge) {
                 if (p.literacy == null && (p.school || p.born > _num(st.since, Infinity) - 16 * Y)) TownSchool._settle(folk, p, day, world, player);
+                // Grown folk at their letters in the evenings
+                const ak = TownSchool.adultKindFor(world, settlement, folk, p, day);
+                if (ak) {
+                    const as = p.adultSchool || (p.adultSchool = { yrs: 0, kind: ak, from: p.literacy });
+                    if (feeDay && !TownSchool._payAdultFee(world, settlement, folk, p, ak, day)) { as.unpaid = TownSchool._year(day); continue; }
+                    if (as.unpaid === TownSchool._year(day)) continue;
+                    // (your night school teaches at each class you keep — systems/literacy.js teach; between them, only their own practice)
+                    const pace = ak === 'yours' ? _num(C.player.minLearn, 0.25) : 1;
+                    const before = p.literacy;
+                    as.kind = ak;
+                    as.yr = TownSchool._year(day);
+                    as.yrs = Math.round((_num(as.yrs) + stepDays / Y) * 1000) / 1000;
+                    p.literacy = Math.min(100, Math.round((before + _num(C.adult.litPerYear, 9) * pace * stepDays / Y) * 10) / 10);
+                    if (before < C.writeAt && p.literacy >= C.writeAt) Townsfolk._log(p, day, 'lettered', null, ak);
+                }
                 continue;
             }
             const kind = TownSchool.kindFor(world, settlement, folk, p, day);
@@ -220,7 +333,9 @@ export const TownSchool = {
             const K = C.kinds[kind];
             sc.kind = kind;
             sc.yrs = Math.round((_num(sc.yrs) + stepDays / Y) * 1000) / 1000;
-            sc.lit = Math.min(100, Math.round((_num(sc.lit) + _num(K.litPerYear, 12) * stepDays / Y) * 10) / 10);
+            // (your class teaches at each class you keep — systems/literacy.js teach; between classes, only their own practice)
+            const pace = kind === 'yours' ? _num(C.player.minLearn, 0.25) : 1;
+            sc.lit = Math.min(100, Math.round((_num(sc.lit) + _num(K.litPerYear, 12) * pace * stepDays / Y) * 10) / 10);
             if (kind === 'cloister') sc.track = 'clergy';
         }
         if (st.since == null) st.since = day;
@@ -291,14 +406,142 @@ export const TownSchool = {
     /** The town's school as the player sees it: { pupils by kind, teacher, master, fund, fees }. */
     view(world, settlement, folk, day) {
         const by = {};
+        let adults = 0;
         for (const p of Townsfolk.residents(folk)) {
             const k = TownSchool.kindFor(world, settlement, folk, p, day);
             if (k) by[k] = (by[k] || 0) + 1;
+            else if (TownSchool.adultKindFor(world, settlement, folk, p, day)) adults++;
         }
+        if (adults) by.adult = adults;
         const st = TownSchool.state(folk);
         const pr = TownSchool.priest(folk);
         const m = TownSchool.master(world, folk, day);
         return { pupils: by, priest: pr ? Townsfolk.name(pr) : null, master: m ? Townsfolk.name(m) : null, fund: _num(st.fund), fees: _num(st.fees), literacy: TownSchool.townLiteracy(folk, day) };
+    },
+
+    // ──────────── A SCHOOLMASTER SENT FOR FROM AFAR ────────────
+    // A town with no lettered grown townsperson to keep its school (only the
+    // priest standing in, or no one at all) may send to another town for one:
+    // a lettered adult of letters far.minLiteracy or better (their own
+    // schoolmaster first, flagged when they are the only one there). The
+    // journey (systems/farHire.js) and a settling purse (far.settle) go into
+    // their purse now; on the day they arrive (player/farCalls.js →
+    // onFarArrive) they move here with their household and keep the school.
+
+    /** Is a lettered adult fit to keep a school? (their letters, by the book or by their station) */
+    _lettered(p) {
+        return _num(p && p.literacy, LETTERED.includes(p && (p.retired || p.role)) ? 80 : 0);
+    },
+
+    /** The town's own schoolmaster (not the priest standing in), or null. */
+    ownMaster(world, folk, day) {
+        if (!folk || !Array.isArray(folk.people)) return null;
+        const m = TownSchool.master(world, folk, day);
+        return m && m.teaches === 'schoolmaster' ? m : null;
+    },
+
+    /** Where the town stands: { q, r } (its roster's, else the settlement's). */
+    _where(settlement) {
+        const f = settlement && settlement.folk;
+        const q = Number.isFinite(f && f.q) ? f.q : settlement && settlement.q;
+        const r = Number.isFinite(f && f.r) ? f.r : settlement && settlement.r;
+        return Number.isFinite(q) && Number.isFinite(r) ? { q, r } : null;
+    },
+
+    /** The schoolmaster on the way to this town (player.farCalls), or null. */
+    farComing(player, settlement) {
+        const at = TownSchool._where(settlement);
+        if (!at) return null;
+        return FarHire.pending(player, { purpose: 'school', to: { q: at.q, r: at.r } })[0] || null;
+    },
+
+    /** The settling purse for a schoolmaster sent for. */
+    farSettle() {
+        return Math.max(0, _num(TownSchool.config().far.settle, 15));
+    },
+
+    /**
+     * Lettered grown folk of other towns who would come to keep this town's
+     * school, nearest first: [{ id, name, town, q, r, dist, days, travel, settle,
+     * total, lit, age, role, isMaster, onlyMaster }]. Empty when the town keeps
+     * its own schoolmaster.
+     */
+    farCandidates(player, world, settlement) {
+        const C = TownSchool.config();
+        const F = C.far;
+        const folk = settlement && settlement.folk;
+        const at = TownSchool._where(settlement);
+        if (!C.enabled || !F.enabled || !folk || !at || !world) return [];
+        const day = _num(world.day, 1);
+        if (TownSchool.ownMaster(world, folk, day)) return [];
+        const minLit = _num(F.minLiteracy, 60);
+        const skip = _arr(F.skipRoles);
+        const fit = p => p.role !== 'child' && !skip.includes(p.role) && !p.servesTemple && !p.court && !p.office
+            && !(p.job && p.job.employer === 'player') && TownSchool._lettered(p) >= minLit;
+        const settle = TownSchool.farSettle();
+        const found = FarHire.find(world, at.q, at.r, fit, {
+            minAge: _num(F.minAge, 25), maxAge: _num(F.maxAge, 65), candidates: _num(F.candidates, 8), perTown: _num(F.perTown, 2),
+            sort: (a, b) => ((b.p.teaches === 'schoolmaster') - (a.p.teaches === 'schoolmaster')) || TownSchool._lettered(b.p) - TownSchool._lettered(a.p) || a.id - b.id,
+        });
+        return found.map(c => {
+            const isMaster = c.p.teaches === 'schoolmaster';
+            // (the only lettered grown hand there besides them: their town would lose its school)
+            const others = isMaster ? Townsfolk.residents(c.at.folk).filter(x => x !== c.p && x.role !== 'child' && x.role !== 'guard'
+                && Townsfolk.age(x, day) >= 25 && Townsfolk.age(x, day) < 70 && TownSchool._lettered(x) >= 60).length : 1;
+            return { id: c.id, name: c.name, town: c.town, q: c.q, r: c.r, dist: c.dist, days: c.days, travel: c.travel, settle,
+                total: Math.round((c.travel + settle) * 100) / 100, lit: Math.round(TownSchool._lettered(c.p)), age: c.age, role: c.p.role,
+                isMaster, onlyMaster: isMaster && others === 0 };
+        });
+    },
+
+    /**
+     * Send for a schoolmaster from another town (`q,r` their town, `pid` their
+     * id): the road and the settling purse into their purse now; they arrive in
+     * days by distance. → { success, reason?, coming, candidate }
+     */
+    sendForMaster(player, world, settlement, q, r, pid) {
+        const folk = settlement && settlement.folk;
+        const at = TownSchool._where(settlement);
+        if (!folk || !at) return { success: false, reason: 'There is no town here to keep a school.' };
+        const day = _num(world && world.day, 1);
+        const own = TownSchool.ownMaster(world, folk, day);
+        if (own) return { success: false, reason: `${Townsfolk.name(own)} keeps the school already.` };
+        const coming = TownSchool.farComing(player, settlement);
+        if (coming) return { success: false, reason: `${coming.name} is on the way already.` };
+        const c = TownSchool.farCandidates(player, world, settlement).find(x => x.q === q && x.r === r && x.id === pid);
+        if (!c) return { success: false, reason: 'They will not come.' };
+        if (_num(player.gold) < c.total) return { success: false, reason: `Their journey and settling purse come to ${Utils.formatGold(c.total)}g.` };
+        const { at: from, p } = FarHire.person(world, { q, r, pid });
+        if (!p) return { success: false, reason: 'They will not come.' };
+        FarHire.pay(player, from.folk, p, c.total, world);
+        Ledger.record(player, 'schools', -c.total);
+        const rec = FarHire.add(player, FarHire.send(world, c, { q: at.q, r: at.r, name: settlement.name || null }, 'school', { total: c.total, lit: c.lit }));
+        return { success: true, coming: rec, candidate: c };
+    },
+
+    /** Call off the schoolmaster on the way (what was paid is theirs). → { success, name|reason } */
+    callOffMaster(player, world, settlement) {
+        const c = TownSchool.farComing(player, settlement);
+        if (!c) return { success: false, reason: 'No one is on the way.' };
+        FarHire.cancel(player, world, c.key);
+        return { success: true, name: c.name };
+    },
+
+    /** player/farCalls.js: the schoolmaster sent for has come (or not). → a notice */
+    onFarArrive(player, world, rec, arrived) {
+        const town = (rec.to && rec.to.name) || 'the town';
+        if (!arrived || !arrived.p || arrived.home) return { title: '🏫 No schoolmaster', text: `${rec.name} never came to keep the school of ${town}.` };
+        const folk = arrived.folk;
+        const day = _num(world && world.day, 1);
+        const st = TownSchool.state(folk);
+        const cur = Townsfolk.get(folk, st.master);
+        if (cur && cur !== arrived.p) delete cur.teaches;
+        const p = arrived.p;
+        if (typeof p.literacy !== 'number' && _num(rec.lit) > 0) p.literacy = rec.lit;
+        st.master = p.id;
+        p.teaches = 'schoolmaster';
+        st.farMaster = { pid: p.id, d: day, from: rec.from && rec.from.town };
+        return { title: '🏫 A schoolmaster comes', text: `${rec.name} has come from ${(rec.from && rec.from.town) || 'afar'} to keep the school of ${(arrived.s && arrived.s.name) || town}.` };
     },
 
     // ──────────── FOUNDED BY DECREE ────────────
@@ -474,6 +717,7 @@ export const TownSchool = {
         const when = Townsfolk.when(e.d, world);
         const K = TownSchool.config().kinds[e.x] || {};
         if (e.k === 'schooled') return `I learned my letters at ${K.label || 'school'}.`;
+        if (e.k === 'lettered') return `I learned to read and write as a grown ${p.gender === 'female' ? 'woman' : 'man'}, at ${K.label || 'the evening class'}, ${when}. Never too late.`;
         if (e.k === 'sponsored') return `${e.x || 'A patron'} paid for my schooling ${when}. I'll not forget it.`;
         if (e.k === 'sponsoredGrown') return `I'm grown now, and lettered, thanks to ${e.x || 'my patron'}. I owe them everything.`;
         return null;
@@ -483,6 +727,7 @@ export const TownSchool = {
         const when = Townsfolk.when(e.d, world);
         const K = TownSchool.config().kinds[e.x] || {};
         if (e.k === 'schooled') return `Schooled at ${K.label || 'school'}.`;
+        if (e.k === 'lettered') return `Learned to read and write, grown, at ${K.label || 'the evening class'} ${when}.`;
         if (e.k === 'sponsored') return `Schooling paid for by ${e.x || 'a patron'} ${when}.`;
         if (e.k === 'sponsoredGrown') return `Came of age ${when}, loyal to ${e.x || 'their patron'} for the schooling.`;
         return null;

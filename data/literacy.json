@@ -46,6 +46,8 @@
         "practicePerSitting": 0.4,
         "lessons": { "fee": 6, "gain": 7, "cap": 95, "perDay": 1 }
     },
+    "_elsewhere": "Where no one in town can teach you your letters (systems/literacy.js lessonTerms), the nearest of the next towns towns (nearest first) with a schoolmaster or priest is named, with its distance; or send for a schoolmaster (systems/townSchool.js far).",
+    "elsewhere": { "towns": 8 },
     "heirs": { "startAge": 5, "endAge": 16, "home": 2, "literateParent": 3, "tutor": 9, "focus": { "learning": 7, "piety": 4, "diplomacy": 3, "stewardship": 3, "intrigue": 2, "martial": 0 } },
     "endow": {
         "cost": 400,

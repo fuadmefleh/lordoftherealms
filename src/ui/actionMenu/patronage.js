@@ -117,7 +117,7 @@ function clientsTab(player, world, tile) {
             rows.push(row({
                 icon: (Patronage.professions()[cand.profession] || {}).icon || '🎨',
                 name: `${esc(cand.name)} <span style="font-size:11px; font-weight:400; color:#9d937c;">· Take into service</span>`,
-                desc: `${profName(cand.profession)} · skill ${cand.skill} · ${esc(tmp.name || '')} · wants ${esc((amb.name || '').toLowerCase())} · ${Utils.formatGold(cand.stipend)}g/week`,
+                desc: `${profName(cand.profession)}${cand.role ? ` (${esc(cand.role)}${cand.far ? `, of ${esc(cand.from)} — would come ${cand.dist} hexes` : ''})` : ''} · skill ${cand.skill} · ${esc(tmp.name || '')} · wants ${esc((amb.name || '').toLowerCase())} · ${Utils.formatGold(cand.stipend)}g/week`,
                 why: full ? 'You keep as many clients as you can.' : 'Not enough gold',
                 note: esc((Patronage.professions()[cand.profession] || {}).blurb || ''),
                 side: price(fee, player.gold >= fee),

@@ -13,6 +13,10 @@
         "lairSpacing": 9,
         "stabilityLine": 70,
         "candidatePool": 12,
+        "recruit": {
+            "_doc": "Men join a lair out of the poor, lawless towns within radius (each town gives at most share of its people above minPop to one draw; the named among them leave its roster). A man is paid fee gold from the hoard to join, spent in his town. A lair forms only if minFound men would go. growth.* is the band's pull in men a day (recruitDebt, capped at debtCap); the fallen die on their rosters, deserters go home.",
+            "radius": 12, "share": 0.05, "minPop": 40, "fee": 2, "minFound": 8, "debtCap": 10
+        },
         "growth": {
             "base": 0.3,
             "lowStability": 0.4,

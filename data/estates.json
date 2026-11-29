@@ -40,6 +40,9 @@
         "arrearsShare": 0.5, "arrearsForgive": 0.1
     },
 
+    "_tenants": "An estate's tenant households as a roster of their own (systems/estateTenants.js, estate.ten): at most maxHoldings holdings, each a named household and the kin who farm with it (n households; together the estate's households). They come from the estate's town (its peasants taking up land) and go back into it when the land needs fewer hands. Each month the town's market buys the crop they can spare (rent.capacity of the month's crop) out of its purse into theirs; the rent comes out of their purses to the holder (a crown's demesne: no coin, it is in the crown's taxes); short, that holding's arrears. What a holding has over savingsMonths of its rent is spent in the town. More than evictMonths of rent behind, it is put out — its people and purse to the nearest town — and others of the town take up the land. keepLog: who left, and for where, kept on the estate (tenGone).",
+    "tenants": { "enabled": true, "maxHoldings": 12, "savingsMonths": 1, "evictMonths": 4, "keepLog": 6 },
+
     "_press": "Pressing tenants for their arrears (the player's estates): the bailiff collects up to `share` of what is owed (no more than a month's capacity of the crop, nor than the town's coin), once every `everyDays`; it costs `loyalty`. If loyalty falls below riotBelow, a hash roll (riotChance x the shortfall below riotBelow / riotBelow + 0.1, at most riotMax) raises a rent riot: nothing is collected, the town's mood falls, and riotForgive of the arrears are written off. In a good month (no arrears that month) tenants pay back arrearsShare of their spare capacity (the crop above what was due) by collection; the bailiff then writes off arrearsForgive of what is left.",
     "press": { "share": 0.6, "everyDays": 30, "loyalty": 12, "riotBelow": 35, "riotChance": 0.5, "riotMax": 0.9, "riotForgive": 0.25 },
 

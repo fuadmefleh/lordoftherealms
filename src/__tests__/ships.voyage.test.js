@@ -7,6 +7,7 @@ import { DataLoader } from '../core/dataLoader.js';
 import { Utils } from '../core/utils.js';
 import { Hex } from '../core/hex.js';
 import { Ships } from '../systems/ships.js';
+import { SeaWrecks } from '../systems/seaWrecks.js';
 import { Ailments } from '../systems/ailments.js';
 import { Trading, PlayerEconomy } from '../player/playerEconomy.js';
 
@@ -354,6 +355,8 @@ describe('events at sea', () => {
 
     it('answering an event applies its effects and logs it', () => {
         const { w, s, p } = atSea('castaway', { crew: 6 });
+        // (the castaway is a man off a ship sunk in these waters — systems/seaWrecks.js)
+        SeaWrecks.castAdrift(w, Number.isFinite(s.q) ? s.q : p.q, Number.isFinite(s.r) ? s.r : p.r, 1, 'a wreck');
         const ev = Ships.describeVoyageEvent(p);
         expect(ev.title).toBe('A Castaway');
         const res = Ships.resolveVoyageEvent(p, w, 'rescue');

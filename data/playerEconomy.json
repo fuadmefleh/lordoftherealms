@@ -125,6 +125,20 @@
             "requiredSettlement": true,
             "description": "A place for drink, gambling, and gossip. Earns gold daily from patrons. Upkeep: 8g/day"
         },
+        "STABLE": {
+            "id": "stable",
+            "minSettlement": "village",
+            "category": "commerce",
+            "name": "Stable",
+            "icon": "🐴",
+            "cost": 650,
+            "constructionDays": 25,
+            "produces": "gold",
+            "productionRate": 0,
+            "upkeep": 4,
+            "requiredSettlement": true,
+            "description": "A horse dealer's yard: stalls for twelve horses. Buy horses at the livestock market (or breed your own) and keep them here; the town's people who can pay buy them at your asking price, out of their own purses. Upkeep: 4g/day, and fodder for the horses"
+        },
         "GUEST_HOUSE": {
             "id": "guest_house",
             "category": "hospitality",
@@ -939,5 +953,15 @@
         "DRAGONSCALE_ARMOR": { "id": "dragonscale_armor", "name": "Forge Dragonscale Armour", "input": "dragon_scale", "inputQty": 3, "output": "dragonscale_armor", "outputQty": 1, "description": "Rivet dragon scales into a suit of armour." },
         "LAMP_OIL": { "id": "lamp_oil", "name": "Refine Lamp Oil", "input": "oil", "inputQty": 1, "output": "lamp_oil", "outputQty": 2, "description": "Refine rock oil into clean-burning lamp oil." },
         "ELIXIR": { "id": "elixir", "name": "Brew Elixir of Vigor", "input": "rare_herbs", "inputQty": 2, "output": "elixir", "outputQty": 1, "description": "Brew rare herbs into a restorative elixir." }
+    },
+    "_PROPERTY_SALE": "Selling a finished property (player/propertySale.js): price = fair price (cost x level, player/heldProperties.js fairPrice) x condition (1 - wearPerYear per year owned, never below conditionFloor) x the town's demand (its wealth, SettlementMarket.wealthMult, held within demandMin..demandMax); a real buyer pays from their purse (the town itself when its purse holds townReserve x the price); no one able to pay it all, the price falls to the best offer anyone can make from their purse, down to offerFloor of the asking price — below that, no sale. demolish: the crew's wages are labourShare of the fair price (into the town); salvagePer1000 units of each good per 1000g of fair price x salvageShare x condition come back.",
+    "PROPERTY_SALE": {
+        "wearPerYear": 0.04,
+        "conditionFloor": 0.5,
+        "demandMin": 0.7,
+        "demandMax": 1.25,
+        "townReserve": 1.5,
+        "offerFloor": 0.6,
+        "demolish": { "labourShare": 0.05, "salvageShare": 0.5, "salvagePer1000": { "wood": 10, "stone": 6, "iron": 1 } }
     }
 }

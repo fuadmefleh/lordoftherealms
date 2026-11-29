@@ -28,7 +28,9 @@
     "spark": { "_doc": "a 'rebellion' political event (world/worldEvents.js) in a town: agitators stir it (settlement.revoltSpark), fading by half every pressure.spark.halfYears. event: while a timed 'Peasant Rebellion' world event (a realm's collapse) runs in the town.", "amount": 15, "event": 25 },
     "host": {
         "_doc": "the rising's rebel host (a peasant_host world unit). Strength: base + the town's people x perHead x grievance/100, capped; a town that joins adds the same of its own. They go slowly on foot and live off the land.",
-        "base": 10, "perHead": 0.06, "min": 15, "max": 260, "speed": 2, "unitShare": 1
+        "base": 10, "perHead": 0.06, "min": 15, "max": 260, "speed": 2, "unitShare": 1,
+        "_docUnder": "the rebels are the rebel towns' own people, out of their head counts while under arms (rv.under; each town keeps its floor: world/realmMuster.js); men drifting home go back, the slain are dead; when the rising ends the living go home, of a crushed one crushedHome of them",
+        "crushedHome": 0.5
     },
     "march": {
         "_doc": "the rising stays about its first town for gatherDays, burning estates; then, if no one meets it, it marches on the nearest aggrieved town of the realm within reach hexes (grievance >= spreadAt), which joins it, up to maxTowns; then on its lord's seat (the player's holding, the nearest city, or the capital within seatReach). At the seat it besieges for siegeDays, then storms: strength x 0.8-1.3 against the seat's defence. Men drift home: decay a day (x harvestDecay in the harvest season); under dispersAt it melts away; after maxDays it ends of itself.",

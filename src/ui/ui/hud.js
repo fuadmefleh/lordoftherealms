@@ -1410,8 +1410,13 @@ Object.assign(UI.prototype, {
         };
 
         // The expanded Activity Log keeps the history (the right rail no longer repeats it).
+        // (folded away it is not rebuilt — 40 rows a notice re-laid out the page while the day turned;
+        // it is drawn when opened: _setupHudNav)
         const logBody = document.getElementById('activityLogBody');
-        if (logBody) logBody.innerHTML = eventRows(log.slice(-40).reverse());
+        if (logBody && !logBody.classList.contains('collapsed')) {
+            logBody.innerHTML = eventRows(log.slice(-40).reverse());
+            this._logBodySeq = seq;
+        }
 
         // The bar's ticker: the two newest entries on one line.
         const ticker = document.getElementById('activityLogTicker');
@@ -1470,6 +1475,11 @@ Object.assign(UI.prototype, {
                 const body = document.getElementById('activityLogBody');
                 if (body) body.classList.toggle('collapsed');
                 logToggle.classList.toggle('collapsed');
+                // (opened: the rows it skipped while folded)
+                if (body && !body.classList.contains('collapsed') && this._logBodySeq !== (this._notifSeq || (this.notificationLog || []).length)) {
+                    this._lastEventSeq = null;
+                    this.updateEventsPanel();
+                }
             });
         }
 
@@ -1551,7 +1561,7 @@ Object.assign(UI.prototype, {
             ['1 2 3', 'Time speed'], ['I', 'Inventory'], ['M', 'Next map mode'], ['G', 'Next good on the trade map'],
             ['C', 'Centre on yourself'], ['Esc', 'Close the top panel, stop travel, leave a town'],
         ];
-        let html = lede('Click a hex to travel; end each day to let the world move. What you can do in a place is in its action menu; overviews live in the top bar.');
+        let html = lede('Right-click a hex to travel, left-click to look at it; end each day to let the world move. What you can do in a place is in its action menu; overviews live in the top bar.');
         html += rowList(where, 'Where things are');
         html += rowList(keys.map(([k, d]) => ({ icon: '⌨️', name: d, side: `<kbd>${k}</kbd>` })), 'Keys');
         this.showCustomPanel('❓ How to Play', html);

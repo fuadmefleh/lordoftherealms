@@ -26,6 +26,10 @@
 const BUDGET_MS = 8;
 /** Days let pass back to back (ui/timeSkip.js): a larger slice, the wait is the point. */
 const SKIP_BUDGET_MS = 14;
+/** A frame's length at 60 fps, less a margin for the browser's own work (style, paint, GC). */
+const FRAME_MS = 14;
+/** The least a slice takes, however slow the map is to draw (the day must still end). */
+const MIN_BUDGET_MS = 3;
 /** The shield's word shows once a day has taken this long. */
 const LABEL_AFTER_MS = 250;
 /** A hidden page draws no frames: a slice comes by timer then. */
@@ -142,11 +146,20 @@ export const DayTurn = {
             }
             if (typeof opts.onDone === 'function') opts.onDone();
         };
+        // (an ordinary day: only what the frame leaves after drawing the map, game._frameMs from
+        // ui/game/gameLoop.js — drawing plus the day's work in one frame keeps 60 fps; letting days
+        // pass keeps its larger slice, the wait being the point)
+        const fit = opts.mode !== 'skip';
+        const sliceBudget = () => {
+            const drawn = fit && game && Number.isFinite(game._frameMs) ? game._frameMs : 0;
+            return drawn > 0 ? Math.max(MIN_BUDGET_MS, Math.min(budget, FRAME_MS - drawn)) : budget;
+        };
         const slice = () => {
             const s = performance.now();
+            const room = sliceBudget();
             let r = { done: false };
             try {
-                do { r = gen.next(); } while (!r.done && performance.now() - s < budget);
+                do { r = gen.next(); } while (!r.done && performance.now() - s < room);
             } catch (e) {
                 // (endDay's own catch handles a failing system; this is the driver's last guard)
                 console.error('[DayTurn] a step failed', e);

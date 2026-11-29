@@ -30,6 +30,8 @@ import { TownGrowth } from './townGrowth.js';
 const _num = (v, d = 0) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
 const _obj = v => (v && typeof v === 'object' && !Array.isArray(v) ? v : null);
 /** The building type each rebuilt dwelling stands as on the map, in order of preference. */
+/** Dwelling types that may fall back to a narrower tall design where their own will not fit (_designs). */
+const NARROW = new Set(['tenement', 'lodging', 'row', 'townhouse']);
 const DESIGN = { tenement: ['tenement', 'rowhouse'], row: ['rowhouse'], townhouse: ['townhouse', 'rowhouse'], house: ['house'], lodging: ['tenement', 'rowhouse'] };
 
 export const TownRebuilds = {
@@ -55,6 +57,32 @@ export const TownRebuilds = {
         if (!rd.n && !now) return '';
         const all = Math.max(1, Object.values(h.d || {}).reduce((a, b) => a + Math.max(0, _num(b)), 0) + now);
         return `|rd${Math.round(rd.n / all * 200)}:${now ? 1 : 0}`;
+    },
+
+    /**
+     * What the town's plan draws of its dwellings (before its rebuilt houses, the almshouse and its
+     * lots' houses stand): { house, rowhouse, tenement } — the plan's own house, terrace and
+     * tenement designs (no farmsteads).
+     */
+    planCensus(tiles) {
+        const out = { house: 0, rowhouse: 0, tenement: 0 };
+        for (const b of TownMarks._buildings(tiles || [])) {
+            const cb = tiles[b.r][b.q].customBuilding;
+            if (!cb || cb.lotId || cb.redev || cb.almshouse || b.def.style === 'farmstead') continue;
+            const bt = b.def.buildingType || 'house';
+            if (bt in out) out[bt]++;
+        }
+        return out;
+    },
+
+    /**
+     * The town's dwellings brought to the shares its plan draws (TownHousing.notePlan: its founding
+     * tenements and terraces counted, once a plan). Called as the map is laid, before the rebuilt
+     * houses stand (they stand for housing.rd, which the count leaves aside). → the change by type.
+     */
+    notePlan(tiles, settlement) {
+        if (!settlement || !_obj(settlement.housing) || !tiles || !tiles.length) return {};
+        return TownHousing.notePlan(settlement, TownRebuilds.planCensus(tiles));
     },
 
     /** The dwelling type the next rebuilt house on the map stands as: the one its record has fewest of for its share. */
@@ -103,6 +131,18 @@ export const TownRebuilds = {
             const head = list.slice(0, half), tail = list.slice(half);
             const rot = (arr, k) => arr.map((_, i) => arr[(i + k) % arr.length]);
             out.push(...rot(head, head.length ? turn % head.length : 0), ...rot(tail, tail.length ? turn % tail.length : 0));
+        }
+        // Where none of those fits the old house's ground, a narrower tall one before giving up: a
+        // townhouse or a narrow row house of five columns or fewer, the tallest first
+        if (NARROW.has(type)) {
+            const have = new Set(out.map(d => d.id));
+            const w = d => d.bounds.maxCol - d.bounds.minCol + 1, h = d => d.bounds.maxRow - d.bounds.minRow + 1;
+            const pool = [...(culture ? CustomBuildings.getByCulture(culture, 'house') : []), ...CustomBuildings.getByType('house').filter(d => !d.culture)]
+                .filter(d => d && d.meta && d.bounds && d.bounds.maxRow <= 0 && !have.has(d.id) && w(d) <= 5 && h(d) >= 6
+                    && (/townhouse/.test(d.id) || d.style === 'row' || d.style === 'townhouse'));
+            pool.sort((a, z) => h(z) - h(a) || w(a) - w(z) || (a.id < z.id ? -1 : a.id > z.id ? 1 : 0));
+            const k = pool.length ? Math.floor(markHash(key, 'rd', type, 'narrow') * Math.min(4, pool.length)) : 0;
+            out.push(...pool.slice(k), ...pool.slice(0, k));
         }
         return out;
     },

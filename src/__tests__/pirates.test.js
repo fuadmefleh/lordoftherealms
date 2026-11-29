@@ -131,10 +131,18 @@ describe('hunting pirates', () => {
         const cap = Pirates.ensure(game.player, game.world).captains[0];
         const after = winBoarding(battleWith(cap));
         expect(cap.status).toBe('taken');
+        // (the ransom is their own people's coin: nothing put by at the haven, no one pays)
+        const st = Pirates.state(game.player);
+        const h = Pirates.haven(game.player, cap.havenId);
+        for (const c of st.captains) if (c.havenId === cap.havenId) c.loot = 0;
+        h.band = null;
+        expect(Pirates.act(game.player, game.world, after, 'ransom').invalid).toBe(true);
+        h.band = { crew: 0, ships: 0, hold: {}, loot: 5000 };
         const gold = game.player.gold;
         const out = Pirates.act(game.player, game.world, after, 'ransom');
         expect(out.state.phase).toBe('aftermath_ship');
         expect(game.player.gold).toBeGreaterThan(gold);
+        expect(game.player.gold - gold).toBe(5000 - h.band.loot);
         expect(cap.status).toBe('at_large');
         expect(cap.ransomed).toBe(1);
         expect(Pirates.haven(game.player, cap.havenId).known).toBe(true);
@@ -285,6 +293,10 @@ describe('grudges, havens and the sea log', () => {
         expect(PlayerActions.getAvailableActions(game.player, tile, game.world).some(a => a.type === 'raid_haven')).toBe(true);
         let state = Pirates.startHavenRaid(game.player, game.world);
         state = { ...state, enemy: { ...state.enemy, strength: 3, str0: 3 } };
+        // (the hoard is the bands' own: what the men of a hanged captain left here, and the takings of those who sail from it)
+        h.band = { crew: 6, ships: 0, hold: { spices: 3 }, loot: 120 };
+        const held = () => (h.band ? h.band.loot : 0) + st.captains.filter(c => c.havenId === h.id).reduce((a, c) => a + (c.loot || 0), 0);
+        const before = held();
         const gold = game.player.gold;
         let out = null;
         for (let i = 0; i < 40; i++) {
@@ -294,6 +306,10 @@ describe('grudges, havens and the sea log', () => {
         }
         expect(out.notification.title).toContain('Haven Raided');
         expect(game.player.gold).toBeGreaterThan(gold);
+        // (every coin out of the bands' takings, none from the sea's keeping)
+        expect(game.player.gold - gold).toBeCloseTo(before - held(), 2);
+        expect(ship.cargo.spices || 0).toBeGreaterThan(0);
+        expect((ship.cargo.spices || 0) + (h.band.hold.spices || 0)).toBe(3);
         expect(h.raidedDay).toBe(game.world.day);
         expect(Pirates.havenNear(game.player, game.world)).toBeNull();
     });

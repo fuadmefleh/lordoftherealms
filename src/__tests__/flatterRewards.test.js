@@ -57,7 +57,7 @@ describe('flatter rewards', () => {
         expect(Object.values(tiles).some(t => t.explored)).toBe(true);
     });
 
-    it('rewards flattery only once per NPC, and gossip lines give nothing', () => {
+    it('rewards flattery only once per NPC; a promised place the world lacks is said, not given', () => {
         const p = player();
         const kid = { type: 'child' };
         Utils.setSeed(2);
@@ -65,7 +65,12 @@ describe('flatter rewards', () => {
         const gold = p.gold;
         expect(NpcDisposition.flatterReward(kid, 1, { player: p })).toBeNull();
         expect(p.gold).toBe(gold);
-        expect(NpcDisposition.flatterReward({ type: 'guard' }, 0, { player: p })).toBeNull();
+        // (the guard would name the outlaws close by — there are none, so they say so and give nothing)
+        const none = NpcDisposition.flatterReward({ type: 'guard' }, 0, { player: p });
+        expect(none.kind).toBe('none');
+        expect(none.summary).toBeNull();
+        expect(typeof none.line).toBe('string');
+        expect(p.gold).toBe(gold);
     });
 
     it('a dialog type override picks the table (villager fallback)', () => {

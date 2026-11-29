@@ -37,6 +37,10 @@
 //                the granary barred with a guard at its door, empty baskets and
 //                crates tipped about the square;
 //                a realm under the ban: the temple's doors boarded shut.
+//   THE DOLE     on an almshouse's dole days (systems/townWorld.js dole) the poor
+//                queue at its door in the dole hours, its keeper on the step;
+//                his row gives to the almshouse (the People panel's poor card, or
+//                a few coins into its box at once: systems/townPoor.js give).
 //   NEWS         the proclamations come to the town (systems/heralds.js) are
 //                what the town crier cries (world/innerMap/townScenes.js reads
 //                InnerMap._townCry), a handbell in his hand; ask him for the
@@ -70,6 +74,7 @@ import { PlagueArt } from './plagueArt.js';
 import { ActionMenu } from './actionMenu.js';
 import { esc, lede, rowList } from './actionMenu/uiKit.js';
 import { Economy } from '../world/economy.js';
+import { TownPoor } from '../systems/townPoor.js';
 import { TownWorldSound } from './townWorldSound.js';
 import { InnerMapCarts } from './innerMapCarts.js';
 
@@ -84,6 +89,8 @@ const STALL_IDS = ['tp_stall', 'tp_tent_market', 'tp_tent_market_crates', 'tp_te
 const GRANARY_TYPES = ['granary', 'mill', 'warehouse'];
 const _beat = { beat: 'ready', frame: -1, cycle: 0, u: 0, late: false };   // (TownWorld.drillBeat writes into it each frame)
 const MALE = 'Clothing/Masculine, Thin';
+// What the almshouse's keeper's quick row gives to its box
+const DOLE_GIFT = 10;
 
 function _now() {
     return (typeof performance !== 'undefined' && performance.now) ? performance.now() : Date.now();
@@ -206,6 +213,8 @@ export const InnerMapTownWorld = {
     _drillCall: '',         // the beat last called, and in which cycle
     _drillCycle: -1,
     _queue: [],             // the bread line's spots: [{ q, r, facing }], the head first
+    _doleQueue: [],         // the dole line's spots at the almshouse door: [{ q, r, facing }], the head first
+    _doleKeeper: null,      // where the almshouse's keeper stands: { q, r, facing } (its doorstep)
     _granaries: [],         // granaries barred in the famine: [building]
     _baskets: [],           // empty baskets and crates on the square: [{ q, r, k }]
     _train: [],             // the host's supply wagons on the map (InnerMapCarts convoys)
@@ -246,6 +255,8 @@ export const InnerMapTownWorld = {
         this._sergeant = null;
         this._drillStep = false;
         this._queue = [];
+        this._doleQueue = [];
+        this._doleKeeper = null;
         this._granaries = [];
         this._baskets = [];
         this._train = [];
@@ -354,12 +365,24 @@ export const InnerMapTownWorld = {
         // The famine's signs in every era: the bread line, the square's empty baskets
         this._queue = v.famine && v.breadLine ? this._breadLine(A, blds, v.breadLine) : [];
         this._baskets = v.famine && v.baskets ? this._basketSpots(A, blds, v.baskets) : [];
+        // The dole day: the line at the almshouse's door, its keeper on the step
+        this._doleQueue = [];
+        this._doleKeeper = null;
+        const alms = v.dole ? blds.find(b => b && b.type === 'almshouse') : null;
+        if (alms) {
+            const line = this._breadLine(A, blds, v.dole.line + 1, alms, new Set(this._queue.map(x => `${x.q},${x.r}`)));
+            if (line.length >= 2) { this._doleKeeper = line[0]; this._doleQueue = line.slice(1); }
+        }
         this._grumbled = 0;
     },
 
-    /** The door the hungry queue at: the bakery's, else the granary's, the market's; else the square's heart. */
-    _breadLine(A, blds, n) {
-        const pick = blds.find(b => b && b.type === 'bakery') || this._granaries[0] || blds.find(b => b && b.type === 'marketplace') || null;
+    /**
+     * The door the hungry queue at: the bakery's, else the granary's, the market's; else the square's heart.
+     * `at`: this building's door instead (the almshouse's on a dole day) — its first spot the keeper's,
+     * on the doorstep facing the line; `avoid`: cells another line holds.
+     */
+    _breadLine(A, blds, n, at = null, avoid = null) {
+        const pick = at || blds.find(b => b && b.type === 'bakery') || this._granaries[0] || blds.find(b => b && b.type === 'marketplace') || null;
         const door = pick && InnerMap._findPassableAdjacentTile ? InnerMap._findPassableAdjacentTile(pick.q, pick.r) : null;
         // (away from the door, the way it opens; round anything in the way)
         let dq = 0, dr = 1;
@@ -367,15 +390,17 @@ export const InnerMapTownWorld = {
             const ddq = door.q - pick.q, ddr = door.r - pick.r;
             if (Math.abs(ddq) > Math.abs(ddr)) { dq = Math.sign(ddq); dr = 0; } else { dq = 0; dr = Math.sign(ddr) || 1; }
         }
-        const start = door || this._near(A.center.q, A.center.r, 3);
+        const start = door || (at ? null : this._near(A.center.q, A.center.r, 3));
         if (!start) return [];
         const out = [];
-        const taken = new Set([`${start.q},${start.r}`]);
+        const taken = new Set([`${start.q},${start.r}`, ...(avoid || [])]);
         // (no one queues in another building's doorway)
         for (const b of blds) { const d = b && InnerMap._findPassableAdjacentTile ? InnerMap._findPassableAdjacentTile(b.q, b.r) : null; if (d) taken.add(`${d.q},${d.r}`); }
         let cur = start;
-        // (at a door barred in the famine the head of the line stands on its step, facing it)
-        if (door && pick.type !== 'marketplace' && n > 0) out.push({ q: door.q, r: door.r, facing: InnerMapCharacters.getDirection(-dq, -dr) });
+        // (at a door barred in the famine the head of the line stands on its step, facing it;
+        // at the almshouse its keeper stands there, facing the line)
+        if (door && at && n > 0) out.push({ q: door.q, r: door.r, facing: InnerMapCharacters.getDirection(dq, dr) });
+        else if (door && pick.type !== 'marketplace' && n > 0) out.push({ q: door.q, r: door.r, facing: InnerMapCharacters.getDirection(-dq, -dr) });
         for (let i = out.length; i < n; i++) {
             let next = null;
             for (const [sq, sr] of [[dq, dr], [dr, dq], [-dr, -dq]]) {
@@ -704,6 +729,11 @@ export const InnerMapTownWorld = {
             add('queue', Math.min(8, this._queue.length), { role: TownWorld.name('queue') });
             if (v.kingdomId != null) add('granary_guard', this._granaries.length, { kingdomId: v.kingdomId, role: TownWorld.name('granary_guard') });
         }
+        // The dole day, in the dole hours: the keeper on the almshouse's step, the poor in line before him
+        if (v.dole && this._doleKeeper && TownWorld.inHours(this._hour(), v.dole.hours)) {
+            add('alms_keeper', 1, { role: TownWorld.name('alms_keeper') });
+            add('dole', Math.min(8, this._doleQueue.length), { role: TownWorld.name('dole') });
+        }
         return out;
     },
 
@@ -742,7 +772,7 @@ export const InnerMapTownWorld = {
     },
 
     _fallbackPreset(w, id) {
-        const type = w.kind === 'beggar' ? 'beggar' : w.kind === 'preacher' || w.kind === 'inquisitor' || w.kind === 'clerk' ? 'priest' : w.kind === 'messenger' || w.kind === 'petitioner' || w.kind === 'queue' || w.kind === 'teamster' ? 'villager' : 'guard';
+        const type = w.kind === 'beggar' || w.kind === 'dole' ? 'beggar' : w.kind === 'preacher' || w.kind === 'inquisitor' || w.kind === 'clerk' || w.kind === 'alms_keeper' ? 'priest' : w.kind === 'messenger' || w.kind === 'petitioner' || w.kind === 'queue' || w.kind === 'teamster' ? 'villager' : 'guard';
         return InnerMapCharacters.getPresetForNPC(type, id) || null;
     },
 
@@ -770,7 +800,7 @@ export const InnerMapTownWorld = {
         const id = ID_BASE + (npcs.reduce((m, n) => Math.max(m, _num(n.id)), 0) % 100000) + 1;
         let x = _hash32(`${this._townKey}|${w.key}|${this._day}`);
         const rng = () => { x = (Math.imul(x, 1664525) + 1013904223) >>> 0; return x / 4294967296; };
-        const type = w.kind === 'beggar' || w.kind === 'beggar_up' ? 'beggar' : w.kind === 'preacher' || w.kind === 'inquisitor' || w.kind === 'clerk' ? 'priest' : w.kind === 'soldier' || w.kind === 'garrison' || w.kind === 'muster' || w.kind === 'granary_guard' ? 'guard' : 'villager';
+        const type = w.kind === 'beggar' || w.kind === 'beggar_up' || w.kind === 'dole' ? 'beggar' : w.kind === 'preacher' || w.kind === 'inquisitor' || w.kind === 'clerk' || w.kind === 'alms_keeper' ? 'priest' : w.kind === 'soldier' || w.kind === 'garrison' || w.kind === 'muster' || w.kind === 'granary_guard' ? 'guard' : 'villager';
         const npc = InnerMap._makeNpc(type, id, rng) || InnerMap._makeNpc('villager', id, rng);
         if (!npc) return null;
         // Where they come in: the crusaders and callers at a gate; the rest at their place
@@ -863,6 +893,18 @@ export const InnerMapTownWorld = {
                 base = sq[0];
                 break;
             }
+            case 'dole': {
+                // (their place in the line at the almshouse's door)
+                const q = this._doleQueue[w.i];
+                if (q) return { q: q.q, r: q.r };
+                base = sq[0];
+                break;
+            }
+            case 'alms_keeper':
+                // (on the almshouse's doorstep)
+                if (this._doleKeeper) return { q: this._doleKeeper.q, r: this._doleKeeper.r };
+                base = sq[0];
+                break;
             case 'granary_guard': {
                 // beside the barred granary's door, not in it
                 const d = door(this._granaries[w.i]);
@@ -937,6 +979,16 @@ export const InnerMapTownWorld = {
                     // In line at the barred door, facing the one ahead; the head now and then calls out
                     this._keep(npc, tw.home, { type: 'queue', icon: '🍞', label: 'Waiting for bread', anim: 'idle', quiet: true }, near && tw.i < 2, 'bread_line', 16, tokens);
                     if (this._at(npc, tw.home) && this._queue[tw.i]) npc.facing = this._queue[tw.i].facing;
+                    break;
+                case 'dole':
+                    // In line at the almshouse door, facing the one ahead (the head, the keeper)
+                    this._keep(npc, tw.home, { type: 'queue', icon: '🥣', label: 'Waiting for the dole', anim: 'idle', quiet: true }, near && tw.i < 2, 'dole_line', 18, tokens);
+                    if (this._at(npc, tw.home) && this._doleQueue[tw.i]) npc.facing = this._doleQueue[tw.i].facing;
+                    break;
+                case 'alms_keeper':
+                    // On the step, facing the line, handing out the bread and the pottage
+                    this._keep(npc, tw.home, { type: 'dole', icon: '🥣', label: 'Giving out the dole', anim: 'emotes', quiet: true }, near, 'alms_keeper', 14, tokens);
+                    if (this._at(npc, tw.home) && this._doleKeeper) npc.facing = this._doleKeeper.facing;
                     break;
                 case 'granary_guard':
                     this._keep(npc, tw.home, { type: 'post', icon: '🛡️', label: 'Guarding the granary', anim: 'ready', quiet: true }, near, 'granary_guard', 18, tokens);
@@ -1411,9 +1463,15 @@ export const InnerMapTownWorld = {
                 out.push({ type: 'action', action: 'tw_letter', label: 'Take the Letter', icon: '✉️', desc: 'Read what has come for you', npc });
             } else if (tw.kind === 'petitioner') {
                 out.push({ type: 'action', action: 'tw_petition', label: 'Hear the Petitioner', icon: '📜', desc: 'The petitions waiting on your judgement', npc });
-            } else if (tw.kind === 'beggar_up' || tw.kind === 'beggar') {
+            } else if (tw.kind === 'alms_keeper') {
+                // The almshouse's keeper: give to its box (a few coins now, or the poor card's gifts)
+                const gift = DOLE_GIFT;
+                const can = _num(game.player && game.player.gold) >= gift;
+                out.push({ type: can ? 'action' : 'disabled', action: 'tw_dole_gift', label: `Give ${gift}g to the Dole`, icon: '🥣', desc: can ? 'Into the almshouse\'s poor box: bread and pottage for those in line' : 'Your purse is too light', npc, gift });
+                out.push({ type: 'action', action: 'tw_dole', label: 'Give Alms to the Almshouse', icon: '🏚️', desc: 'Its poor box, what it has given out, and how the town\'s poor get by', npc });
+            } else if (tw.kind === 'beggar_up' || tw.kind === 'beggar' || tw.kind === 'dole') {
                 const can = _num(game.player && game.player.gold) >= 1;
-                out.push({ type: can ? 'action' : 'disabled', action: 'tw_alms', label: 'Give a Coin', icon: '🪙', desc: can ? 'One gold for bread: it goes into the town\'s market' : 'Your purse is empty', npc });
+                out.push({ type: can ? 'action' : 'disabled', action: 'tw_alms', label: 'Give a Coin', icon: '💰', desc: can ? 'One gold for bread: it goes into the town\'s market' : 'Your purse is empty', npc });
             } else if (tw.kind === 'soldier' || tw.kind === 'garrison' || tw.kind === 'muster' || tw.kind === 'wounded' || tw.kind === 'crusader') {
                 out.push({ type: 'action', action: 'tw_ask', label: `Ask the ${tw.kind === 'crusader' ? 'Crusader' : tw.kind === 'wounded' ? 'Wounded Man' : 'Soldier'} the News`, icon: '💬', desc: 'What the men say of the war', npc });
             }
@@ -1467,6 +1525,24 @@ export const InnerMapTownWorld = {
                 if (npc) this._bark(npc, 'Bless you! Bless you!', 3);
                 done();
                 if (game.ui.updateStats) game.ui.updateStats(p, game.world);
+                break;
+            }
+            case 'tw_dole_gift': {
+                // (real coin into the almshouse's box: systems/townPoor.js give)
+                const s = InnerMap._currentWorldTileRef && InnerMap._currentWorldTileRef.settlement;
+                const r = s ? TownPoor.give(game.player, game.world, s, _num(item.gift, DOLE_GIFT)) : null;
+                if (r && r.success) {
+                    if (npc) this._bark(npc, TownWorld.line('alms_keeper', `${Math.floor(this._clock)}`, tokens) || 'God bless you.', 4);
+                    if (game.ui && game.ui.showNotification) game.ui.showNotification('🥣 The Dole', r.text, 'success');
+                    if (game.ui && game.ui.updateStats) game.ui.updateStats(game.player, game.world);
+                } else if (r && game.ui && game.ui.showNotification) game.ui.showNotification('🥣 The Dole', r.reason, 'warning');
+                break;
+            }
+            case 'tw_dole': {
+                // The almshouse's box and the town's poor (the People panel's poor card, ui/actionMenu/townPoor.js)
+                if (npc) this._bark(npc, TownWorld.line('alms_keeper', `${Math.floor(this._clock)}|k`, tokens), 4);
+                const t = game.world.getTile(game.player.q, game.player.r);
+                if (t && t.settlement && typeof ActionMenu.showTownPeople === 'function') ActionMenu.showTownPeople(game, t, game.player.q, game.player.r);
                 break;
             }
             case 'tw_ask': {

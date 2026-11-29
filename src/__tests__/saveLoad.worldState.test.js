@@ -202,3 +202,14 @@ describe('deterministic ids', () => {
         for (const id of a.filter(Boolean)) expect(id).toMatch(/^char_\d+$/);
     });
 });
+
+describe('save/load keeps the map units\' crews\' books', () => {
+    it('world.unitCrews (the fallen, the returned, the settled) comes back; an older save starts afresh', () => {
+        let game = newGame(4242);
+        game.world.unitCrews = { fallen: 12, returned: 340, settled: 57 };
+        game = roundTrip(game);
+        expect(game.world.unitCrews).toEqual({ fallen: 12, returned: 340, settled: 57 });
+        const old = reload(game, (data) => { delete data.world.unitCrews; });
+        expect(old.world.unitCrews == null || (old.world.unitCrews.fallen === 0 && old.world.unitCrews.settled === 0)).toBe(true);
+    });
+});

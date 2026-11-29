@@ -13,6 +13,8 @@ import { coinGame, measure, coinTowns, standIn } from './playtest/coinCheck.js';
 import { StreetCrime } from '../systems/streetCrime.js';
 import { SoulPact } from '../systems/soulPact.js';
 import { RiverFlotsam } from '../systems/riverFlotsam.js';
+import { MoneySupply } from '../world/moneySupply.js';
+import { SeaWrecks } from '../systems/seaWrecks.js';
 import { Rivals } from '../systems/rivals.js';
 import { RivalHouses } from '../systems/rivalHouses.js';
 import { Schemes } from '../systems/schemes.js';
@@ -86,12 +88,15 @@ describe('systems r–s move real coin', () => {
         expect(Math.abs(red.unbooked)).toBeLessThan(TOL);
     });
 
-    it('a purse fished out of a river is booked as found', () => {
+    it('a purse fished out of a river holds coin the waters were given, never more', () => {
         standIn(P(), towns[0]);
+        const ms = MoneySupply.state(W());
+        ms.sea = 10;
         const m = measure(W(), P(), () => RiverFlotsam.receive(W(), P(), { itemId: 'driftwood', qty: 1, coins: 23 }));
         if (m.result.ok) {
-            expect(m.result.coins).toBe(23);
-            expect(m.delta).toBeCloseTo(23, 6);
+            expect(m.result.coins).toBe(10);
+            expect(m.delta).toBeCloseTo(0, 6);
+            expect(ms.sea).toBeCloseTo(0, 6);
         }
         expect(Math.abs(m.unbooked)).toBeLessThan(TOL);
     });
@@ -161,7 +166,7 @@ describe('systems r–s move real coin', () => {
         expect(Math.abs(raise.unbooked)).toBeLessThan(TOL);
     });
 
-    it("a ship's sailors, wages, repairs and sale are paid by and into the port's purse; a sea find is booked", () => {
+    it("a ship's sailors, wages, repairs and sale are paid by and into the port's purse; a sea find is coin out of the water", () => {
         const port = towns.find(x => Ships.isPortTile(W(), x.q, x.r));
         expect(port).toBeTruthy();
         standIn(P(), port);
@@ -176,8 +181,13 @@ describe('systems r–s move real coin', () => {
         const repair = measure(W(), P(), () => Ships.repairShip(P(), ship.id, W()));
         expect(repair.result.success).toBe(true);
         expect(Math.abs(repair.unbooked)).toBeLessThan(TOL);
+        // (a sea find is coin that went down in these waters: some lies here)
+        SeaWrecks.sinkCoin(W(), ship.q, ship.r, 100);
+        const g0 = P().gold;
         const find = measure(W(), P(), () => Ships._applyReward(P(), { gold: [40, 60] }, ship, W()));
-        expect(find.delta).toBeGreaterThan(0);
+        // (moved out of the water into the purse: the world's coin unchanged)
+        expect(P().gold).toBeGreaterThan(g0);
+        expect(find.delta).toBeCloseTo(0, 6);
         expect(Math.abs(find.unbooked)).toBeLessThan(TOL);
         const sale = measure(W(), P(), () => Ships.sellShip(P(), ship.id, W()));
         expect(sale.result.success).toBe(true);

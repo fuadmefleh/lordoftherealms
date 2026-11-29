@@ -1,0 +1,18 @@
+{
+    "_doc": "Evening company (src/player/eveningCompany.js). After self-care and the standing order, an hour or two of the day's spare points go on the people in the character's life — every End Turn, and so every day of a Wait: the spouse, children at home (systems/raising.js time together, its own yearly limit), kin and friends who live in the town you stand in, the court, a courtship already begun, and now and then a new face in a town where you know few. Ties kept up stop cooling and slowly grow, but evenings alone never lift one past 'cap' nor carry a courtship past 'courtship.cap' (the proposal is the player's). Setting (the Wait panel): all / kin / off.",
+    "enabled": true,
+    "ap": 1,
+    "maxVisits": 2,
+    "cap": 70,
+    "gain": { "_comment": "Regard (relationship score) an evening earns, before the person's temper (npcPersonalities friendModifier) and your charisma (±5% a point from 5).", "min": 1, "max": 3 },
+    "badChance": 0.06,
+    "badLoss": { "min": 1, "max": 3 },
+    "needs": { "social": 10, "fun": 4 },
+    "spouse": { "affection": { "min": 1, "max": 2 }, "score": { "min": 0, "max": 1 }, "needs": { "social": 14, "fun": 4, "comfort": 4 } },
+    "courtship": { "_comment": "Only someone you are already courting (rel.romantic), never while married. cap: affection evenings alone can reach (data/relationships.json courtingStages: flirting at 30, courting at 50).", "affection": { "min": 1, "max": 3 }, "cap": 45 },
+    "child": { "_comment": "systems/raising.js activities an evening may use (none with a risk).", "activities": ["tales", "riddles", "maps", "chapel", "ledgers", "petitions", "spar"], "needs": { "social": 8, "fun": 6 } },
+    "meet": { "_comment": "In a town where you know fewer than knownBelow people, the chance an evening makes a new acquaintance.", "knownBelow": 3, "chance": 0.3, "gain": { "min": 2, "max": 4 } },
+    "knownAt": 10,
+    "staleDays": 30,
+    "priority": { "spouse": 3, "child": 2.6, "courtship": 1.6, "court": 1.1, "friend": 1, "meet": 0.6 }
+}

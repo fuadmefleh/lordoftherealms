@@ -16,6 +16,7 @@ import { Illness } from '../systems/illness.js';
 import { Plague } from '../systems/plague.js';
 import { Underworld } from '../systems/underworld.js';
 import { Economy } from '../world/economy.js';
+import { SettlementMarket } from '../world/settlementMarket.js';
 
 beforeAll(() => {
     DataLoader._gamedata = JSON.parse(fs.readFileSync(path.resolve(__dirname, '../../data/gamedata.json'), 'utf-8'));
@@ -247,11 +248,15 @@ describe('Plague — the player in a sick town', () => {
         const dead = Townsfolk.residents(a.folk).slice(0, 2);
         for (const p of dead) { p.died = world.day - 1; p.purse = 30; }
         const me = player();
+        SettlementMarket.ensure(a);
+        const stock0 = { ...a.market.stock };
         const res = Plague.lootHouse(me, world, a, '14,14', dead, () => 0.01);
         expect(res.success).toBe(true);
         expect(res.gold).toBe(60);
         expect(dead.every(p => p.purse === 0)).toBe(true);
         expect(Object.keys(res.items).length).toBeGreaterThan(0);
+        // The goods are the town's own, out of its stores: nothing from nowhere
+        for (const [id, n] of Object.entries(res.items)) expect(stock0[id] - SettlementMarket.stock(a, id)).toBeCloseTo(n, 5);
         expect(res.seen).toBe(true);
         expect(Underworld.ensure(me).charges.some(c => c.crime === 'burglary')).toBe(true);
         expect(Plague.lootHouse(me, world, a, '14,14', dead, () => 0.5).success).toBe(false);

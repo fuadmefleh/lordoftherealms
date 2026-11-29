@@ -76,10 +76,26 @@ const _byBuildingTag = new Map();
 const _unbound    = [];
 
 let _loaded = false;
+// the gamedata the defs were registered from (loadDefs / loadAll), or null
+let _defsFrom = null;
 
 export const CustomObjects = {
 
+    /** Objects and their sheets in hand (the street map can be drawn). */
     isLoaded() { return _loaded; },
+
+    /**
+     * The object defs in hand (their sheets or not): enough to lay a town out —
+     * a survey of its room (world/innerMap/arrivalCamp.js surveyGrowth), the soak
+     * harness, a town's map before its first visit. loadDefs makes them so.
+     */
+    defsReady() { return _loaded || _defsFrom != null; },
+
+    /** Register the object defs from the loaded gamedata now, without their sheets (synchronous). → defsReady() */
+    loadDefs() {
+        if (!_loaded && DataLoader._gamedata) CustomObjects.loadAll({ defsOnly: true });
+        return CustomObjects.defsReady();
+    },
 
     /** Clear all registered defs and images so loadAll() can rebuild from fresh gamedata. */
     reset() {
@@ -89,6 +105,7 @@ export const CustomObjects = {
         _byBuildingTag.clear();
         _unbound.length = 0;
         _loaded = false;
+        _defsFrom = null;
     },
 
     // ── Loading ────────────────────────────────────────────────
@@ -98,8 +115,10 @@ export const CustomObjects = {
      * Reads from the flat `objects` array in gamedata, or falls back to
      * legacy `custom_objects` nested format.
      * Returns a Promise that resolves when all images are ready.
+     * opts.defsOnly: register the defs and stop (no sheets loaded; loadDefs).
+     * The defs are registered once per gamedata; a later call loads the sheets.
      */
-    loadAll() {
+    loadAll(opts = {}) {
         // ── shared object registration ──────────────────────────────────
         function registerObj(obj) {
             const fullDef = { ...obj, sheetName: null, sheetPath: null, tileW: 32, tileH: 32 };
@@ -189,45 +208,52 @@ export const CustomObjects = {
         }
 
         if (typeof DataLoader !== 'undefined' && DataLoader._gamedata) {
-            // ── New flat format: gamedata.objects = [...]  ────────────
-            const arr = DataLoader._gamedata.objects;
-            if (Array.isArray(arr)) {
-                for (const obj of arr) registerObj(obj);
-            }
-            // Town props — wells, stalls, fences, fields (world/townProps.js)
-            for (const obj of TownProps.defs()) registerObj(obj);
-            // Grave markers, tombs, the crypt, the rail, ossuary and bone mill (world/graveArt.js)
-            for (const obj of GraveArt.defs()) registerObj(obj);
-            // A town's walls: palisade and stone pieces, its towers (world/townWalls.js)
-            for (const obj of TownWalls.defs()) registerObj(obj);
-            // The LPC ships, as the artist composed them (world/shipHulls.js)
-            for (const obj of ShipHulls.defs()) registerObj(obj);
+            const gd = DataLoader._gamedata;
+            if (_defsFrom !== gd) {
+                // (registered from older gamedata since replaced: those defs go first)
+                if (_defsFrom) { _defs.clear(); _byTerrain.clear(); _byBuildingTag.clear(); _unbound.length = 0; }
+                _defsFrom = gd;
+                // ── New flat format: gamedata.objects = [...]  ────────────
+                const arr = DataLoader._gamedata.objects;
+                if (Array.isArray(arr)) {
+                    for (const obj of arr) registerObj(obj);
+                }
+                // Town props — wells, stalls, fences, fields (world/townProps.js)
+                for (const obj of TownProps.defs()) registerObj(obj);
+                // Grave markers, tombs, the crypt, the rail, ossuary and bone mill (world/graveArt.js)
+                for (const obj of GraveArt.defs()) registerObj(obj);
+                // A town's walls: palisade and stone pieces, its towers (world/townWalls.js)
+                for (const obj of TownWalls.defs()) registerObj(obj);
+                // The LPC ships, as the artist composed them (world/shipHulls.js)
+                for (const obj of ShipHulls.defs()) registerObj(obj);
 
-            // ── Apply buildingTag overrides from interior editor ──────
-            // taggedObjects is an array of { id, buildingTags } patches
-            const taggedObjects = DataLoader._gamedata.taggedObjects;
-            if (Array.isArray(taggedObjects)) {
-                for (const patch of taggedObjects) {
-                    const def = _defs.get(patch.id);
-                    if (def && Array.isArray(patch.buildingTags)) {
-                        def.buildingTags = patch.buildingTags;
-                        for (const tag of patch.buildingTags) {
-                            if (!_byBuildingTag.has(tag)) _byBuildingTag.set(tag, []);
-                            if (!_byBuildingTag.get(tag).includes(def)) _byBuildingTag.get(tag).push(def);
+                // ── Apply buildingTag overrides from interior editor ──────
+                // taggedObjects is an array of { id, buildingTags } patches
+                const taggedObjects = DataLoader._gamedata.taggedObjects;
+                if (Array.isArray(taggedObjects)) {
+                    for (const patch of taggedObjects) {
+                        const def = _defs.get(patch.id);
+                        if (def && Array.isArray(patch.buildingTags)) {
+                            def.buildingTags = patch.buildingTags;
+                            for (const tag of patch.buildingTags) {
+                                if (!_byBuildingTag.has(tag)) _byBuildingTag.set(tag, []);
+                                if (!_byBuildingTag.get(tag).includes(def)) _byBuildingTag.get(tag).push(def);
+                            }
                         }
                     }
                 }
-            }
 
-            // ── Legacy nested format (custom_objects.manifest/files) ──
-            if (!arr && DataLoader._gamedata.custom_objects) {
-                const co = DataLoader._gamedata.custom_objects;
-                const manifest = co.manifest || {};
-                const files = co.files || {};
-                for (const filename of (manifest.files || Object.keys(files))) {
-                    processData(files[filename]);
+                // ── Legacy nested format (custom_objects.manifest/files) ──
+                if (!arr && DataLoader._gamedata.custom_objects) {
+                    const co = DataLoader._gamedata.custom_objects;
+                    const manifest = co.manifest || {};
+                    const files = co.files || {};
+                    for (const filename of (manifest.files || Object.keys(files))) {
+                        processData(files[filename]);
+                    }
                 }
             }
+            if (opts && opts.defsOnly) return Promise.resolve();
 
             return loadImages().catch(err => {
                 console.warn('Objects: image load error —', err);

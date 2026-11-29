@@ -11,6 +11,13 @@
 //             ambition), their news (their own doings, in their own words),
 //             their family, another House (their regard for it), what they
 //             think of you (and why), their passion.
+//   Follow-ups  an answer can lead on: a grievance → "What would settle
+//             it?" (settle: a blood price, an apology before their people,
+//             a blow against their enemy, a duel, or what they want); an
+//             ambition → the offer that serves it (a loan, a word at court,
+//             an estate); their heir → a match; a hated House → a blow
+//             against it. Each follow-up is shown only when the offer
+//             behind it is really open, and opens that offer.
 //   Acts      parley, a gift, flattery, a threat (your army against their
 //             retinue), an insult, pressing a refused debt.
 //   Offers    they make their own, from what they want and how they stand:
@@ -19,12 +26,15 @@
 //             against a House they hate, a duel to first blood. Accepted
 //             deals are kept or broken by their honour (RivalHouses._dealsDay).
 //
-// Lines come from data/rivalVoice.json, picked by hash of the day and the
-// head (the same meeting reads the same; no dice drawn for words). The
-// chances use Utils.random. Pure domain logic: no DOM.
+// Lines come from data/rivalVoice.json as voice nodes (core/voiceLines.js):
+// lists varied by the head's manner, stance, mood and what they remember of
+// you, picked by hash of the day and the head (the same meeting reads the
+// same; no dice drawn for words). The chances use Utils.random. Pure domain
+// logic: no DOM.
 
 import { DataLoader } from '../core/dataLoader.js';
 import { Utils } from '../core/utils.js';
+import { VoiceLines } from '../core/voiceLines.js';
 import { Estates } from '../world/estates.js';
 import { Brands } from '../world/brands.js';
 import { RivalHouses } from './rivalHouses.js';
@@ -36,18 +46,13 @@ import { Names } from '../core/names.js';
 const _num = (v, d = 0) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
 const _day = world => _num(world && world.day);
 
-function _hash(str) {
-    let h = 2166136261;
-    const s = String(str);
-    for (let i = 0; i < s.length; i++) {
-        h ^= s.charCodeAt(i);
-        h = Math.imul(h, 16777619);
-    }
-    return h >>> 0;
-}
+const OFFER_ORDER = ['duel', 'against', 'match', 'bloodPrice', 'apology', 'speak', 'buyEstate', 'loan'];
+const OFFER_ICONS = { duel: '⚔️', against: '🗡️', match: '💍', bloodPrice: '🔴', apology: '🙇', speak: '👑', buyEstate: '🌾', loan: '💰' };
 
-const OFFER_ORDER = ['duel', 'against', 'match', 'bloodPrice', 'speak', 'buyEstate', 'loan'];
-const OFFER_ICONS = { duel: '⚔️', against: '🗡️', match: '💍', bloodPrice: '🔴', speak: '👑', buyEstate: '🌾', loan: '💰' };
+/** Grievances by what would mend them (settle). */
+const BLOOD = new Set(['attacked', 'captured', 'maimedKin', 'tortured', 'diedInYourKeeping', 'diedCaptive', 'seizeFailed', 'desecrated', 'cryptRobbed',
+    'ransomedKin', 'repelled', 'ambushBeaten', 'plotUnmasked', 'executedKin', 'kinDisplayed', 'trophyTaken', 'guestRightBroken']);
+const WORDS = new Set(['insult', 'flatterFail', 'threatened', 'parleyFail', 'loanDemanded', 'declined']);
 
 export const RivalAudience = {
     voice() {
@@ -60,14 +65,31 @@ export const RivalAudience = {
         return regard >= 30 ? 'warm' : regard >= -10 ? 'civil' : regard >= -50 ? 'cold' : 'hostile';
     },
 
-    /** A line from a list, the same for this head on this day and for this purpose. */
-    pick(list, rival, world, key) {
-        if (!Array.isArray(list) || !list.length) return typeof list === 'string' ? list : '';
-        return list[_hash(`${rival.houseKey}:${rival.head && rival.head.firstName}:${_day(world)}:${key}`) % list.length];
+    /**
+     * The situation a line is chosen for: the head's manner, stance and mood,
+     * and (when a memory of you weighs on them) remembersGood/Bad + mem_<kind>.
+     */
+    keys(rival, world, { memory = true } = {}) {
+        const keys = [RivalHouses.manner(rival), this.stance(RivalHouses.regard(rival, world)), RivalHouses.mood(rival, world).id];
+        if (memory) {
+            const m = RivalHouses.memoryOf(rival, world)[0];
+            if (m && Math.abs(m.now) >= 4) keys.push(m.now > 0 ? 'remembersGood' : 'remembersBad', `mem_${m.kind}`);
+        }
+        return keys;
+    },
+
+    /** A line of a voice node, the same for this head on this day and for this purpose. */
+    pick(node, rival, world, key, opts = {}) {
+        return VoiceLines.pick(node, this.keys(rival, world, opts), `${rival.houseKey}:${rival.head && rival.head.firstName}:${_day(world)}:${key}`);
     },
 
     fill(text, vars) {
-        return String(text || '').replace(/\{(\w+)\}/g, (m, k) => (vars[k] != null ? String(vars[k]) : m));
+        return VoiceLines.fill(text, vars);
+    },
+
+    /** pick + fill with the head's words. */
+    say(node, player, world, rival, key, extra = {}, opts = {}) {
+        return this.fill(this.pick(node, rival, world, key, opts), this.vars(player, world, rival, extra));
     },
 
     /** The words a line can use. */
@@ -78,6 +100,9 @@ export const RivalAudience = {
         const persona = h.persona || {};
         const good = plan.good ? RivalHouses.goodName(plan.good) : 'wool';
         const hostile = RivalHouses.rivals(player).filter(r => r !== rival && r.head).sort((a, b) => RivalHouses.tie(rival, a) - RivalHouses.tie(rival, b))[0];
+        const mem = world ? RivalHouses.memoryOf(rival, world) : [];
+        const bad = mem.find(m => m.now < 0);
+        const kind = mem.find(m => m.now > 0);
         return {
             you: (player && (player.firstName || player.name)) || 'stranger',
             yourHouse: (player && player.house && player.house.name) || 'your House',
@@ -91,6 +116,9 @@ export const RivalAudience = {
             child: kids[0] ? kids[0].firstName : 'my eldest',
             parent: h.gender === 'female' ? 'mother' : 'father',
             other: hostile ? hostile.name : 'the other Houses',
+            memory: mem[0] ? RivalHouses.memoryLabel(mem[0]) : 'our last meeting',
+            grudge: bad ? RivalHouses.memoryLabel(bad) : 'old quarrels',
+            kindness: kind ? RivalHouses.memoryLabel(kind) : 'old courtesies',
             ...extra,
         };
     },
@@ -116,8 +144,6 @@ export const RivalAudience = {
     greeting(player, world, rival) {
         const V = this.voice();
         const v = this.vars(player, world, rival);
-        const regard = RivalHouses.regard(rival, world);
-        const manner = RivalHouses.manner(rival);
         const mood = RivalHouses.mood(rival, world);
         const parts = [];
         const opener = (V.moodOpeners || {})[mood.id];
@@ -130,11 +156,11 @@ export const RivalAudience = {
             parts.push(this.fill(this.pick(opener, rival, world, 'mood'), { ...v, child: who ? who.firstName : v.child, other: this._ouster(player, rival) || v.other, good: v.good, day: ev && ev.day }));
         } else {
             const m = RivalHouses.memoryOf(rival, world)[0];
-            const line = m && Math.abs(m.now) >= 4 && (V.recall || {})[m.kind];
-            if (line) parts.push(this.fill(line, v));
+            const node = m && Math.abs(m.now) >= 4 && (V.recall || {})[m.kind];
+            if (node) parts.push(this.fill(this.pick(node, rival, world, 'recall'), v));
         }
-        const g = ((V.greeting || {})[manner] || {})[this.stance(regard)];
-        parts.push(this.fill(this.pick(g, rival, world, 'greet'), v));
+        // (the memory is said above: the greeting is the manner's and the stance's)
+        parts.push(this.fill(this.pick(V.greeting, rival, world, 'greet', { memory: false }), v));
         // A court's brand on your hand: they see it, and say so (world/brands.js)
         const brand = Brands.seen(player, rival.kingdomId, world);
         if (brand.f > 0) parts.push(this.fill(this.pick(V.branded || ['*eyes the brand on your hand* So {realm} burned you.'], rival, world, 'brand'), { ...v, realm: brand.brand.realm || 'a realm' }));
@@ -150,7 +176,7 @@ export const RivalAudience = {
 
     farewell(player, world, rival) {
         const V = this.voice();
-        return this.fill(this.pick((V.farewell || {})[this.stance(RivalHouses.regard(rival, world))], rival, world, 'bye'), this.vars(player, world, rival));
+        return this.say(V.farewell, player, world, rival, 'bye');
     },
 
     /** Everything the stage shows beside the portrait. */
@@ -161,7 +187,7 @@ export const RivalAudience = {
         const memories = RivalHouses.memoryOf(rival, world).slice(0, 4).map(m => ({
             kind: m.kind, good: m.now >= 0, weight: Math.round(m.now), inherited: !!m.inherited,
             text: RivalHouses.memoryLabel(m),
-            line: recall[m.kind] || '',
+            line: this.pick(recall[m.kind], rival, world, `recall:${m.kind}`) || '',
         }));
         return {
             ...v,
@@ -209,41 +235,76 @@ export const RivalAudience = {
         return out.filter(t => !this.used(rival, world, `topic:${t.id}`));
     },
 
-    /** Ask about a topic. → { lines: [string] } (said by the head). */
+    /** A follow-up question, labelled from the data: { id, icon, label }. */
+    _follow(id) {
+        const F = this.voice().followUps || {};
+        const kind = id.startsWith('offer:') ? id.slice(6) : id;
+        const f = F[kind] || {};
+        return { id, icon: f.icon || '↪️', label: f.label || 'Go on.' };
+    },
+
+    /** The follow-up that opens offer `kind`, if they really make it now (and it is not already on the table). */
+    _offerFollow(player, world, rival, kind, test = null) {
+        const o = this.allOffers(player, world, rival).find(x => x.kind === kind && (!test || test(x)));
+        return o ? this._follow(`offer:${kind}`) : null;
+    },
+
+    /**
+     * Ask about a topic. → { lines: [string] (said by the head), follow:
+     * [{ id, icon, label }] (questions the answer leads to: 'settle' or
+     * 'offer:<kind>', each backed by a real offer) }.
+     */
     topic(player, world, rival, id) {
         const V = this.voice();
         const T = V.topics || {};
-        const v = this.vars(player, world, rival);
+        const say = (node, key, extra) => this.say(node, player, world, rival, `topic:${id}:${key}`, extra);
         this._use(rival, world, `topic:${id}`);
         const stance = this.stance(RivalHouses.regard(rival, world));
         const cagey = stance === 'hostile';
         const lines = [];
+        const follow = [];
         if (id === 'business') {
             const p = rival.plan;
+            const B = T.business || {};
             const key = !p ? 'none' : p.kind === 'trade' ? (p.stage === 'buying' ? 'buying' : 'trade') : p.kind;
-            lines.push(this.fill((T.business || {})[key] || T.business.none, v));
+            lines.push(say(B[key] || B.none, 'plan'));
             const a = rival.ambition;
-            if (a && !cagey) lines.push(this.fill((T.ambition || {})[a.id], v));
+            if (a && !cagey) {
+                lines.push(say((T.ambition || {})[a.id], 'ambition'));
+                // What they want, and what you could do about it
+                const lead = { wealth: 'loan', favour: 'speak', land: 'buyEstate' }[a.id];
+                const f = lead && this._offerFollow(player, world, rival, lead);
+                if (f) follow.push(f);
+                if (a.id === 'revenge' && this.settleOpen(player, world, rival)) follow.push(this._follow('settle'));
+            }
         } else if (id === 'news') {
             const own = (rival.log || []).filter(e => _day(world) - e.day <= 60 && !/you|your/i.test(e.text)).slice(-2);
-            if (!own.length) lines.push(this.fill(T.noNews, v));
+            if (!own.length) lines.push(say(T.noNews, 'none'));
             for (const e of own) lines.push(this.firstPerson(e.text, rival));
             const friend = RivalHouses.rivals(player).filter(r => r !== rival && r.head).sort((a, b) => Math.abs(RivalHouses.tie(rival, b)) - Math.abs(RivalHouses.tie(rival, a)))[0];
-            if (friend && Math.abs(RivalHouses.tie(rival, friend)) >= 30) lines.push(this.houseLine(player, world, rival, friend));
+            if (friend && Math.abs(RivalHouses.tie(rival, friend)) >= 30) {
+                lines.push(this.houseLine(player, world, rival, friend));
+                const f = this._offerFollow(player, world, rival, 'against', o => o.target === friend.kingdomId);
+                if (f && !cagey) follow.push(f);
+            }
         } else if (id === 'family') {
             const h = rival.head;
+            const F = T.family || {};
             const kids = (h.children || []).slice().sort((a, b) => b.age - a.age);
-            if (!h.spouse && !kids.length) lines.push(this.fill(T.familyNone, v));
+            if (!h.spouse && !kids.length) lines.push(say(T.familyNone, 'none'));
             else {
-                const wife = h.spouse ? `${h.spouse.firstName}, my ${h.spouse.gender === 'female' ? 'wife' : 'husband'}, keeps well` : 'I am alone now';
+                const spouseWord = h.spouse ? (h.spouse.gender === 'female' ? 'wife' : 'husband') : (h.gender === 'female' ? 'husband' : 'wife');
                 const names = kids.map(c => `${c.firstName} (${c.age}${c.wed ? ', wed' : ''})`).join(', ');
-                lines.push(`${wife}.${kids.length ? ` My children: ${names}.` : ''}`);
-                if (kids[0]) lines.push(this.fill(T.heirLine, { ...v, child: kids[0].firstName }));
+                const first = h.spouse ? say(F.spouse, 'spouse', { spouse: h.spouse.firstName, spouseWord }) : say(F.alone, 'alone', { spouseWord });
+                lines.push(kids.length ? `${first} ${say(F.children, 'kids', { kids: names })}` : first);
+                if (kids[0]) lines.push(say(T.heirLine, 'heir', { child: kids[0].firstName }));
             }
             const yours = ((player && player.children) || []).filter(c => c && c.isAlive !== false && !c.isSibling)[0];
-            if (yours && !cagey) lines.push(this.fill(T.askYours, { ...v, child: yours.firstName }));
+            if (yours && !cagey) lines.push(say(T.askYours, 'yours', { child: yours.firstName }));
+            const f = !cagey && this._offerFollow(player, world, rival, 'match');
+            if (f) follow.push(f);
         } else if (id === 'you') {
-            lines.push(this.fill((T.you || {})[stance], v));
+            lines.push(say((T.you || {})[stance], 'stance'));
             // Grudges first if they think ill of you, kindnesses first if well; the other side as a concession
             const mem = RivalHouses.memoryOf(rival, world).slice(0, 4);
             const bad = mem.filter(m => m.now < 0).map(m => RivalHouses.memoryLabel(m));
@@ -253,17 +314,23 @@ export const RivalAudience = {
             const [main, other] = stance === 'warm' || (stance === 'civil' && good.length >= bad.length) ? [good, bad] : [bad, good];
             const mainKey = main === good ? 'reasonsGood' : 'reasons';
             const otherKey = main === good ? 'butBad' : 'butGood';
-            if (main.length && !cagey) lines.push(this.fill(T[mainKey], { ...v, reasons: mainKey === 'reasons' ? cap(list(main)) : list(main) }));
-            if (other.length && !cagey) lines.push(this.fill(T[otherKey], { ...v, reasons: list(other) }));
+            if (main.length && !cagey) lines.push(say(T[mainKey], mainKey, { reasons: mainKey === 'reasons' ? cap(list(main)) : list(main) }));
+            if (other.length && !cagey) lines.push(say(T[otherKey], otherKey, { reasons: list(other) }));
+            if ((bad.length || _num(rival.feud) >= 30) && this.settleOpen(player, world, rival)) follow.push(this._follow('settle'));
         } else if (id === 'passion') {
             const p = rival.head.persona && rival.head.persona.passion;
-            lines.push(this.fill(p ? p.line : 'I keep busy.', v));
+            const node = p && ((T.passion || {})[p.id] || p.line);
+            lines.push(node ? say(node, 'passion') : 'I keep busy.');
             if (p) RivalHouses.remember(rival, world, 'flattered', 'asked after their ' + p.name);
         } else if (id.startsWith('house:')) {
             const other = RivalHouses.rival(player, id.slice(6));
-            if (other) lines.push(this.houseLine(player, world, rival, other));
+            if (other) {
+                lines.push(this.houseLine(player, world, rival, other));
+                const f = this._offerFollow(player, world, rival, 'against', o => o.target === other.kingdomId);
+                if (f) follow.push(f);
+            }
         }
-        return { lines: lines.filter(Boolean) };
+        return { lines: lines.filter(Boolean), follow };
     },
 
     /** "Sold 40 iron in Ashford (+120g)." → "I sold 40 iron in Ashford, at a profit." */
@@ -279,13 +346,62 @@ export const RivalAudience = {
         return s;
     },
 
+    /** The tie word for their regard of another House: ally / friend / neutral / cold / enemy. */
+    tieKey(rival, other) {
+        const C = RivalHouses.config().ties;
+        const t = RivalHouses.tie(rival, other);
+        return t >= _num(C.allyAt, 50) ? 'ally' : t >= 20 ? 'friend' : t > -20 ? 'neutral' : t > _num(C.enemyAt, -50) ? 'cold' : 'enemy';
+    },
+
     /** Their word on another House, from their regard for it. */
     houseLine(player, world, rival, other) {
         const T = (this.voice().topics || {}).otherHouse || {};
-        const C = RivalHouses.config().ties;
-        const t = RivalHouses.tie(rival, other);
-        const key = t >= _num(C.allyAt, 50) ? 'ally' : t >= 20 ? 'friend' : t > -20 ? 'neutral' : t > _num(C.enemyAt, -50) ? 'cold' : 'enemy';
-        return this.fill(T[key], { ...this.vars(player, world, rival), other: other.name });
+        const key = this.tieKey(rival, other);
+        return this.say(T[key], player, world, rival, `house:${other.kingdomId}`, { other: other.name }, { memory: false });
+    },
+
+    // ──────────── WHAT WOULD SETTLE IT ────────────
+
+    /** Their worst grievance against you now (faded memory), or null. */
+    grievance(rival, world) {
+        return RivalHouses.memoryOf(rival, world).filter(m => m.now < 0).sort((a, b) => a.now - b.now)[0] || null;
+    },
+
+    /** Can "What would settle it?" be asked today (and would it lead anywhere)? */
+    settleOpen(player, world, rival) {
+        return !this.used(rival, world, 'settle') && !!this._settlement(player, world, rival).offer;
+    },
+
+    /**
+     * What would mend it, from the kind of grievance and what they would take:
+     * a blood price for blood; an apology before their people for words; a
+     * blow against their enemy; steel for a proud head; else what they want
+     * (a loan, a word at court, an estate). → { kind, offer } (offer null:
+     * nothing they would take now).
+     */
+    _settlement(player, world, rival) {
+        const g = this.grievance(rival, world);
+        const all = this.allOffers(player, world, rival, { settling: true });
+        const of = k => all.find(o => o.kind === k) || null;
+        const feud = _num(rival.feud);
+        const blood = g && BLOOD.has(g.kind);
+        const words = g && WORDS.has(g.kind);
+        if ((blood || feud >= 60) && of('bloodPrice')) return { kind: 'blood', offer: of('bloodPrice') };
+        if (words && of('apology')) return { kind: 'words', offer: of('apology') };
+        if (of('against')) return { kind: 'enemy', offer: of('against') };
+        if (of('duel')) return { kind: 'steel', offer: of('duel') };
+        for (const k of ['loan', 'speak', 'buyEstate']) if (of(k)) return { kind: 'want', offer: of(k) };
+        if (of('bloodPrice')) return { kind: 'blood', offer: of('bloodPrice') };
+        return { kind: g || feud >= 20 ? 'nothing' : 'nothingWarm', offer: null };
+    },
+
+    /** "What would settle it between us?" → { line, offer } (their answer, and the offer they name, if any). Once a day. */
+    settle(player, world, rival) {
+        this._use(rival, world, 'settle');
+        const S = this.voice().settle || {};
+        const s = this._settlement(player, world, rival);
+        const other = s.offer && s.offer.other ? { other: s.offer.other } : {};
+        return { line: this.say(S[s.kind] || S.nothing, player, world, rival, `settle:${s.kind}`, other), offer: s.offer, kind: s.kind };
     },
 
     // ──────────── ACTS ────────────
@@ -293,22 +409,21 @@ export const RivalAudience = {
     /** Parley / gift / insult through RivalHouses, with the head's answer in their manner. → { res, line } */
     act(player, world, rival, op) {
         const V = this.voice();
-        const manner = RivalHouses.manner(rival);
-        const v = this.vars(player, world, rival);
         if (op === 'parley') {
             const res = RivalHouses.parley(player, world, rival.kingdomId);
-            const line = res.success ? this.fill(this.pick(((V.parley || {})[res.ok ? 'ok' : 'fail'] || {})[manner], rival, world, 'parley'), v) : null;
+            const line = res.success ? this.say((V.parley || {})[res.ok ? 'ok' : 'fail'], player, world, rival, 'parley') : null;
             return { res, line };
         }
         if (op === 'gift') {
+            const again = RivalHouses.recalls(rival, world, 'gift', 30);
             const res = RivalHouses.gift(player, world, rival.kingdomId);
-            const line = res.success ? this.fill(this.pick(((V.gift || {})[res.again ? 'again' : 'first'] || {})[manner], rival, world, 'gift'), v) : null;
+            const line = res.success ? this.say((V.gift || {})[again ? 'again' : 'first'], player, world, rival, 'gift') : null;
             return { res, line };
         }
         if (op === 'insult') {
             const again = RivalHouses.recalls(rival, world, 'insult', 120);
             const res = RivalHouses.insult(player, world, rival.kingdomId);
-            const line = res.success ? this.fill(this.pick(again ? V.insultAgain : (V.insult || {})[manner], rival, world, 'insult'), v) : null;
+            const line = res.success ? this.say(again ? V.insultAgain : V.insult, player, world, rival, 'insult') : null;
             return { res, line };
         }
         return { res: { success: false, reason: 'Unknown act.' }, line: null };
@@ -327,10 +442,11 @@ export const RivalAudience = {
         if (this.used(rival, world, 'flatter')) return { success: false, reason: 'You have tried that today.' };
         this._use(rival, world, 'flatter');
         const ok = Utils.random() < this.flatterChance(player, rival, world);
+        const F = this.voice().flatter || {};
+        const line = this.say(F[ok ? 'ok' : 'fail'], player, world, rival, 'flatter');
         RivalHouses.remember(rival, world, ok ? 'flattered' : 'flatterFail');
         if (ok) House.accrueRivalFeud(player, world, rival.kingdomId, -3);
-        const F = this.voice().flatter || {};
-        return { success: true, ok, line: this.fill(this.pick(F[ok ? 'ok' : 'fail'], rival, world, 'flatter'), this.vars(player, world, rival)), text: ok ? 'They warm a little: feud −3.' : 'It rings false.' };
+        return { success: true, ok, line, text: ok ? 'They warm a little: feud −3.' : 'It rings false: they think a little less of you.' };
     },
 
     threatChance(player, rival) {
@@ -347,9 +463,9 @@ export const RivalAudience = {
         if (this.used(rival, world, 'threaten')) return { success: false, reason: 'You have made your threats today.' };
         this._use(rival, world, 'threaten');
         const ok = Utils.random() < this.threatChance(player, rival);
-        RivalHouses.remember(rival, world, 'threatened');
         const T = this.voice().threaten || {};
-        const line = this.fill(this.pick(T[ok ? 'cowed' : 'defiant'], rival, world, 'threat'), this.vars(player, world, rival));
+        const line = this.say(T[ok ? 'cowed' : 'defiant'], player, world, rival, 'threat');
+        RivalHouses.remember(rival, world, 'threatened');
         if (ok) {
             rival.truceUntil = Math.max(_num(rival.truceUntil), _day(world) + 60);
             if (rival.plan && rival.plan.kind === 'waylay') RivalHouses._endWaylay(player, world, rival, RivalHouses.retinueOf(world, rival), 'spared', { notices: [] });
@@ -371,6 +487,7 @@ export const RivalAudience = {
         if (!owed) return { success: false, reason: 'They owe you nothing.' };
         if (this.used(rival, world, 'demand')) return { success: false, reason: 'You have pressed them today.' };
         this._use(rival, world, 'demand');
+        const D = this.voice().demand || {};
         const honour = _num(rival.head.persona && rival.head.persona.honour, 5);
         const chance = Math.min(0.9, this.threatChance(player, rival) + honour * 0.04);
         RivalHouses.remember(rival, world, 'loanDemanded');
@@ -379,10 +496,10 @@ export const RivalAudience = {
             player.gold = _num(player.gold) + owed;
             Ledger.record(player, 'rivalDeals', owed);
             for (const l of rival.loans) if (l.defaulted && !l.repaid) l.repaid = _day(world);
-            return { success: true, ok: true, line: '*colours, then counts out the coin* There. Now we are quits.', text: `They pay what they owe: +${Utils.formatGold(owed)} gold.` };
+            return { success: true, ok: true, line: this.say(D.paid || '*counts out the coin* There.', player, world, rival, 'demand'), text: `They pay what they owe: +${Utils.formatGold(owed)} gold.` };
         }
         House.accrueRivalFeud(player, world, rival.kingdomId, 5, 'a debt pressed');
-        return { success: true, ok: false, line: '*laughs* Take it up with the crown, if you like.', text: 'They will not pay. Feud +5.' };
+        return { success: true, ok: false, line: this.say(D.refused || 'No.', player, world, rival, 'demand'), text: 'They will not pay. Feud +5.' };
     },
 
     // ──────────── THEIR OFFERS ────────────
@@ -396,18 +513,27 @@ export const RivalAudience = {
         return ((player && player.children) || []).filter(c => c && c.isAlive !== false && !c.isSibling && c.upbringing && c.upbringing.comeOfAge && !c.upbringing.spouse);
     },
 
-    /** Every offer the head would make now: [{ kind, icon, pitch, terms, ...args }], most pressing first. */
-    allOffers(player, world, rival) {
+    /** The apology's price and worth (data/rivalHouses.json deals, else these). */
+    apologyTerms() {
+        const D = RivalHouses.config().deals || {};
+        return { feud: _num(D.apologyFeud, -12), renown: _num(D.apologyRenown, 3), every: _num(D.apologyEvery, 180) };
+    },
+
+    /**
+     * Every offer the head would make now: [{ kind, icon, pitch, terms, ...args }],
+     * most pressing first. An apology is only asked for when you ask what would
+     * settle it (opts.settling) and a grievance of words is on them.
+     */
+    allOffers(player, world, rival, opts = {}) {
         const C = RivalHouses.config();
         const D = C.deals;
         const V = this.voice().offers || {};
-        const v = this.vars(player, world, rival);
         const feud = _num(rival.feud);
         const day = _day(world);
         const out = [];
         const push = (kind, extra, terms) => {
             if (this._cool(rival, world, kind) || rival.lastOffer === `${kind}:${day}:taken`) return;
-            out.push({ kind, icon: OFFER_ICONS[kind], pitch: this.fill((V[kind] || {}).pitch, { ...v, ...extra }), terms, ...extra });
+            out.push({ kind, icon: OFFER_ICONS[kind], pitch: this.say((V[kind] || {}).pitch, player, world, rival, `pitch:${kind}`, extra), terms, ...extra });
         };
         const h = rival.head;
         // A duel, to settle it: proud or martial heads, a hot feud and a fresh insult (or a very hot feud)
@@ -437,13 +563,21 @@ export const RivalAudience = {
             const gold = this.bloodPrice(rival);
             push('bloodPrice', { gold, days: _num(D.truceDays, 120) }, `Pay ${Utils.formatGold(gold)} gold: feud −30, and no waylaying or plots from them for ${_num(D.truceDays, 120)} days, if they keep their word.`);
         }
+        // An apology before their people, for words that wounded
+        if (opts.settling) {
+            const g = this.grievance(rival, world);
+            const A = this.apologyTerms();
+            if (g && WORDS.has(g.kind) && !RivalHouses.recalls(rival, world, 'apology', A.every)) {
+                push('apology', { feud: A.feud, renown: A.renown }, `Apologise before their retinue: −${A.renown} renown (it humbles you); feud −${Math.abs(A.feud)}.`);
+            }
+        }
         // Speak for them at court
         if (rival.ambition && rival.ambition.id === 'favour' && feud < 70) {
             const best = RivalHouses.bestStanding(rival);
             const kid = best ? best.kingdomId : rival.kingdomId;
             const k = Estates.kingdom(world, kid);
             const rep = _num(player.reputation && player.reputation[k ? k.id : kid]);
-            if (k && rep >= 10) push('speak', { realm: k.name, realmId: k.id }, `−5 reputation with ${Names.realm(k.name)}; they gain favour there; feud −15.`);
+            if (k && rep >= 10) push('speak', { realm: k.name, realmId: k.id }, `−5 reputation with ${Names.realm(k.name)}; their favour there +10; feud −15.`);
         }
         // Buy an estate of yours
         if ((rival.ambition && rival.ambition.id === 'land') || RivalHouses.has(h, 'homebody')) {
@@ -452,7 +586,7 @@ export const RivalAudience = {
             if (e) {
                 const price = Math.round((_num(e.value) || LandMarket.value(world, e)) * 1.15);
                 const live = Estates._liveOfKey(world, e.town);
-                if (price > 0 && rival.gold >= price + _num(C.invest.reserve, 400)) push('buyEstate', { estate: e.name, estateId: e.id, gold: price, place: live ? live.name : 'town' }, `Sell ${e.name} for ${Utils.formatGold(price)} gold (about 15% over its value).`);
+                if (price > 0 && rival.gold >= price + _num(C.invest.reserve, 400)) push('buyEstate', { estate: e.name, estateId: e.id, gold: price, place: live ? live.name : 'town' }, `Sell ${e.name} for ${Utils.formatGold(price)} gold (about 15% over its value). Feud −10.`);
             }
         }
         // A loan
@@ -460,18 +594,23 @@ export const RivalAudience = {
         if (feud < 60 && !open && (rival.gold < 800 || (rival.ambition && rival.ambition.id === 'wealth' && rival.gold < 3000))) {
             const amount = Math.round((300 + _num(h.stewardship, 5) * 40) / 10) * 10;
             const owed = Math.round(amount * (1 + _num(D.loanRate, 0.2)));
-            push('loan', { gold: amount, owed, days: _num(D.loanDays, 60) }, `Lend ${Utils.formatGold(amount)} gold; they owe ${owed} in ${_num(D.loanDays, 60)} days. ${RivalHouses.honourWord(rival)}.`);
+            push('loan', { gold: amount, owed, days: _num(D.loanDays, 60) }, `Lend ${Utils.formatGold(amount)} gold; they owe ${owed} in ${_num(D.loanDays, 60)} days. Feud −10. ${RivalHouses.honourWord(rival)}.`);
         }
         return out.sort((a, b) => OFFER_ORDER.indexOf(a.kind) - OFFER_ORDER.indexOf(b.kind));
     },
 
-    /** The offers they actually raise: the two most pressing (plus the blood price, if you asked what it would take). */
-    offers(player, world, rival, { asked = false } = {}) {
-        const all = this.allOffers(player, world, rival);
+    /**
+     * The offers they actually raise: the two most pressing (plus the blood
+     * price, if you asked what it would take, and any a follow-up has brought
+     * up: opts.also, a list of kinds).
+     */
+    offers(player, world, rival, { asked = false, also = [] } = {}) {
+        const all = this.allOffers(player, world, rival, { settling: also.includes('apology') });
         const top = all.slice(0, 2);
-        if (asked) {
-            const bp = all.find(o => o.kind === 'bloodPrice');
-            if (bp && !top.includes(bp)) top.push(bp);
+        const extra = (asked ? ['bloodPrice'] : []).concat(also);
+        for (const k of extra) {
+            const o = all.find(x => x.kind === k);
+            if (o && !top.includes(o)) top.push(o);
         }
         return top;
     },
@@ -496,11 +635,10 @@ export const RivalAudience = {
         const C = RivalHouses.config();
         const D = C.deals;
         const V = this.voice().offers || {};
-        const v = this.vars(player, world, rival, offer);
         const day = _day(world);
-        const said = (kind) => this.fill((V[kind] || {}).accept, v);
-        if (!offer || !this.allOffers(player, world, rival).some(o => o.kind === offer.kind)) return { success: false, reason: 'They no longer offer that.' };
-        const done = (text, extra = {}) => { rival.lastOffer = `${offer.kind}:${day}:taken`; return { success: true, line: said(offer.kind), text, ...extra }; };
+        const said = (kind) => this.say((V[kind] || {}).accept, player, world, rival, `accept:${kind}`, offer);
+        if (!offer || !this.allOffers(player, world, rival, { settling: offer.kind === 'apology' }).some(o => o.kind === offer.kind)) return { success: false, reason: 'They no longer offer that.' };
+        const done = (text, extra = {}) => { const line = said(offer.kind); rival.lastOffer = `${offer.kind}:${day}:taken`; return { success: true, line, text, ...extra }; };
         switch (offer.kind) {
             case 'bloodPrice': {
                 if (_num(player.gold) < offer.gold) return { success: false, reason: `The blood price is ${Utils.formatGold(offer.gold)} gold.` };
@@ -559,12 +697,22 @@ export const RivalAudience = {
             case 'against': {
                 rival.ask = { kind: 'against', target: offer.target, until: day + _num(D.againstDays, 90) };
                 RivalHouses._note(rival, world, `Asked you to act against ${offer.other}.`);
-                return done(`Shame or strike the lord of ${offer.other} within ${_num(D.againstDays, 90)} days.`);
+                return done(`Shame or strike the lord of ${offer.other} within ${_num(D.againstDays, 90)} days: then feud ${_num(D.againstFeud, -30)}.`);
             }
-            case 'duel':
+            case 'apology': {
+                const A = this.apologyTerms();
+                player.renown = Math.max(0, _num(player.renown) - A.renown);
+                House.accrueRivalFeud(player, world, rival.kingdomId, A.feud);
+                RivalHouses.remember(rival, world, 'apology');
+                RivalHouses._note(rival, world, 'Had an apology from you, before their people.');
+                return done(`−${A.renown} renown; feud −${Math.abs(A.feud)}.`);
+            }
+            case 'duel': {
                 // The duel itself is fought in the duel panel; RivalHouses.settleDuel takes the result
+                const line = said('duel') || '*the circle of retainers widens*';
                 rival.lastOffer = `${offer.kind}:${day}:taken`;
-                return { success: true, duel: true, line: '*the circle of retainers widens*', text: '' };
+                return { success: true, duel: true, line, text: '' };
+            }
             default:
                 return { success: false, reason: 'Unknown offer.' };
         }
@@ -573,10 +721,16 @@ export const RivalAudience = {
     /** Turn an offer down: they don't raise it again for a month, and they remember. */
     decline(player, world, rival, offer) {
         const V = this.voice().offers || {};
+        const line = this.say((V[offer.kind] || {}).decline, player, world, rival, `decline:${offer.kind}`, offer);
         if (!rival.offerCooldown) rival.offerCooldown = {};
         rival.offerCooldown[offer.kind] = _day(world) + 30;
         RivalHouses.remember(rival, world, 'declined', offer.kind);
         if (offer.kind === 'duel') House.accrueRivalFeud(player, world, rival.kingdomId, 3, 'a duel refused');
-        return { line: this.fill((V[offer.kind] || {}).decline, this.vars(player, world, rival, offer)) };
+        return { line };
+    },
+
+    /** Their answer when you propose a match yourself (and they take it). */
+    matchLine(player, world, rival) {
+        return this.say(this.voice().matchYes || 'Then let it be.', player, world, rival, 'matchYes');
     },
 };

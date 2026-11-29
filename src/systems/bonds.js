@@ -68,6 +68,7 @@ import { Nemesis } from './nemesis.js';
 import { Hearsay } from './hearsay.js';
 import { NpcMemory } from './npcMemory.js';
 import { Traits } from './traits.js';
+import { Ledger } from './ledger.js';
 
 const _num = (v, d = 0) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
 const _day = (world) => _num(world && world.day);
@@ -607,6 +608,36 @@ export const Bonds = {
         return { success: true, text: Bonds._line('protegeStart', { name: c.name, age: c.age, town, skill: sk.name }) };
     },
 
+    /**
+     * Let a youth you are raising go (frees the place for another): the years
+     * of lessons end, and they and their family remember being cast off — a
+     * memory on them and their kin (protege.releaseMemory, NpcMemory), a dent
+     * in your name in their realm (protege.releaseRep, doubled past halfway).
+     * The keep you paid stays with the town. → { success, text } | { success:false, reason }
+     */
+    releaseProtege(player, world, uid) {
+        const P = Bonds.config().protege;
+        const st = Bonds.state(player);
+        const pr = st.proteges.find(x => x.uid === uid && !x.grown);
+        if (!pr) return { success: false, reason: 'You are raising no such youth.' };
+        st.proteges = st.proteges.filter(x => x !== pr);
+        const found = Relationships.folkPerson(world, uid);
+        if (found && found.p) {
+            delete found.p.protegeOf;
+            const kind = P.releaseMemory || 'abandoned';
+            NpcMemory.remember(world, { folk: found.folk, person: found.p }, { kind, player, kin: true, note: 'gave up raising them' });
+        }
+        const rep = _num(P.releaseRep, 3) * (_num(pr.taught) >= _num(P.daysToGrow) / 2 ? 2 : 1);
+        const s = found && found.settlement;
+        const kid = s && s.kingdom != null ? s.kingdom : s && s.kingdomId != null ? s.kingdomId : player.allegiance;
+        if (rep > 0 && kid != null) {
+            if (!player.reputation || typeof player.reputation !== 'object') player.reputation = {};
+            player.reputation[kid] = Math.max(-100, _num(player.reputation[kid]) - rep);
+        }
+        if (player.house) House._chronicle(player.house, world, `${player.name} gave up the raising of ${pr.name} of ${pr.town}.`, ['bonds']);
+        return { success: true, rep, text: Bonds._line('protegeReleased', { name: pr.name, town: pr.town || 'their town' }) };
+    },
+
     _proteges(player, world, out) {
         const P = Bonds.config().protege;
         const st = Bonds.state(player);
@@ -915,6 +946,7 @@ export const Bonds = {
             if (inParty && greedy && _num(player.gold) > 50) {
                 const amount = Math.min(B.stealMax, Math.floor(_num(player.gold) * B.stealShare));
                 player.gold -= amount;
+                Ledger.record(player, 'companions', -amount);
                 npc.purse = _r1(Bonds.purseOf(npc, world) + amount);
                 text = Bonds._line('betrayStole', { name: b.name, amount });
             } else {

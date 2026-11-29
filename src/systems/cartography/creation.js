@@ -2,6 +2,9 @@
 import { Cartography } from './_ref.js';
 import { Utils, Hex, KingdomAtlas } from './_imports.js';
 import { Names } from '../../core/names.js';
+import { LostHoards } from '../../world/lostHoards.js';
+
+const _num = (v, d = 0) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
 
 Object.assign(Cartography, {
     // ── Configuration ──────────────────────────
@@ -138,6 +141,8 @@ Object.assign(Cartography, {
             kingdom.cartography = null;
             KingdomAtlas.ensure(kingdom); // royal archive (world/kingdomAtlas.js)
         }
+        // The old world's hoards and loose coin, counted once from the land (world/lostHoards.js)
+        LostHoards.oldWorld(world);
     },
 
     // ── Map Generation ─────────────────────────
@@ -231,25 +236,75 @@ Object.assign(Cartography, {
     },
 
     /**
-     * Generate a treasure map pointing to a hidden cache
+     * The old world's hoards are finite: as many as its long past laid down (one
+     * for every `hoardLand` open hexes of land, data/cartography.json →
+     * treasureDigs.hoardLand — counted once, world/lostHoards.js oldWorld), each a
+     * pirate hoard, a bandit stash, a noble's cache or a tomb (systems/treasureDigs.js
+     * origins), laid when the first map of it turns up. → { max, laid (the old
+     * world's laid so far), open: [{ tile, q, r }] (every cache on the map not yet
+     * dug, the old world's or from a loss in play) } or null (a world without a
+     * tile grid to count: no limit)
+     */
+    _hoards(world) {
+        const rows = world && Array.isArray(world.tiles) ? world.tiles : null;
+        if (!rows) return null;
+        let laid = 0;
+        const open = [];
+        for (let r = 0; r < rows.length; r++) {
+            const row = rows[r];
+            if (!Array.isArray(row)) continue;
+            for (let q = 0; q < row.length; q++) {
+                const t = row[q];
+                if (!t || !t.buried) continue;
+                if (!t.buried.from || t.buried.from === 'old') laid++;
+                if (!t.buried.discovered) open.push({ tile: t, q: Number.isFinite(t.q) ? t.q : q, r: Number.isFinite(t.r) ? t.r : r });
+            }
+        }
+        return { max: Math.max(1, _num(LostHoards.oldWorld(world).max)), laid, open };
+    },
+
+    /**
+     * A treasure map points to something real that was lost (world/lostHoards.js):
+     * first the losses of the world in play — what the earth took of goods left in
+     * the wilds, what a sacked town's people hid outside its walls, the caches and
+     * grave goods of the dead long forgotten — and only with none of those a hoard
+     * of the old world's finite seeding (laid once each); with all of those laid, a
+     * copy of an old map to a cache not yet dug; with every one dug, none (null).
      */
     generateTreasureMap(world) {
-        // Pick a random passable tile
         let targetQ, targetR, targetTile;
-        for (let attempt = 0; attempt < 50; attempt++) {
-            targetQ = Utils.randInt(0, world.width - 1);
-            targetR = Utils.randInt(5, world.height - 6);
-            targetTile = world.getTile(targetQ, targetR);
-            if (targetTile && targetTile.terrain.passable && !targetTile.settlement) break;
+        const real = LostHoards.mapTargets(world);
+        const hoards = Cartography._hoards(world);
+        if (real.length) {
+            const pick = Utils.randPick(real);
+            targetTile = LostHoards.lay(world, pick);
+            targetQ = pick.q; targetR = pick.r;
+            if (!targetTile) return null;
+        } else if (hoards && hoards.laid >= hoards.max) {
+            // Every hoard the land holds is laid: this map is another copy of an old
+            // one, to a cache not yet dug — or, all dug, there is none to draw
+            if (!hoards.open.length) return null;
+            const h = Utils.randPick(hoards.open);
+            targetTile = h.tile; targetQ = h.q; targetR = h.r;
+        } else {
+            // Pick a random passable tile (not one whose cache was dug out already)
+            for (let attempt = 0; attempt < 50; attempt++) {
+                targetQ = Utils.randInt(0, world.width - 1);
+                targetR = Utils.randInt(5, world.height - 6);
+                targetTile = world.getTile(targetQ, targetR);
+                if (targetTile && targetTile.terrain.passable && !targetTile.settlement && !(targetTile.buried && targetTile.buried.discovered)) break;
+            }
         }
-        if (!targetTile || !targetTile.terrain.passable) return null;
+        if (!targetTile || !targetTile.terrain.passable || (targetTile.buried && targetTile.buried.discovered)) return null;
 
-        // Mark the tile with buried treasure
+        // An old world's hoard (the coin of it is booked as found treasure when dug,
+        // MoneySupply 'treasure'; its goods are this hoard's, laid once when it is dug)
         if (!targetTile.buried) {
             targetTile.buried = {
                 gold: Utils.randInt(100, 500),
                 items: [],
                 discovered: false,
+                from: 'old',
             };
             // Sometimes include a bonus item
             if (Utils.random() < 0.3) {

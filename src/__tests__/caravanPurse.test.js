@@ -107,6 +107,8 @@ describe('a caravan sells what the town can pay for', () => {
 
     it('comes home with the rest when no one can pay, and nothing is lost', () => {
         const { world, player, from, to } = setup({ purse: 0 });
+        // (the player waits at home: the unsold goods are unloaded into their packs there)
+        player.q = from.q; player.r = from.r;
         PlayerEconomy.startCaravan(player, { q: from.q, r: from.r, name: from.name }, to, { tools: 20 }, world, { findBuyer: false });
         expect(player.inventory.tools).toBe(0);
         const wait = PlayerEconomy.caravanConfig().waitDays;
@@ -121,9 +123,10 @@ describe('a caravan sells what the town can pay for', () => {
         const home = ev.find(e => e.status === 'returned');
         expect(home).toBeTruthy();
         expect(home.message).toMatch(/back at Ashford with 20 tools unsold/);
-        // Into the packs; what they cannot carry is sold at home (never left behind)
-        const noRoom = home.message.match(/No room for (\d+) tools/);
-        expect(player.inventory.tools + (noRoom ? Number(noRoom[1]) : 0)).toBe(20);
+        // Into the packs; what they cannot carry is sold into the home market, or left on the ground there (never lost)
+        const sold = home.message.match(/sold (\d+) tools/);
+        const ground = home.message.match(/(\d+) tools left on the ground/);
+        expect((player.inventory.tools || 0) + (sold ? Number(sold[1]) : 0) + (ground ? Number(ground[1]) : 0)).toBe(20);
         expect(SettlementMarket.stock(to, 'tools')).toBeGreaterThanOrEqual(0);
         expect(wait).toBeGreaterThan(0);
     });

@@ -294,8 +294,10 @@ export const RiverFlotsam = {
 
     /**
      * Into the packs: a thing fished out of the water or hauled from a net.
-     * A purse's coin goes into the purse (lost coin, booked as found:
-     * MoneySupply.leak); a bottle's note is read. → { ok, coins, note, full }
+     * A purse's coin is coin the waters were given (world.money.sea: what was
+     * lost overboard, sunk, dropped in a river — MoneySupply.seaLost), never
+     * more than it holds: a purse the water has nothing for is empty, its coin
+     * long gone. A bottle's note is read. → { ok, coins, note, full }
      */
     receive(world, player, entry, _where = null) {
         if (!player || !entry || !entry.itemId) return { ok: false };
@@ -304,10 +306,13 @@ export const RiverFlotsam = {
         let coins = 0;
         if (entry.coins > 0) {
             coins = Math.floor(entry.coins);
+            // (out of the sea's keeping, as far as it holds — never minted; with no world, a bare test, as asked)
+            if (world) {
+                const ms = MoneySupply.state(world);
+                coins = Math.max(0, Math.min(coins, Math.floor(Math.max(0, Number(ms.sea) || 0) + 1e-9)));
+                if (coins > 0) ms.sea = Math.round(((Number(ms.sea) || 0) - coins) * 100) / 100;
+            }
             player.gold = (Number(player.gold) || 0) + coins;
-            // (coin lost to the waters: out of the sea's keeping, past that from no purse in the
-            // world — booked found: MoneySupply.seaFound)
-            MoneySupply.seaFound(world, coins, 'flotsam');
         }
         return { ok: true, coins, note: this.noteText(entry.note) };
     },

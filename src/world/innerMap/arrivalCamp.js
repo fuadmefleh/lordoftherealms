@@ -60,10 +60,13 @@ Object.assign(InnerMap, {
      */
     surveyGrowth(world, q, r) {
         const tile = world && typeof world.getTile === 'function' ? world.getTile(q, r) : null;
-        if (!tile || !tile.settlement || !this.CONFIG || typeof this.generate !== 'function') return null;
-        // (the town's designs must be in hand, as they are on its map: else no survey — the street is
-        // kept whole and fitted to the map the first time it is laid, TownGrowth.settleUnsurveyed)
-        if (!CustomBuildings.isLoaded || !CustomBuildings.isLoaded() || !CustomObjects.isLoaded || !CustomObjects.isLoaded()) return null;
+        // (or the open hex next to it a faubourg spills onto: its lanes there, world/townGrowth.js layFaubourg)
+        if (!tile || (!tile.settlement && !TownGrowth.faubourgFor(world, q, r)) || !this.CONFIG || typeof this.generate !== 'function') return null;
+        // (the town's designs must be in hand, as they are on its map: registered from the game data
+        // now if no street map has loaded them yet — their images are not wanted to lay a town out,
+        // so this works headless and before the first visit; with no game data at all, no survey:
+        // the street is kept whole and fitted to the map the first time it is laid, TownGrowth.settleUnsurveyed)
+        if (!CustomBuildings.loadDefs || !CustomBuildings.loadDefs() || !CustomObjects.loadDefs || !CustomObjects.loadDefs()) return null;
         const keep = [this.width, this.height, this._waterGround];
         try {
             const seed = (Utils.hashStr(`survey|${q},${r}`) >>> 0) || 1;

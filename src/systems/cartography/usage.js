@@ -7,6 +7,9 @@ import { TreasureDigs } from '../treasureDigs.js';
 import { Names } from '../../core/names.js';
 import { NamedLegacy } from '../namedLegacy.js';
 import { GeoNames } from '../../world/geoNames.js';
+import { Economy } from '../../world/economy.js';
+import { MoneySupply } from '../../world/moneySupply.js';
+import { Ledger } from '../ledger.js';
 
 Object.assign(Cartography, {
     // ── Map Reading / Applying ─────────────────
@@ -255,8 +258,18 @@ Object.assign(Cartography, {
         } else if (roll < chance + 0.3) {
             // Caught!
             const fine = Utils.randInt(50, 200);
-            const actualFine = Math.min(fine, player.gold);
+            const actualFine = Math.min(fine, Math.max(0, player.gold || 0));
             player.gold -= actualFine;
+            // (the fine is the magistrate's: the town's where you were caught, else the realm's chests)
+            if (actualFine > 0) {
+                Ledger.record(player, 'fines', -actualFine);
+                const town = tile && tile.settlement;
+                const realm = world && tile && tile.kingdom != null && typeof world.getKingdom === 'function' ? world.getKingdom(tile.kingdom) : null;
+                if (!Economy.payTown(town, actualFine) && !Economy.payNearest(world, tile ? tile.q : player.q, tile ? tile.r : player.r, actualFine)) {
+                    if (realm) realm.treasury = Utils.cents((Number(realm.treasury) || 0) + actualFine);
+                    else MoneySupply.leak(world, -actualFine, 'fines');
+                }
+            }
             player.renown = Math.max(0, (player.renown || 0) - 5);
 
             // Reputation hit with local kingdom
@@ -601,7 +614,12 @@ Object.assign(Cartography, {
             return { success: false, caught: true, reason: `${kingdom.name}'s archivists spot the alterations and turn you away.` };
         }
 
-        player.gold += offer.price;
+        // (out of the crown's chests, the rest out of its towns: what it can pay)
+        const paid = world ? Economy.crownPays(kingdom, world, offer.price) : offer.price;
+        if (!(paid > 0)) return { success: false, reason: `${kingdom.name}'s archive has no coin to pay for it.` };
+        offer.price = paid;
+        player.gold += paid;
+        Ledger.record(player, 'mapSales', paid);
         player.maps.splice(mapIndex, 1);
         if (offer.improves || lies > 0) {
             KingdomAtlas.recordChart(kingdom, {
@@ -619,7 +637,7 @@ Object.assign(Cartography, {
     /**
      * Sell a player's map
      */
-    sellMap(player, mapIndex) {
+    sellMap(player, mapIndex, world = null, q = null, r = null) {
         if (!player.maps || mapIndex < 0 || mapIndex >= player.maps.length) {
             return { success: false, reason: 'Invalid map.' };
         }
@@ -627,8 +645,15 @@ Object.assign(Cartography, {
         const map = player.maps[mapIndex];
         // Cartographers pay by how trustworthy the map is
         const trust = Math.max(0.3, Math.min(1, (map.accuracy || 0.6) + 0.2));
-        const sellPrice = Math.floor(map.value * 0.7 * trust);
+        let sellPrice = Math.floor(map.value * 0.7 * trust);
+        // (the cartographer pays out of the town's purse where you sell, as far as it holds)
+        if (world) {
+            const at = Number.isFinite(q) ? { q, r } : { q: player.q, r: player.r };
+            sellPrice = Economy.drawNearest(world, at.q, at.r, sellPrice);
+            if (!(sellPrice > 0)) return { success: false, reason: 'The cartographer has no coin to buy it.' };
+        }
         player.gold += sellPrice;
+        Ledger.record(player, 'mapSales', sellPrice);
         player.maps.splice(mapIndex, 1);
 
         player.skills.commerce = Math.min(10, (player.skills.commerce || 1) + 0.05);
@@ -638,12 +663,17 @@ Object.assign(Cartography, {
     /**
      * Buy a map
      */
-    buyMap(player, mapData, price) {
+    buyMap(player, mapData, price, world = null, q = null, r = null) {
         if (player.gold < price) {
             return { success: false, reason: 'Not enough gold.' };
         }
 
         player.gold -= price;
+        Ledger.record(player, 'maps', -price);
+        // (the map trader's: the town's purse where it was bought, else the nearest town's)
+        const at = Number.isFinite(q) ? { q, r } : { q: player.q, r: player.r };
+        const tile = world && typeof world.getTile === 'function' ? world.getTile(at.q, at.r) : null;
+        if (!Economy.payTown(tile && tile.settlement, price) && !Economy.payNearest(world, at.q, at.r, price)) MoneySupply.leak(world, -price, 'maps');
         if (!player.maps) player.maps = [];
         player.maps.push(mapData);
 

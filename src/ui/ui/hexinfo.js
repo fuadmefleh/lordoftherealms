@@ -19,6 +19,7 @@ import { SeaPassage } from '../../systems/seaPassage.js';
 import { Literacy } from '../../systems/literacy.js';
 import { Migration } from '../../systems/migration.js';
 import { ArrivalCamps } from '../../systems/arrivalCamps.js';
+import { TownLand } from '../../world/townLand.js';
 import { Plague } from '../../systems/plague.js';
 
 // '42% · ~37d' for a build under way (systems/construction.js)
@@ -253,6 +254,11 @@ Object.assign(UI.prototype, {
                     <span class="info-label">Type</span>
                     <span class="info-value">${tile.settlement.type}</span>
                 </div>
+                ${(() => {
+                    // A quarter on the next hex and its town, counted as one (world/townLand.js)
+                    const wh = TownLand.whole(this.game.world, tile.settlement);
+                    return wh ? `<div class="info-row"><span class="info-label">${wh.quarter === tile.settlement ? 'Quarter of' : 'Quarter'}</span><span class="info-value" title="${wh.line}">${wh.quarter === tile.settlement ? wh.parent.name : wh.quarter.name} · ${Utils.formatNumber(wh.people)} in all</span></div>` : '';
+                })()}
                 ${tile.settlement.castleWorks ? `<div class="info-row"><span class="info-label">Castle</span><span class="info-value" style="color:#e0a040;">🏗️ rising: year ${tile.settlement.castleWorks.done || 0} of ${tile.settlement.castleWorks.years || '?'}</span></div>` : ''}
                 <div class="info-row">
                     <span class="info-label">Population</span>

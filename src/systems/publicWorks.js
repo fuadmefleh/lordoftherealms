@@ -783,6 +783,19 @@ export const PublicWorks = {
      * The player steps on a toll gate or a ferry: the toll to the gate's
      * owner (nothing at their own), the ferryman's fare. → gold paid.
      */
+    /** What playerCrossing would ask on this tile, without paying it (the hover route's costs). → gold */
+    crossingFee(world, player, tile) {
+        if (!world || !player || !tile || player.boardedShip) return 0;
+        let fee = 0;
+        if (tile.tollGate) {
+            const w = Transport.state(world).works.find(x => x && x.id === tile.tollGate);
+            const own = w && (w.owner === 'player' || (w.owner === _ruledId(player)));
+            if (w && !own) fee += Math.max(0, Math.round(_num(w.playerToll)));
+        }
+        if (tile.roadCross === 'ferry') fee += Math.max(0, Math.round(_num(Transport.config().rivers.ferryFare, 2)));
+        return fee;
+    },
+
     playerCrossing(world, player, tile) {
         if (!world || !player || !tile || player.boardedShip) return 0;
         let paid = 0;

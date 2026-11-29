@@ -95,13 +95,13 @@ const AMX_GROUPS = {
         { id: 'trade', icon: '⚖️', label: 'Buy & Sell', types: ['trade', 'port_market', 'livestock_market', 'meet_trader', 'furniture_maker', 'ship_hold'] },
         { id: 'work', icon: '🔨', label: 'Work & Wages', types: ['odd_jobs', 'busking', 'beg', 'bounty_board', 'commissions', 'planting_contract', 'putting_out', 'contract'] },
         { id: 'money', icon: '🏦', label: 'Money & Banking', types: ['bank', 'found_bank', 'underwriter', 'bourse', 'mint', 'trading_company', 'guildhall', 'post_house'] },
-        { id: 'property', icon: '🏠', label: 'Property & Estates', types: ['collect_goods', 'manage_property', 'my_household', 'town_lots', 'estates', 'manage_lodging', 'graveyards', 'my_herds'] },
+        { id: 'property', icon: '🏠', label: 'Property & Estates', types: ['collect_goods', 'manage_property', 'my_household', 'town_lots', 'former_holdings', 'estates', 'manage_lodging', 'graveyards', 'my_herds'] },
         { id: 'transport', icon: '🐫', label: 'Caravans & Ships', types: ['start_caravan', 'trade_lines', 'ship_passage', 'harbour', 'visit_shipyard', 'board_ship', 'manage_fleet', 'hire_sailors'] },
         { id: 'shady', icon: '🎲', label: 'Back Rooms', types: ['smuggle', 'pickpocket', 'stolen_goods', 'gambling', 'underworld', 'town_crimes'] },
     ],
     folk: [
         { id: 'talk', icon: '🍺', label: 'Tavern & Talk', types: ['tavern', 'talk_locals', 'meet_people', 'view_relationships', 'languages', 'town_school', 'hearsay', 'lodging', 'fight_pit'] },
-        { id: 'faith', icon: '⛪', label: 'Faith & Healing', types: ['preach', 'denounce_heresy', 'pilgrimage', 'miracle', 'donate', 'bless_settlement', 'town_sickness', 'maim_aids'] },
+        { id: 'faith', icon: '⛪', label: 'Faith & Healing', types: ['manage_temple', 'preach', 'faith_clergy', 'denounce_heresy', 'pilgrimage', 'miracle', 'donate', 'bless_settlement', 'town_sickness', 'maim_aids'] },
     ],
     court: [
         { id: 'realm', icon: '👑', label: 'Crown & Realm', types: ['pledge_allegiance', 'renounce_allegiance', 'realm_wars', 'form_kingdom', 'claims_crowns', 'royal_court', 'treasury', 'collect_tax', 'hold_council', 'hold_court'] },
@@ -275,7 +275,7 @@ Object.assign(ActionMenu, {
             rest: 'general', pass_time: 'general', eat_meal: 'general', water: 'general', seek_physician: 'general', explore_poi: 'general', delve: 'general', delve_resume: 'general', clear_trees: 'general', dig_treasure: 'general',
             forage: 'general', hunt: 'general', meditate: 'general', fish: 'general', bathe: 'general', wash_clothes: 'general',
             trap_furs: 'general', ice_fish: 'general', planting_contract: 'commerce',
-            prospect: 'general', tame_horse: 'general', craft_campfire: 'general', languages: 'social', town_school: 'social', hearsay: 'social', dawn_settle: 'general', dawn_instep: 'general', your_parents: 'general', commissions: 'commerce',
+            prospect: 'general', tame_horse: 'general', craft_campfire: 'general', languages: 'social', town_school: 'social', manage_temple: 'social', hearsay: 'social', dawn_settle: 'general', dawn_instep: 'general', your_parents: 'general', commissions: 'commerce',
             disembark: 'general', river_life: 'general', ground_goods: 'general', row_ashore: 'general', row_to_ship: 'general', ship_hold: 'commerce', port_market: 'commerce', explore_ocean: 'general', make_for_port: 'general', hunt_pirates: 'military', commit_piracy: 'military', raid_haven: 'military', landing_party: 'military', explore_inner_map: 'general',
             trade: 'commerce', contract: 'commerce', ship_passage: 'commerce',
             collect_goods: 'commerce', manage_property: 'commerce', start_caravan: 'commerce',
@@ -841,7 +841,7 @@ Object.assign(ActionMenu, {
         // Outlaw lairs (the panel is free; each deed inside pays its own AP)
         meet_trader: 0, meet_courier: 0,
         // Lodgings (rooms and services are paid in gold, not time)
-        lodging: 0, manage_lodging: 0, town_lots: 0, graveyards: 0, town_crimes: 0, town_sickness: 0, town_school: 0, great_works: 0, livestock_market: 0, my_herds: 0, furniture_maker: 0, my_household: 0,
+        lodging: 0, manage_lodging: 0, town_lots: 0, graveyards: 0, town_crimes: 0, town_sickness: 0, town_school: 0, manage_temple: 0, great_works: 0, livestock_market: 0, my_herds: 0, furniture_maker: 0, my_household: 0,
         outlaw_lair: 0, lair_scout: 3, lair_assault: 8, lair_strike: 4, lair_parley: 1,
         rival_duel: 4, rival_race: 1, rival_sabotage: 2, rival_hire: 1, rival_team_up: 1,
     },
@@ -1044,6 +1044,9 @@ Object.assign(ActionMenu, {
             case 'preach':
                 ActionMenu.preach(game, tile);
                 break;
+            case 'faith_clergy':
+                ActionMenu.showFaithClergy(game);
+                break;
             case 'denounce_heresy':
                 ActionMenu.denounceHeresy(game, tile);
                 break;
@@ -1180,6 +1183,9 @@ Object.assign(ActionMenu, {
             case 'town_school':
                 ActionMenu.showSchool(game);
                 break;
+            case 'manage_temple':
+                ActionMenu.showTemple(game);
+                break;
             case 'town_sickness':
                 ActionMenu.showSickness(game);
                 break;
@@ -1188,6 +1194,9 @@ Object.assign(ActionMenu, {
                 break;
             case 'town_lots':
                 ActionMenu.showTownLots(game);
+                break;
+            case 'former_holdings':
+                ActionMenu.showFormerHoldings(game);
                 break;
             case 'livestock_market':
                 ActionMenu.showLivestockMarket(game);

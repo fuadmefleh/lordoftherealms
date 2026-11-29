@@ -353,7 +353,8 @@ export const NpcBrain = {
     /**
      * Generate a spoken line for an NPC. Resolves the model's line, a cached
      * one, or context.fallback (used immediately by the UI when offline/slow).
-     * context: { topic, disposition, fallback, worldContext, memories
+     * context: { topic, disposition, fallback, worldContext, identity (who
+     * they are: work, family, needs, the player's rank — a sentence or two), memories
      * (what this NPC remembers of the player — strings or { text }, strongest
      * first), onPartial(textSoFar) }. With onPartial the line is streamed and
      * onPartial is called as it grows (reasoning blocks hidden); a server that
@@ -535,7 +536,11 @@ export const NpcBrain = {
         const name = (npc && (npc.firstName || npc.name)) || 'the stranger';
         const disposition = context.disposition != null ? context.disposition : 'neutral';
         const topic = context.topic || 'a greeting';
-        const traits = (npc && npc.traits ? npc.traits.map(t => t.name || t).join(', ') : '') || 'unremarkable';
+        // (a street NPC keeps its nature in personalityTraits — systems/townsfolk.js dress)
+        const own = npc && (Array.isArray(npc.traits) && npc.traits.length ? npc.traits : npc.personalityTraits);
+        const traits = (Array.isArray(own) ? own.map(t => (t && (t.name || t.id)) || t).filter(t => typeof t === 'string').join(', ') : '') || 'unremarkable';
+        // Who they are beyond the trade: their work, their family, how they are today, and who the player is to them
+        const identity = context.identity ? `\nWho you are: ${context.identity}` : '';
         // The same world facts the template lines are chosen from (systems/chatter.js)
         const world = context.worldContext ? `\nWhat is going on around you: ${context.worldContext}\nLet it colour what you say.` : '';
         // What this NPC remembers of the player (lord memory, a rival's memory, past talks)
@@ -554,12 +559,12 @@ export const NpcBrain = {
             const outcome = context.outcome ? `How it landed with you: ${context.outcome}.\n` : '';
             return [
                 { role: 'system', content: `You are ${name}, ${who}. Speak only as ${name}: first person, one to three short sentences of natural spoken dialogue, in your own voice and manner. Answer what was said to you; never repeat, quote or paraphrase the other person's words back to them. No quotation marks and no narration, except at most one brief action in *asterisks*. Keep any names, places and numbers in the gist; invent no new facts, places or promises.` },
-                { role: 'user', content: NpcBrain._noThink(`You are ${name} (${traits}), feeling ${disposition} toward the player.${world}${memory}\n\n${history}${asked}${outcome}The gist of your reply: ${gist}\n\nWrite only ${name}'s reply.`) },
+                { role: 'user', content: NpcBrain._noThink(`You are ${name} (${traits}), feeling ${disposition} toward the player.${identity}${world}${memory}\n\n${history}${asked}${outcome}The gist of your reply: ${gist}\n\nWrite only ${name}'s reply.`) },
             ];
         }
         return [
             { role: 'system', content: `You voice ${who}. Reply with ONE short line of in-character dialogue, no quotes, no narration.` },
-            { role: 'user', content: NpcBrain._noThink(`You are ${name} (${traits}), feeling ${disposition} toward the player. Say ${topic}.${world}${memory}`) },
+            { role: 'user', content: NpcBrain._noThink(`You are ${name} (${traits}), feeling ${disposition} toward the player. Say ${topic}.${identity}${world}${memory}`) },
         ];
     },
 

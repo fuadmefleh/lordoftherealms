@@ -21,6 +21,24 @@ Object.assign(UI.prototype, {
         }, 800);
     },
 
+    /** The clergy's warnings against your preaching, realm by realm, and the bans in force. */
+    _preachWarningsHtml(player, world) {
+        const rel = player && player.religion;
+        if (!rel || !world) return '';
+        const day = world.day;
+        const ids = new Set([...Object.keys(rel.preachStrikes || {}), ...Object.keys(rel.preachBans || {})]);
+        const lines = [];
+        for (const id of ids) {
+            const k = (world.kingdoms || []).find(x => x && String(x.id) === id);
+            const realm = (k && k.name) || 'a realm';
+            const ban = PlayerReligion.preachBan(player, id, day);
+            if (ban) { lines.push(`⛔ Banned from preaching in ${realm} until day ${ban}`); continue; }
+            const s = PlayerReligion.preachStrikes(player, id, day);
+            if (s.n > 0) lines.push(`⚠️ Warnings: ${s.n} of ${s.of} before you are banned from preaching in ${realm}`);
+        }
+        return lines.length ? `<div style="font-size: 11px; color: #e0b070; margin-top: 6px;">${lines.join('<br>')}</div>` : '';
+    },
+
     /**
      * Show Religion & Culture overview panel
      */
@@ -53,6 +71,7 @@ Object.assign(UI.prototype, {
                         reaches ${inf.reached} settlement${inf.reached === 1 ? '' : 's'}, ${inf.devoted} devoted
                         (devoted towns give you better prices, spread the faith to neighbours and warm their realm toward you — zealous faiths resent it)
                     </div>
+                    ${this._preachWarningsHtml(player, world)}
                 </div>
             `;
         } else {

@@ -291,7 +291,26 @@ Object.assign(ActionMenu, {
         }
         if (rec.runs && rec.runs.length) body += `<div style="color:#e0846a; margin-top:4px;">The loss starts a run on ${rec.runs.map(_esc).join(' and ')}.</div>`;
         if (rec.bank) body += `<div style="color:#9d937c; margin-top:4px;">${_esc(rec.bank)} passes to its partners.</div>`;
-        return card(body, { icon: '⚖️', title: 'The Estate Settled' });
+        let html = card(body, { icon: '⚖️', title: 'The Estate Settled' });
+        // Who holds each building now: standing and working for them (player/heldProperties.js)
+        const props = Array.isArray(rec.properties) ? rec.properties : [];
+        if (props.length) {
+            html += rowList(props.slice(0, 12).map(p => ({
+                icon: p.sold ? '🤝' : p.toKind === 'crown' ? '👑' : p.toKind === 'town' ? '🏛️' : '🏠',
+                name: _esc(String(p.name || p.type).replace(/^./, c => c.toUpperCase())) + (p.town ? ` <span style="color:#9d937c;">· ${_esc(p.town)}</span>` : ''),
+                desc: p.sold ? `Sold to ${_esc(p.to)} for ${Utils.formatGold(p.price)}g` : `Passes to ${_esc(p.to)}`,
+            })), `🏚️ Who holds what was yours${props.length > 12 ? ` (${props.length}, the first 12)` : ''}`);
+            html += `<div style="font-size:11px; color:#9d937c; margin:2px 2px 8px;">They stand and work on for their new holders. A later life may buy any of them back at its price (in town: Once Your House's).</div>`;
+        }
+        // What the towns build with the coin (systems/bequests.js)
+        const gifts = [...(Array.isArray(rec.bequests) ? rec.bequests : []), ...(rec.grant ? [{ town: rec.grant.town, amount: rec.grant.amount, plan: rec.grant.plan, grant: rec.grant.crown }] : [])];
+        if (gifts.length) {
+            html += rowList(gifts.map(g => ({
+                icon: '🏛️', name: `${_esc(g.town)}: ${Utils.formatGold(Math.round(g.amount))}g${g.grant ? ` (a grant of the crown of ${_esc(g.grant)})` : ''}`,
+                desc: g.plan ? `Held in trust and spent on ${_esc(g.plan)}` : 'Held in trust for the town',
+            })), '🏗️ What the towns build with it');
+        }
+        return html;
     },
 
     _showNewLifeWelcome(game, cand, res) {

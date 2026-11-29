@@ -4,7 +4,6 @@
 // player's own houses open their lodging and management.
 import { InnerMap } from './_ref.js';
 import { Hospitality, Utils, Economy } from './_imports.js';
-import { MoneySupply } from '../moneySupply.js';
 
 const PAY_AT = ['inn', 'tavern', 'guest_house', 'hotel', 'roadhouse'];
 
@@ -183,21 +182,24 @@ Object.assign(InnerMap, {
         const all = [...(this.npcs || []), ...((this._outerMapState && this._outerMapState.npcs) || [])];
         const kn = bldg.ownerId != null ? all.find(n => n.id === bldg.ownerId && n !== npc) : null;
         const keeper = kn && kn._person && kn._folk ? { folk: kn._folk, p: kn._person } : null;
-        // (a traveller's purse rides on the walker: npc._purse)
-        const wallet = payer === npc ? { purse: npc._purse } : payer;
+        // (a traveller's purse rides on the walker: npc._purse. Those few coin are not a purse the
+        // world keeps: what a traveller pays is coin brought into the town's trade, out of its
+        // common purse (on the open road, the nearest town's) — so they can spend no more than
+        // that purse holds, and a traveller from nowhere that keeps coin pays nothing)
+        let src = null;
+        if (payer === npc) {
+            const wt = this.currentWorldTile;
+            const t = wt && ctx.world.getTile ? ctx.world.getTile(wt.q, wt.r) : null;
+            src = t && t.settlement && Economy.townPurse(t.settlement) != null ? t.settlement
+                : (wt ? Economy.nearestPurse(ctx.world, wt.q, wt.r) : null);
+        }
+        const wallet = payer === npc ? { purse: Math.min(npc._purse, src ? Math.floor(Number(Economy.townPurse(src)) || 0) : 0) } : payer;
+        const before = payer === npc ? wallet.purse : 0;
         const res = Hospitality.npcPays(ctx.world, { houseId: bldg.establishmentId || null, what: lodging ? 'room' : 'meal', payer: wallet, keeper });
         if (payer === npc) {
-            npc._purse = wallet.purse;
-            // (the walker's few coin are not a purse the world keeps: what a traveller pays is
-            // coin brought into the town's trade, out of its common purse — else found coin, booked)
             const paid = res && res.paid > 0 ? res.paid : 0;
-            if (paid > 0) {
-                const wt = this.currentWorldTile;
-                const t = wt && ctx.world.getTile ? ctx.world.getTile(wt.q, wt.r) : null;
-                const s = t && t.settlement && Economy.townPurse(t.settlement) != null ? t.settlement : null;
-                const drawn = s ? Economy.drawTown(s, paid) : 0;
-                if (paid - drawn > 0.001) MoneySupply.leak(ctx.world, paid - drawn, 'travellers');
-            }
+            npc._purse = Math.max(0, npc._purse - Math.max(0, before - wallet.purse));
+            if (paid > 0 && src) Economy.drawTown(src, paid);
         }
         if (lodging) npc._paidRoom = day; else npc._paidMeal = day;
         return res;

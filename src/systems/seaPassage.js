@@ -43,6 +43,8 @@ import { OceanCurrents } from '../world/oceanCurrents.js';
 import { SeaWinds, SeaStorms } from '../world/seaWinds.js';
 import { Rivers } from '../world/rivers.js';
 import { ShipOfficers } from './shipOfficers.js';
+import { Townsfolk } from './townsfolk.js';
+import { FarHire } from './farHire.js';
 
 const WATER = new Set(['ocean', 'deep_ocean', 'coast', 'lake', 'sea']);
 const KINDS = ['reef', 'shoal', 'bar', 'fjord'];
@@ -65,6 +67,7 @@ const DEFAULTS = {
         },
         days: 30, cutterReach: 4, cutterDue: 0.5,
         names: ['Old Tam', 'Ewan Saltbeard', 'Mother Grell', 'Hob the Sounder'],
+        oldHands: { share: 0.35, minAge: 24, maxAge: 68, roles: ['villager', 'farmer', 'merchant', 'blacksmith_npc', 'beggar'], perYear: 0.8 },
     },
     lighthouses: { byType: { capital: 5, city: 4 }, playerRadius: 4 },
 };
@@ -138,7 +141,7 @@ export const SeaPassage = {
         for (const k of KINDS) hz[k] = { ...DEFAULTS.coast.hazards[k], ..._obj(_obj(c.hazards)[k]) };
         _cfg = {
             coast: { ...DEFAULTS.coast, ...c, hazards: hz, daylight: { ...DEFAULTS.coast.daylight, ..._obj(c.daylight) } },
-            pilots: { ...DEFAULTS.pilots, ...p, byType: { ...DEFAULTS.pilots.byType, ..._obj(p.byType) }, names: Array.isArray(p.names) && p.names.length ? p.names : DEFAULTS.pilots.names },
+            pilots: { ...DEFAULTS.pilots, ...p, byType: { ...DEFAULTS.pilots.byType, ..._obj(p.byType) }, names: Array.isArray(p.names) && p.names.length ? p.names : DEFAULTS.pilots.names, oldHands: { ...DEFAULTS.pilots.oldHands, ..._obj(p.oldHands) } },
             lighthouses: { ...DEFAULTS.lighthouses, ...l, byType: { ...DEFAULTS.lighthouses.byType, ..._obj(l.byType) } },
         };
         return _cfg;
@@ -301,16 +304,81 @@ export const SeaPassage = {
 
     /* ── Pilots ──────────────────────────────────────────────── */
 
-    /** The pilot to be had at the port at (q, r): { name, fee, radius, port, q, r } or null. */
+    /**
+     * The port's old hands: grown townsfolk of the port at (q, r) who have
+     * followed the sea (settlement.folk, reckoned if the town has no roll
+     * yet). Townsfolk keep no sailor's trade, so who has is a steady hashed
+     * share (pilots.oldHands.share) of the working and the retired of an age;
+     * their years at sea grow with their age. Best seasoned first:
+     * [{ p, id, name, age, years, folk, town, q, r }]. opts.free(p) → false to
+     * pass someone over.
+     */
+    oldHands(world, q, r, opts = {}) {
+        const t = this._tile(world, q, r);
+        const s = t && t.settlement;
+        if (!s || !this._isPort(world, q, r)) return [];
+        if (!(s.folk && Array.isArray(s.folk.people))) {
+            try { Townsfolk.seed(s, world, { q: t.q, r: t.r }); } catch (e) { /* no roll */ }
+        }
+        const folk = s.folk;
+        if (!folk || !Array.isArray(folk.people)) return [];
+        const H = this.config().pilots.oldHands;
+        const roles = new Set(H.roles || []);
+        const day = _num(world.day, 0);
+        const out = [];
+        for (const p of Townsfolk.residents(folk)) {
+            if (p.farCall || p.templeCall) continue;
+            if (!(roles.has(p.role) || p.retired)) continue;
+            const age = Townsfolk.age(p, day);
+            if (age < _num(H.minAge, 24) || age > _num(H.maxAge, 68)) continue;
+            const h = _hash(t.q, t.r, (_num(p.id) + 1) * 7919);
+            if (h >= _num(H.share, 0.35)) continue;
+            if (typeof opts.free === 'function' && !opts.free(p)) continue;
+            const years = Math.max(1, Math.round((age - 16) * _num(H.perYear, 0.8) * (0.6 + h)));
+            out.push({ p, id: p.id, name: Townsfolk.name(p), age, years, folk, town: s.name, q: t.q, r: t.r });
+        }
+        return out.sort((a, b) => b.years - a.years || a.id - b.id);
+    },
+
+    /** Is this old hand piloting a ship already (until the day they are back)? */
+    _piloting(p, world) {
+        return !!(p && p.piloting && _num(p.piloting.until, -1) >= _num(world && world.day, 0));
+    },
+
+    /**
+     * The pilot to be had at the port at (q, r): { name, fee, radius, port, q,
+     * r, pid } or null — the port's best-seasoned old hand not out with another
+     * ship (oldHands). A port with no roll at all falls back to a pilot's name
+     * from pilots.names (pid null; the fee then goes to the port's purse).
+     */
     pilotOffer(world, q, r) {
         const t = this._tile(world, q, r);
         if (!t || !t.settlement || !this._isPort(world, q, r)) return null;
         const P = this.config().pilots;
         const spec = P.byType[t.settlement.type] || P.byType.town || { fee: 15, radius: 7 };
+        const base = { fee: _num(spec.fee, 15), radius: _num(spec.radius, 7), port: t.settlement.name, q, r };
+        const hands = this.oldHands(world, q, r, { free: p => !this._piloting(p, world) });
+        if (hands.length) return { ...base, name: hands[0].name, pid: hands[0].id, years: hands[0].years };
+        const f = t.settlement.folk;
+        if (f && Array.isArray(f.people)) return null; // (a roll, and no one of it free to pilot)
         const names = P.names;
         const month = Math.floor(_num(world.day, 0) / 30);
         const name = names[Math.floor(_hash(q, r, month) * names.length) % names.length];
-        return { name, fee: _num(spec.fee, 15), radius: _num(spec.radius, 7), port: t.settlement.name, q, r };
+        return { ...base, name, pid: null };
+    },
+
+    /** The pilot's fee: into their own purse (and they are out with the ship until `until`), else the port's. */
+    _payPilot(ships, player, world, offer, amount, until, ship) {
+        player.gold -= amount;
+        const at = offer.pid != null ? FarHire.folkAt(world, offer.q, offer.r) : null;
+        const who = at ? Townsfolk.get(at.folk, offer.pid) : null;
+        if (who) {
+            Townsfolk.purse(at.folk, who, world);
+            who.purse = Utils.cents(_num(who.purse) + amount);
+            who.piloting = { until, ship: ship ? ship.id : null };
+            return;
+        }
+        if (typeof ships._payPort === 'function') ships._payPort(world, offer.q, offer.r, amount);
     },
 
     /** The pilot aboard (dropped once his days are up), or null. */
@@ -332,7 +400,8 @@ export const SeaPassage = {
 
     /**
      * Hire the port's pilot aboard a ship docked where the player stands.
-     * His fee goes into the port's purse (ships._payPort).
+     * The fee goes into the pilot's own purse (a townsperson of the port),
+     * else — a port with no roll — into the port's purse (ships._payPort).
      */
     hirePilot(ships, player, world, shipId) {
         const ship = ships.getShipById(player, shipId);
@@ -343,12 +412,12 @@ export const SeaPassage = {
         const have = this.pilotFor(ship, world);
         if (have && have.q === offer.q && have.r === offer.r) return { success: false, message: `${have.name} is already aboard.` };
         if (_num(player.gold) < offer.fee) return { success: false, message: `The pilot asks ${Utils.formatGold(offer.fee)}g.` };
-        player.gold -= offer.fee;
-        if (typeof ships._payPort === 'function') ships._payPort(world, player.q, player.r, offer.fee);
+        const until = _num(world.day, 0) + _num(this.config().pilots.days, 30);
+        this._payPilot(ships, player, world, offer, offer.fee, until, ship);
         if (player.financeToday) player.financeToday.expenses.ships = (player.financeToday.expenses.ships || 0) + offer.fee;
         ship.pilot = {
-            name: offer.name, port: offer.port, q: offer.q, r: offer.r, radius: offer.radius,
-            fee: offer.fee, hiredDay: _num(world.day, 0), until: _num(world.day, 0) + _num(this.config().pilots.days, 30), harbour: false,
+            name: offer.name, port: offer.port, q: offer.q, r: offer.r, radius: offer.radius, pid: offer.pid,
+            fee: offer.fee, hiredDay: _num(world.day, 0), until, harbour: false,
         };
         return {
             success: true, ship, pilot: ship.pilot,
@@ -356,11 +425,15 @@ export const SeaPassage = {
         };
     },
 
-    /** Put the pilot ashore. → his name, or null */
-    dismissPilot(ship) {
+    /** Put the pilot ashore (with the world, they are free for other ships at once). → their name, or null */
+    dismissPilot(ship, world = null) {
         const p = ship && ship.pilot;
         if (!p) return null;
         delete ship.pilot;
+        if (world && p.pid != null) {
+            const who = FarHire.person(world, { q: p.q, r: p.r, pid: p.pid }).p;
+            if (who && who.piloting && who.piloting.ship === ship.id) delete who.piloting;
+        }
         return p.name;
     },
 
@@ -382,11 +455,10 @@ export const SeaPassage = {
         if (!offer) return null;
         const due = Utils.cents(offer.fee * _num(P.cutterDue, 0.5));
         if (_num(player.gold) < due) return `A pilot cutter comes out from ${offer.port}, but the purse cannot meet the ${Utils.formatGold(due)}g due: you go in unpiloted.`;
-        player.gold -= due;
-        if (typeof ships._payPort === 'function') ships._payPort(world, v.destQ, v.destR, due);
+        this._payPilot(ships, player, world, offer, due, _num(world.day, 0) + 3, ship);
         if (player.financeToday) player.financeToday.expenses.ships = (player.financeToday.expenses.ships || 0) + due;
         ship.pilot = {
-            name: offer.name, port: offer.port, q: offer.q, r: offer.r, radius: _num(P.cutterReach, 4) + 1,
+            name: offer.name, port: offer.port, q: offer.q, r: offer.r, radius: _num(P.cutterReach, 4) + 1, pid: offer.pid,
             fee: due, hiredDay: _num(world.day, 0), until: _num(world.day, 0) + 3, harbour: true,
         };
         return `A pilot cutter comes out from ${offer.port}: ${offer.name} takes her in (${Utils.formatGold(due)}g pilotage).`;
@@ -760,8 +832,8 @@ export const SeaPassage = {
     },
 
     /** At the end of a voyage the pilot goes ashore. → his name, or null */
-    onArrive(ship) {
-        return this.dismissPilot(ship);
+    onArrive(ship, world = null) {
+        return this.dismissPilot(ship, world);
     },
 
     /* ── At the helm, hex by hex ─────────────────────────────── */

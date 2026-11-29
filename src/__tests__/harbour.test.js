@@ -107,6 +107,15 @@ describe('the shore and the harbour', () => {
         }
     });
 
+    it('the ships at the pier are the port’s real hulls: a fleet down to one moors one, an empty fleet none', () => {
+        for (const [n, want] of [[1, 1], [0, 0]]) {
+            InnerMap._cache = {};
+            const g = coastGame({ settlement: { name: 'Portby', type: 'town', population: 2000, kingdom: null, fleet: { n, hulls: [] } } });
+            InnerMap.enter(g, 5, 6);
+            expect(objects(o => o.harbour).length).toBe(want);
+        }
+    });
+
     it('a coast with no town: water, but no pier or ships', () => {
         const g = coastGame();
         InnerMap.enter(g, 5, 6);

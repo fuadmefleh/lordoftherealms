@@ -13,6 +13,7 @@
 // ⚖️ Haggle tab (ui/actionMenu/trade.js). Rows route through
 // data-am-act="haggleAct".
 
+import { TownLand } from '../../world/townLand.js';
 import { ActionMenu } from './_ref.js';
 import { PlayerEconomy, Utils } from './_imports.js';
 import { lede, chips, purse, card, rowList, price, more, bullets, esc } from './uiKit.js';
@@ -49,7 +50,8 @@ function _goodName(id) {
 }
 
 function _tileOf(game) {
-    return game && game.world && game.player ? game.world.getTile(game.player.q, game.player.r) : null;
+    // (a quarter on the next hex haggles at its town's market: one market, world/townLand.js marketTile)
+    return game && game.world && game.player ? TownLand.marketTile(game.world, game.world.getTile(game.player.q, game.player.r)) : null;
 }
 
 function _hour() {

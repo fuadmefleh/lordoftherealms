@@ -71,6 +71,8 @@ import { NpcMemory } from '../../systems/npcMemory.js';
 import { Vanishings } from '../../systems/vanishings.js';
 import { PeopleCrimes } from '../../systems/peopleCrimes.js';
 import { Lots } from '../../systems/lots.js';
+import { HeldProperties } from '../../player/heldProperties.js';
+import { Bequests } from '../../systems/bequests.js';
 import { Graveyards } from '../../systems/graveyards.js';
 import { NpcTheft } from '../../systems/npcTheft.js';
 import { Brawls } from '../../systems/brawls.js';
@@ -92,6 +94,7 @@ import { Mail } from '../../systems/mail.js';
 import { CourierRiders } from '../../systems/courierRiders.js';
 import { RivalHouses } from '../../systems/rivalHouses.js';
 import { CadetBranches } from '../../systems/cadetBranches.js';
+import { PlayerSchemes } from '../../systems/playerSchemes.js';
 import { PanelRefresh } from '../panelRefresh.js';
 import { Fame } from '../../systems/fame.js';
 import { Demands } from '../../systems/demands.js';
@@ -102,6 +105,7 @@ import { Maiming } from '../../systems/maiming.js';
 import { Executions } from '../../systems/executions.js';
 import { Gibbets } from '../../systems/gibbets.js';
 import { PenalLabour } from '../../systems/penalLabour.js';
+import { NavyHands } from '../../systems/navyHands.js';
 import { Flaying } from '../../systems/flaying.js';
 import { Immurement } from '../../systems/immurement.js';
 import { Decimation } from '../../player/decimation.js';
@@ -159,6 +163,8 @@ import { Plague } from '../../systems/plague.js';
 import { Climate } from '../../world/climate.js';
 import { RealmTimeline } from '../../systems/realmTimeline.js';
 import { onVoyageDay } from '../actionMenu/voyage.js';
+import { onPassageDay } from '../actionMenu/passage.js';
+import { Passage } from '../../systems/passage.js';
 import { SeaInterception } from '../../systems/seaInterception.js';
 import { showMorningBrief, updateCounselBadge } from '../actionMenu/counsel.js';
 import { showDayBanner } from '../dayBanner.js';
@@ -171,9 +177,131 @@ import { checkMapAccusation } from '../actionMenu/treasureScenes.js';
 import { MetaLegacy } from '../../systems/metaLegacy.js';
 import { settleIronmanDeath } from './ironman.js';
 import { fadeOut, fadeIn } from '../dayFade.js';
+import { voice } from '../barterVoice.js';
+import { Religion } from '../../systems/religion.js';
 
 // The prose pen handed to the systems with a prose seam (systems/llmProse.js), on the first day
 let _proseWired = false;
+
+/**
+ * A system's day notices, told without flooding and without losing any: the first
+ * `cap` as cards; the rest written straight to the Activity Log (ui.notificationLog,
+ * kept in the save) and one roll-up card "…and K more" pointing there.
+ */
+export function _tellNotices(ui, notices, cap = 3) {
+    const list = (notices || []).filter(n => n && (n.title || n.text));
+    if (!ui || !list.length) return 0;
+    const head = (n) => (n.icon ? `${n.icon} ${n.title || ''}` : (n.title || '📜 News'));
+    for (const n of list.slice(0, cap)) ui.showNotification(head(n), n.text || '', n.type || 'info');
+    const rest = list.slice(cap);
+    if (!rest.length) return list.length;
+    const game = ui.game || null;
+    for (const n of rest) {
+        const title = voice(game, head(n));
+        const text = voice(game, n.text || '');
+        if (typeof ui._logNotification === 'function') ui._logNotification(title, text, n.type || 'info');
+        else if (Array.isArray(ui.notificationLog)) ui.notificationLog.push({ title, message: text, type: n.type || 'info' });
+    }
+    const rank = { error: 3, warning: 2 };
+    const worst = rest.reduce((w, n) => ((rank[n.type] || 1) > (rank[w] || 1) ? n.type : w), 'info');
+    const what = [...new Set(rest.map(n => n.title).filter(Boolean))].slice(0, 3).join(', ');
+    ui.showNotification('📜 More News', `…and ${rest.length} more${what ? ` (${what})` : ''}: see the Activity Log.`, worst);
+    return list.length;
+}
+
+/**
+ * Something left unpaid, told the first day and then once a week while it stays
+ * unpaid (not every day). `items`: [{ key, ...notice }] for what is unpaid today; the
+ * first unpaid day of each is kept on player[field] (transient, not saved: a load tells
+ * it again once). Returns the notices due today.
+ */
+export function _unpaidNotices(player, world, field, items, lasting = (days) => `unpaid ${days} days now`) {
+    if (!player) return [];
+    const day = (world && world.day) || 0;
+    const first = player[field] || (player[field] = {});
+    const now = new Set();
+    const out = [];
+    for (const it of items || []) {
+        const key = String(it.key != null ? it.key : it.title);
+        now.add(key);
+        if (first[key] == null) first[key] = day;
+        const days = day - first[key];
+        if (days % 7 === 0) {
+            const n = { ...it };
+            delete n.key;
+            out.push(days > 0 ? { ...n, text: `${n.text} (${lasting(days)})` } : n);
+        }
+    }
+    for (const k of Object.keys(first)) if (!now.has(k)) delete first[k];
+    return out;
+}
+
+/** Governors whose wage went unpaid (holding.governor.unpaid days): the first day, then every week. */
+export function _governorUnpaidNotices(owned) {
+    const out = [];
+    for (const ref of owned || []) {
+        const s = ref && ref.settlement;
+        const g = s && s.holding && s.holding.governor;
+        const days = g ? Math.floor(Number(g.unpaid) || 0) : 0;
+        if (!(days > 0) || (days !== 1 && days % 7 !== 0)) continue;
+        out.push({ icon: '🏰', title: 'Governor Unpaid', text: `${g.name || 'Your governor'} of ${s.name} has not been paid${days > 1 ? ` for ${days} days` : ' today'} (${Utils.formatGold(g.wage)}g a day): their loyalty falls while the wage is owed.`, type: 'warning' });
+    }
+    return out;
+}
+
+/**
+ * The faith's day told (player/playerReligion.js processDaily + worldFaithDaily), without
+ * a card a day: realms' regard moved by devoted towns, the High Priest's tithe and the
+ * world-faith temples' gold/renown/karma add up on player._faithWeek (transient, not
+ * saved) and are told once a week; a temple consecrated, or a zealous realm's regard
+ * reaching its floor, is told at once. Returns notices { icon, title, text, type }.
+ */
+export function _faithNotices(player, world, faithDaily, temples) {
+    const out = [];
+    if (!player || !world) return out;
+    const fd = faithDaily || {};
+    const wt = temples || {};
+    const name = (kid) => {
+        const k = typeof world.getKingdom === 'function' ? world.getKingdom(kid) : null;
+        return (k && k.name) || 'a realm';
+    };
+    const w = player._faithWeek || (player._faithWeek = { rep: {}, tithe: 0, realms: 0, gold: 0, renown: 0, karma: 0 });
+    for (const [kid, d] of Object.entries(fd.reputation || {})) {
+        if (!d) continue;
+        w.rep[kid] = (w.rep[kid] || 0) + d;
+        const floor = Number(Religion.PLAYER_INFLUENCE && Religion.PLAYER_INFLUENCE.militantFloor);
+        const now = player.reputation ? player.reputation[kid] : null;
+        if (d < 0 && Number.isFinite(floor) && now != null && now <= floor) {
+            out.push({ icon: '⚔️', title: 'Zealots Turn Cold', text: `${name(kid)}'s zealous faith resents your devoted towns: your standing there has sunk to ${now}, as low as their resentment goes.`, type: 'warning' });
+        }
+    }
+    if (fd.tithe && fd.tithe.gold > 0) { w.tithe += fd.tithe.gold; w.realms = Math.max(w.realms, fd.tithe.realms || 0); }
+    w.gold += Number(wt.gold) || 0;
+    w.renown += Number(wt.renown) || 0;
+    w.karma += Number(wt.karma) || 0;
+    for (const d of wt.dedicated || []) {
+        out.push({ icon: '⛪', title: 'A Temple Consecrated', text: `Your ${String(d.name || 'temple').toLowerCase()}${d.at ? ` in ${d.at}` : ''} is consecrated to ${d.faith || 'the faith'}${d.realm ? `, among the temples of ${d.realm}` : ''}${d.standing ? ` (standing +${d.standing})` : ''}.`, type: 'success' });
+    }
+    if (((world.day || 0) % 7) !== 0) return out;
+    const parts = [];
+    const ups = [], downs = [];
+    for (const [kid, d] of Object.entries(w.rep)) {
+        if (d > 0) ups.push(`${name(kid)} +${d}`);
+        else if (d < 0) downs.push(`${name(kid)} ${d}`);
+    }
+    if (ups.length) parts.push(`realms warm to you: ${ups.join(', ')}`);
+    if (downs.length) parts.push(`zealous realms resent your faithful: ${downs.join(', ')}`);
+    if (w.tithe > 0) parts.push(`the tithe brought ${Math.round(w.tithe)}g from ${w.realms} realm${w.realms === 1 ? '' : 's'}`);
+    if (w.gold > 0) parts.push(`your temples' pilgrims gave ${Math.round(w.gold)}g`);
+    if (w.renown > 0) parts.push(`renown +${Math.round(w.renown)}`);
+    if (w.karma > 0) parts.push(`karma +${Math.round(w.karma)}`);
+    if (parts.length) {
+        const text = parts.join('; ');
+        out.push({ icon: '🙏', title: 'The Faith This Week', text: text.charAt(0).toUpperCase() + text.slice(1) + '.', type: downs.length ? 'warning' : 'info' });
+    }
+    player._faithWeek = null;
+    return out;
+}
 
 export function onPlayerArrived() {
     const tile = this.world.getTile(this.player.q, this.player.r);
@@ -312,7 +440,10 @@ export function endDay() {
     this._endDayConfirmed = false;
 
     this.isProcessingTurn = true;
-    document.body.style.cursor = 'wait';
+    // (the wait cursor: run across frames, the day's shield shows it — ui/game/dayTurn.js; the page's own
+    // cursor is inherited by every element, and setting it restyles the whole page twice a day)
+    const sliced = !!this.sliceDayEnd && DayTurn.canSlice();
+    if (!sliced) document.body.style.cursor = 'wait';
     // Ended on the street map (not a midnight roll-over, not a skip): the night passes in the dark
     const fading = !skipping && !this._midnightRollover && typeof InnerMap !== 'undefined' && !!InnerMap.active;
     // The panel open as the day ends redraws with the new day's values (ui/panelRefresh.js)
@@ -321,7 +452,6 @@ export function endDay() {
     // The day's steps, run at once or a few milliseconds a frame (ui/game/dayTurn.js):
     // each `yield` is a place the turn may stop for a frame. In the browser the day runs
     // across frames so the map keeps drawing; tests and the headless harness run it at once.
-    const sliced = !!this.sliceDayEnd && DayTurn.canSlice();
     // Panels the day opens for afterwards wait for its last step (as they did when it all ran in one task)
     const deferred = [];
     const later = (fn, ms = 0) => { if (sliced) deferred.push([fn, ms]); else setTimeout(fn, ms); };
@@ -340,12 +470,17 @@ export function endDay() {
             const upkeep = lastHours.upkeep;
             if (upkeep) this.ui.showNotification('🌙 The Day\'s Last Hours', upkeep.text, 'info');
             if (lastHours.order) this.ui.showNotification(lastHours.order.title, lastHours.order.text, lastHours.order.ran ? 'info' : 'warning');
+            // An evening with your people (player/eveningCompany.js): ties kept up, grown, now and then soured
+            if (lastHours.company) {
+                this.ui.showNotification('🕯️ Evening Company', lastHours.company.text, 'default');
+                _tellNotices(this.ui, lastHours.company.notices, 3);
+            }
             yield;
             // The courts (player/trials.js): an arrest held for trial before the jail's night,
             // the trial due, cases before your own court, the Houses' lawsuits
             // Trial by combat and ordeal (player/ordeals.js): perjury found out, a kinsman accused, a rival's wager of battle, a champion wanted
-            for (const n of Ordeals.processDay(this.world, this.player).notices.slice(0, 3)) this.ui.showNotification(`${n.icon} ${n.title}`, n.text, n.type);
-            for (const n of Trials.processDay(this.world, this.player).notices.slice(0, 4)) this.ui.showNotification(`${n.icon} ${n.title}`, n.text, n.type);
+            _tellNotices(this.ui, Ordeals.processDay(this.world, this.player).notices, 3);
+            _tellNotices(this.ui, Trials.processDay(this.world, this.player).notices, 4);
             yield;
             // Process player's daily activities
             const playerResults = PlayerActions.endDay(this.player, this.world);
@@ -370,6 +505,8 @@ export function endDay() {
                 if (tu.salary > 0) {
                     // Silent salary — don't spam every day
                 }
+                // Office pay the crown could not meet, and arrears paid (systems/titles.js takePayNotices)
+                _tellNotices(this.ui, tu.payNotices || [], 2);
                 if (tu.fugitiveUpdate) {
                     if (tu.fugitiveUpdate.escaped) {
                         this.ui.showNotification('💨 Fugitive Escaped!', tu.fugitiveUpdate.message, 'error');
@@ -444,7 +581,7 @@ export function endDay() {
             // Thirst: the day's drain, drinking what is to hand, the parched days (player/thirst.js)
             {
                 const thirstDay = Thirst.processDay(this.player, this.world, { weather: eventEffects.weather });
-                for (const n of thirstDay.notices.slice(0, 2)) this.ui.showNotification(`${n.icon} ${n.title}`, n.text, n.type);
+                _tellNotices(this.ui, thirstDay.notices, 2);
                 if (thirstDay.died) {
                     this._triggerDeath('thirst');
                     return;
@@ -519,11 +656,17 @@ export function endDay() {
             yield;
             // Process housing maintenance
             if (typeof Housing !== 'undefined') {
-                Housing.processDaily(this.player, this.world);
+                const houseDay = Housing.processDaily(this.player, this.world);
+                _tellNotices(this.ui, _unpaidNotices(this.player, this.world, '_housesUnpaid', ((houseDay && houseDay.unpaid) || []).map(u => ({
+                    key: u.house && (u.house.id || `${u.house.q},${u.house.r}`),
+                    icon: '🏚️', title: 'Upkeep Unpaid',
+                    text: `${String(u.name || 'Your house').replace(/^./, c => c.toUpperCase())} is falling into disrepair: its upkeep went unpaid (${Utils.formatGold(u.owed)}g short today${u.keeper ? ', the crown’s treasury empty' : ''}; condition ${Math.round(u.condition)}%).`,
+                    type: 'warning',
+                }))), 2);
             }
             yield;
             // Your household: wages, the larder, guests, the rooms' good (player/household.js)
-            for (const n of Household.processDay(this.player, this.world).notices.slice(0, 4)) this.ui.showNotification(`${n.icon} ${n.title}`, n.text, n.type);
+            _tellNotices(this.ui, Household.processDay(this.player, this.world).notices, 4);
 
             yield;
             // Process ship daily events
@@ -585,7 +728,16 @@ export function endDay() {
 
             yield;
             // The harbours: dues at a ship's arrival, what you owe, careened hulls, cargo over the quay (systems/ports.js)
-            for (const n of Ports.processDay(this.world, this.player).notices.slice(0, 4)) this.ui.showNotification(`${n.icon} ${n.title}`, n.text, n.type);
+            _tellNotices(this.ui, Ports.processDay(this.world, this.player).notices, 4);
+
+            yield;
+            // A passenger aboard someone else's barge or ship: it sails, a day of the way, the landing
+            // (systems/passage.js); the day's report goes to the passage panel once the day is done
+            {
+                const passDay = Passage.processDay(this.world, this.player);
+                _tellNotices(this.ui, passDay.notices, 3);
+                this._passageDay = passDay.day || null;
+            }
 
             yield;
             // Standing trade lines: caravans and ships going round their stops,
@@ -631,6 +783,7 @@ export function endDay() {
                     }
                 }
 
+                yield;
                 // Aging (yearly check — every 120 days)
                 const agingResult = Relationships.processAging(this.player, this.world);
                 if (agingResult) {
@@ -649,77 +802,103 @@ export function endDay() {
 
                 // Raising the heirs — growth, tutors, childhood events, coming of age
                 this._reportUpbringing(Upbringing.processDay(this.player, this.world));
+                yield;
                 // Children abroad and at work (fosterings, betrothals, embassies, a commander's wounds),
                 // and a child's reign under a regent (systems/heirAgency.js, systems/regency.js)
                 for (const n of HeirAgency.processDay(this.player, this.world).notices) this.ui.showNotification(`${n.icon} ${n.title}`, n.text, n.type);
+                yield;
                 // Children promised to a rival's child, a prince, a lord's house: the bond, their breaking it, the wedding (systems/betrothals.js)
                 for (const n of Betrothals.processDay(this.player, this.world).notices) this.ui.showNotification(`${n.icon} ${n.title}`, n.text, n.type);
+                yield;
                 // The crowns promise their royal children to each other: truces, alliances at the wedding (systems/betrothals.js)
                 CrownMatches.processDay(this.world);
+                yield;
                 // Two AI crowns on one head: unions formed by those weddings and successions, kept and broken (systems/realmUnions.js)
                 for (const n of RealmUnions.processDay(this.world, this.player).notices) this.ui.showNotification(`${n.icon} ${n.title}`, n.text, n.type);
+                yield;
                 // Time together, tutors' wages, wards at court, the coming-of-age summary (systems/raising.js)
                 for (const n of Raising.processDay(this.player, this.world).notices) this.ui.showNotification(`${n.icon} ${n.title}`, n.text, n.type);
+                yield;
                 // Formative paths, hostages and their terms, wards kept as leverage (systems/heirPaths.js)
                 for (const n of HeirPaths.processDay(this.player, this.world).notices) this.ui.showNotification(`${n.icon} ${n.title}`, n.text, n.type);
+                yield;
                 for (const n of Regency.processDay(this.player, this.world).notices) this.ui.showNotification(`${n.icon} ${n.title}`, n.text, n.type);
+                yield;
                 // The rulers who stepped down: pensions, counsel, plots; the court's pressure to step down (systems/abdication.js)
                 const abd = Abdication.processDay(this.player, this.world);
                 for (const n of abd.notices) this.ui.showNotification(`${n.icon} ${n.title}`, n.text, n.type);
                 if (abd.abdicated) this.ui.updateStats(this.player, this.world);
+                yield;
                 // The family tree keeps every generation; heirlooms gather their stories (systems/dynastyTree.js, systems/heirlooms.js)
                 if (this.player.house) DynastyTree.sync(this.player, this.world, { npc: id => Relationships.getNPC(id) });
+                yield;
                 for (const n of Heirlooms.processDay(this.player, this.world).notices) this.ui.showNotification(`${n.icon} ${n.title}`, n.text, n.type);
 
+                yield;
                 // The townsfolk live a season: births, deaths, weddings, comings and goings.
                 // Building lots and houses to let: rent day, and the town's other buyers (systems/lots.js)
-                for (const n of Lots.processDay(this.world, this.player).notices.slice(0, 3)) this.ui.showNotification(`${n.icon} ${n.title}`, n.text, n.type);
+                _tellNotices(this.ui, Lots.processDay(this.world, this.player).notices, 3);
+                yield;
                 // The dead to the ground: burials, leases run out and renewed, bone mills, ossuaries, your own dead (systems/graveyards.js)
-                for (const n of Graveyards.processDay(this.world, this.player).notices.slice(0, 3)) this.ui.showNotification(`${n.icon} ${n.title}`, n.text, n.type);
+                _tellNotices(this.ui, Graveyards.processDay(this.world, this.player).notices, 3);
+                yield;
                 // Burglars and cutpurses: the townsfolk's houses and purses, and the player's own (systems/npcTheft.js;
                 // the town on the street map plays its own out: ui/innerMapThieves.js)
-                for (const n of NpcTheft.processDay(this.world, this.player, { onMap: !!InnerMap.active }).notices.slice(0, 4)) this.ui.showNotification(`${n.icon} ${n.title}`, n.text, n.type);
+                _tellNotices(this.ui, NpcTheft.processDay(this.world, this.player, { onMap: !!InnerMap.active }).notices, 4);
+                yield;
                 // Townsfolk at each other: grudges born and cooling, a brawl now and then, off the street map
                 // (the town on the street map plays its own: ui/innerMapBrawls.js) — systems/brawls.js
-                for (const n of Brawls.processDay(this.world, this.player, { onMap: !!InnerMap.active }).notices.slice(0, 2)) this.ui.showNotification(`${n.icon} ${n.title}`, n.text, n.type);
+                _tellNotices(this.ui, Brawls.processDay(this.world, this.player, { onMap: !!InnerMap.active }).notices, 2);
 
                 // Word reaches the player of the people they have met.
                 const folkIcons = { died: '🕯️', wed: '💍', born: '👶', left: '🧳', arrived: '🏘️' };
-                for (const n of Townsfolk.processDay(this.world, this.player).slice(0, 4)) {
-                    if (!n.text) continue;
-                    const town = this.world.getTile && this.world.getTile(n.folk.q, n.folk.r);
-                    const where = town && town.settlement ? town.settlement.name : 'afar';
-                    this.ui.showNotification(`${folkIcons[n.kind] || '📜'} Word from ${where}`, n.text, n.kind === 'died' ? 'warning' : 'info');
-                }
+                const townOf = (folk) => {
+                    const town = folk && this.world.getTile && this.world.getTile(folk.q, folk.r);
+                    return town && town.settlement ? town.settlement.name : 'afar';
+                };
+                // (a town a step: Townsfolk.processDaySteps)
+                const folkNews = typeof Townsfolk.processDaySteps === 'function' ? yield* Townsfolk.processDaySteps(this.world, this.player) : Townsfolk.processDay(this.world, this.player);
+                _tellNotices(this.ui, folkNews.filter(n => n.text)
+                    .map(n => ({ icon: folkIcons[n.kind] || '📜', title: `Word from ${townOf(n.folk)}`, text: n.text, type: n.kind === 'died' ? 'warning' : 'info' })), 4);
+                yield;
                 // Long memory: the dead hand down what they remembered of your House (systems/npcMemory.js)
                 NpcMemory.processDay(this.world, this.player);
+                yield;
                 // The townsfolk's sicknesses: caught, passed on, nursed, survived or not, town to town;
                 // the player may catch what the town they stand in has (systems/illness.js, systems/illnessPlayer.js)
                 const sickDay = IllnessPlayer.processDay(this.world, this.player, { contact: InnerMapSickness.takeContact() });
-                for (const n of sickDay.news.filter(x => x.text && (x.kind === 'died' || x.kind === 'fellIll')).slice(0, 3)) {
-                    const town = this.world.getTile && this.world.getTile(n.folk.q, n.folk.r);
-                    this.ui.showNotification(`${n.kind === 'died' ? '🕯️' : '🤒'} Word from ${town && town.settlement ? town.settlement.name : 'afar'}`, n.text, n.kind === 'died' ? 'warning' : 'info');
-                }
-                for (const n of sickDay.notices.slice(0, 3)) this.ui.showNotification(`${n.icon} ${n.title}`, n.text, n.type);
+                _tellNotices(this.ui, sickDay.news.filter(x => x.text && (x.kind === 'died' || x.kind === 'fellIll'))
+                    .map(n => ({ icon: n.kind === 'died' ? '🕯️' : '🤒', title: `Word from ${townOf(n.folk)}`, text: n.text, type: n.kind === 'died' ? 'warning' : 'info' })), 3);
+                _tellNotices(this.ui, sickDay.notices, 3);
+                yield;
                 // Plague towns shut and open their gates; a town of yours asks you (systems/plague.js)
-                for (const n of Plague.processDay(this.world, this.player).notices.slice(0, 2)) this.ui.showNotification(`${n.icon} ${n.title}`, n.text, n.type);
+                _tellNotices(this.ui, Plague.processDay(this.world, this.player).notices, 2);
+                yield;
                 // The world remembers: town fires and their rebuilding, statues raised and pulled down,
                 // cairns, new quarters (systems/townMemory.js)
-                for (const n of TownMemory.processDay(this.world, this.player).notices.slice(0, 3)) this.ui.showNotification(`${n.icon} ${n.title}`, n.text, n.type);
+                _tellNotices(this.ui, TownMemory.processDay(this.world, this.player).notices, 3);
+                yield;
                 // Crimes done to towns: a foul well, a plague scare, the hunt for the culprit, your grain lofts (systems/townCrimes.js)
-                for (const n of TownCrimes.processDay(this.world, this.player).notices.slice(0, 3)) this.ui.showNotification(`${n.icon} ${n.title}`, n.text, n.type);
+                _tellNotices(this.ui, TownCrimes.processDay(this.world, this.player).notices, 3);
+                yield;
                 // The towns' water: foul and dry wells, the sick and the thirsty (systems/water.js)
-                for (const n of Water.processDay(this.world, this.player).notices.slice(0, 2)) this.ui.showNotification(`${n.icon} ${n.title}`, n.text, n.type);
+                _tellNotices(this.ui, Water.processDay(this.world, this.player).notices, 2);
+                yield;
                 // The towns age: a new era of building, walls raised (world/townEras.js; once a year)
-                for (const n of TownEras.processDay(this.world, this.player).notices.slice(0, 2)) this.ui.showNotification(`${n.icon} ${n.title}`, n.text, n.type);
+                _tellNotices(this.ui, TownEras.processDay(this.world, this.player).notices, 2);
+                yield;
                 // Who can read: towns' letters reckoned, the schools you endowed paid, your children's lessons (systems/literacy.js)
-                for (const n of Literacy.processDay(this.world, this.player).notices.slice(0, 2)) this.ui.showNotification(`${n.icon} ${n.title}`, n.text, n.type);
+                _tellNotices(this.ui, Literacy.processDay(this.world, this.player).notices, 2);
+                yield;
                 // Townsfolk who are friends, lovers, companions or kin by marriage
                 Relationships.syncFolk(this.player, this.world);
+                yield;
                 // Companions who never came home: word brought to their families, or none (systems/vanishings.js)
-                for (const n of Vanishings.processDay(this.world, this.player).notices.slice(0, 2)) this.ui.showNotification(`${n.icon} ${n.title}`, n.text, n.type);
+                _tellNotices(this.ui, Vanishings.processDay(this.world, this.player).notices, 2);
+                yield;
                 // Crimes against people: trials of the framed, captives fed or starved, the stocks, the cold, the sold coming home (systems/peopleCrimes.js)
-                for (const n of PeopleCrimes.processDay(this.world, this.player).notices.slice(0, 3)) this.ui.showNotification(`${n.icon} ${n.title}`, n.text, n.type);
+                _tellNotices(this.ui, PeopleCrimes.processDay(this.world, this.player).notices, 3);
+                yield;
                 // The night's business: last nights' landings and curfew stops forgotten, grudges run out (systems/nightStreets.js)
                 NightStreets.processDay(this.player, this.world);
 
@@ -751,13 +930,19 @@ export function endDay() {
                         `${houseResult.rival.name} covets your holdings, biding its time.`, 'warning');
                 }
                 // The House's court: stipends unpaid, courtiers leaving or dying, an officer's hand in the coffers (systems/court.js)
-                for (const n of ((houseResult.court && houseResult.court.notices) || []).slice(0, 3)) this.ui.showNotification(`${n.icon} ${n.title}`, n.text, n.type);
+                _tellNotices(this.ui, ((houseResult.court && houseResult.court.notices) || []), 3);
 
+                yield;
                 // Rival Houses in the flesh — their heads ride, trade, sit at court, age and die (systems/rivalHouses.js)
                 for (const n of RivalHouses.processDay(this.player, this.world).notices) this.ui.showNotification(`${n.icon} ${n.title}`, n.text, n.type);
+                yield;
                 // The House's cadet branches: their lives, loyalty, tribute and levies (systems/cadetBranches.js)
                 for (const n of CadetBranches.processDay(this.player, this.world).notices) this.ui.showNotification(`${n.icon} ${n.title}`, n.text, n.type);
+                yield;
+                // Your own plots and planted agents against the rival Houses (systems/playerSchemes.js)
+                for (const n of PlayerSchemes.processDay(this.player, this.world).notices) this.ui.showNotification(`${n.icon} ${n.title}`, n.text, n.type);
 
+                yield;
                 // Rival schemes — plots revealed, plots striking
                 const plots = Schemes.processDaily(this.player, this.world);
                 for (const name of plots.replaced) {
@@ -776,6 +961,7 @@ export function endDay() {
                     }
                 }
 
+                yield;
                 // Demands on a rich House — the crown's benevolences and forced loans, guilds, rival tribute (systems/demands.js)
                 const demandDay = Demands.processDay(this.world, this.player);
                 for (const n of demandDay.notices) this.ui.showNotification(`${n.icon} ${n.title}`, n.text, n.type);
@@ -819,10 +1005,10 @@ export function endDay() {
             for (const n of Nemesis.processDay(this.world, this.player).notices) this.ui.showNotification(`${n.icon} ${n.title}`, n.text, n.type);
             yield;
             // Blood feuds — families, Houses and crowns owing each other (and you) blood; avengers, wergild, the generations (systems/bloodFeuds.js)
-            for (const n of BloodFeuds.processDay(this.world, this.player).notices.slice(0, 3)) this.ui.showNotification(`${n.icon} ${n.title}`, n.text, n.type);
+            _tellNotices(this.ui, BloodFeuds.processDay(this.world, this.player).notices, 3);
             yield;
             // The law of fratricide — the bowstring at the accession, the spared who plot, the mothers' schemes; AI realms' bowstrings and harems (systems/fratricide.js)
-            for (const n of Fratricide.processDay(this.world, this.player).notices.slice(0, 3)) this.ui.showNotification(`${n.icon} ${n.title}`, n.text, n.type);
+            _tellNotices(this.ui, Fratricide.processDay(this.world, this.player).notices, 3);
             yield;
             // The tombs of dead kings and House heads; hard crowns put an enemy's corpse on trial (systems/cadaverSynod.js)
             for (const n of CadaverSynod.processDay(this.world, this.player).notices) this.ui.showNotification(`${n.icon} ${n.title}`, n.text, n.type);
@@ -831,7 +1017,7 @@ export function endDay() {
             for (const n of Damnatio.processDay(this.world, this.player).notices) this.ui.showNotification(`${n.icon} ${n.title}`, n.text, n.type);
             yield;
             // Wanted: each realm's long charge sheet, posters, bounty hunters on your trail, orphans who grow into avengers (systems/wanted.js)
-            for (const n of Wanted.processDay(this.world, this.player).notices.slice(0, 3)) this.ui.showNotification(`${n.icon} ${n.title}`, n.text, n.type);
+            _tellNotices(this.ui, Wanted.processDay(this.world, this.player).notices, 3);
             yield;
             // Profane crimes: fake relics found out, a desecrated House's grudge held and passed on (systems/profaneCrimes.js)
             for (const n of ProfaneCrimes.processDay(this.world, this.player).notices) this.ui.showNotification(`${n.icon} ${n.title}`, n.text, n.type);
@@ -855,13 +1041,13 @@ export function endDay() {
             for (const n of whisperDay.notices) this.ui.showNotification(`${n.icon} ${n.title}`, n.text, n.type);
             yield;
             // Promises made in free talk that came due unkept: the one promised, and their family, remember (systems/npcChatImpact.js)
-            for (const n of NpcChatImpact.processDay(this.world, this.player).notices.slice(0, 3)) this.ui.showNotification(`${n.icon} ${n.title}`, n.text, n.type);
+            _tellNotices(this.ui, NpcChatImpact.processDay(this.world, this.player).notices, 3);
             yield;
             // Hearsay: what you told folk spreads through town and on to the next (systems/hearsay.js)
             for (const n of Hearsay.processDay(this.world, this.player).notices) this.ui.showNotification(`${n.icon} ${n.title}`, n.text, n.type);
             yield;
             // Friends & Bonds: friendships grow, fade, act for you or turn on you (systems/bonds.js)
-            for (const n of Bonds.processDay(this.world, this.player).notices.slice(0, 3)) this.ui.showNotification(`${n.icon} ${n.title}`, n.text, n.type);
+            _tellNotices(this.ui, Bonds.processDay(this.world, this.player).notices, 3);
 
             yield;
             // Devotion — vows kept or broken, pilgrimages overdue (systems/devotion.js); the soul pact's debt (systems/soulPact.js)
@@ -919,16 +1105,17 @@ export function endDay() {
             for (const n of RiverLife.processDay(this.world, this.player, this.world.day).notices) this.ui.showNotification(`${n.icon} ${n.title}`, n.text, n.type);
             yield;
             // Your beasts: fodder, eggs and milk, births, sickness, wolves (systems/livestock.js)
-            for (const n of Livestock.processDay(this.world, this.player).notices.slice(0, 4)) this.ui.showNotification(`${n.icon} ${n.title}`, n.text, n.type);
+            _tellNotices(this.ui, Livestock.processDay(this.world, this.player).notices, 4);
             yield;
             // Your dog, cat, hawk and horse: hungry, fed, older, closer to you (systems/animalCompanions.js)
             for (const n of AnimalCompanions.processDay(this.world, this.player, { larder: (key) => { const h = Household.home(this.player, key); return h ? h.larder : null; } }).notices) this.ui.showNotification(`${n.icon} ${n.title}`, n.text, n.type);
             yield;
             // Your own fields: crops grow, thirst, ripen, freeze or rot (systems/crops.js)
-            for (const n of Crops.processDay(this.world, this.player).notices.slice(0, 3)) this.ui.showNotification(`${n.icon} ${n.title}`, n.text, n.type);
+            _tellNotices(this.ui, Crops.processDay(this.world, this.player).notices, 3);
             yield;
             // Hired work finished in a town's mill, bakery, smithy… (systems/commissions.js)
-            for (const n of Commissions.processDay(this.player, this.world).notices) this.ui.showNotification(`${n.icon} ${n.title}`, n.text, n.type);
+            // (and refunds a short town still owed you for work called off, paid as its purse fills)
+            _tellNotices(this.ui, Commissions.processDay(this.player, this.world).notices, 4);
             yield;
             // Tongues: living among speakers teaches; the interpreter is paid (systems/languages.js)
             for (const n of Languages.processDay(this.player, this.world).notices) this.ui.showNotification(`${n.icon} ${n.title}`, n.text, n.type);
@@ -939,18 +1126,18 @@ export function endDay() {
             }
             yield;
             // Under your parents' roof: curfew, the leash, duties, allowance, trust, coming of age (player/parentage.js)
-            for (const n of Parentage.processDay(this.player, this.world).notices.slice(0, 4)) this.ui.showNotification(`${n.icon} ${n.title}`, n.text, n.type);
+            _tellNotices(this.ui, Parentage.processDay(this.player, this.world).notices, 4);
             if (ActionMenu.updateLettersBadge) ActionMenu.updateLettersBadge(this);
 
             yield;
             // The towns' gangs — protection, dens, the black market, wages, smuggling, wars, raids, betrayals (systems/gangs.js)
-            for (const n of Gangs.processDay(this.world, this.player).notices.slice(0, 5)) this.ui.showNotification(`${n.icon} ${n.title}`, n.text, n.type);
+            _tellNotices(this.ui, Gangs.processDay(this.world, this.player).notices, 5);
             yield;
             // A back room in a tavern of yours, where gaming is forbidden: the watch may find it (systems/backRooms.js)
             for (const n of BackRooms.processDay(this.player, this.world).notices) this.ui.showNotification(`${n.icon} ${n.title}`, n.text, n.type);
             yield;
             // The town pits' fight nights: bouts, the bear, the birds, your bets and fighters, the crowns' bans (systems/pitFights.js)
-            for (const n of PitFights.processDay(this.world, this.player).notices.slice(0, 4)) this.ui.showNotification(`${n.icon} ${n.title}`, n.text, n.type);
+            _tellNotices(this.ui, PitFights.processDay(this.world, this.player).notices, 4);
 
             yield;
             // Outlaw lairs — formation, growth, raiding parties, realm expeditions (systems/outlawLairs.js)
@@ -1064,7 +1251,9 @@ export function endDay() {
             for (const n of Gibbets.processDay(this.world, this.player).notices) this.ui.showNotification(`${n.icon} ${n.title}`, n.text, n.type);
             yield;
             // Penal labour — your convicts at the mines and oars, the crown's gangs, the realms' courts' lash and iron (systems/penalLabour.js)
-            for (const n of PenalLabour.processDay(this.world, this.player).notices.slice(0, 3)) this.ui.showNotification(`${n.icon} ${n.title}`, n.text, n.type);
+            _tellNotices(this.ui, PenalLabour.processDay(this.world, this.player).notices, 3);
+            // The realms' fleets' men: signed on and paid off at their ports, the sunk ships' dead, sea prisoners let go (systems/navyHands.js)
+            NavyHands.processDay(this.world);
             yield;
             // Flaying — the realms' crowns flay their crooked officials and traitors (systems/flaying.js)
             for (const n of Flaying.processDay(this.world, this.player).notices) this.ui.showNotification(`${n.icon} ${n.title}`, n.text, n.type);
@@ -1076,7 +1265,7 @@ export function endDay() {
             for (const n of Decimation.processDay(this.world, this.player).notices) this.ui.showNotification(`${n.icon} ${n.title}`, n.text, n.type);
             yield;
             // The inquisition: inquisitors on their rounds, hearings, burnings, the player summoned (systems/inquisition.js)
-            for (const n of Inquisition.processDay(this.world, this.player).notices.slice(0, 3)) this.ui.showNotification(`${n.icon} ${n.title}`, n.text, n.type);
+            _tellNotices(this.ui, Inquisition.processDay(this.world, this.player).notices, 3);
             yield;
             // The dungeon — an innocent you condemned found innocent; a rival House puts your hostage child to the question (systems/interrogation.js)
             for (const n of Interrogation.processDay(this.world, this.player).notices) this.ui.showNotification(`${n.icon} ${n.title}`, n.text, n.type);
@@ -1089,6 +1278,8 @@ export function endDay() {
             for (const r of holdingsDay.rebellions) this.ui.showNotification('🔥 Rebellion!', r.text, 'error');
             for (const l of holdingsDay.lost) this.ui.showNotification('🏴 Holding Lost', l.text, 'error');
             for (const text of holdingsDay.notices) this.ui.showNotification('🏰 Holdings', text, 'warning');
+            // A governor gone unpaid (systems/holdings.js g.unpaid, days): told the first day, then weekly
+            _tellNotices(this.ui, _governorUnpaidNotices(Holdings.list(this.player, this.world)), 2);
             yield;
             // Stewards and governors run their seats by standing orders: embezzle, excel, abuse, take bribes, rise; the season's dispatch (systems/stewards.js)
             for (const n of Stewards.processDay(this.world, this.player).notices) this.ui.showNotification(`${n.icon} ${n.title}`, n.text, n.type);
@@ -1176,9 +1367,13 @@ export function endDay() {
             const worksDay = PublicWorks.processDay(this.world, this.player);
             for (const n of worksDay.notices) this.ui.showNotification(`${n.icon} ${n.title}`, n.text, n.type);
             yield;
+            // An ended House's buildings worked by their new holders (player/heldProperties.js), and the
+            // coin left to towns spent on their poor, their works and their halls (systems/bequests.js)
+            _tellNotices(this.ui, HeldProperties.processDay(this.world, this.player).notices, 2);
+            _tellNotices(this.ui, Bequests.processDay(this.world, this.player).notices, 2);
             // Works of the Ages: cathedrals, universities, bridges, canals, walls rising over decades,
             // their funders paying in turn, ruins and grudges (systems/greatWorks.js; weekly)
-            for (const n of GreatWorks.processDay(this.world, this.player).notices.slice(0, 3)) this.ui.showNotification(`${n.icon} ${n.title}`, n.text, n.type);
+            _tellNotices(this.ui, GreatWorks.processDay(this.world, this.player).notices, 3);
 
             yield;
             // The settlement markets' day: production, consumption, NPC trade
@@ -1190,7 +1385,8 @@ export function endDay() {
             yield;
             // Labour: each town's classes, hands, wages and welfare on its market day;
             // weekly migration, refugees, strikes and booms (systems/labour.js)
-            const labourDay = Labour.processDay(this.world, this.player);
+            // (a few towns a step: Labour.processDaySteps)
+            const labourDay = typeof Labour.processDaySteps === 'function' ? yield* Labour.processDaySteps(this.world, this.player) : Labour.processDay(this.world, this.player);
             for (const n of labourDay.notices) this.ui.showNotification(`${n.icon} ${n.title}`, n.text, n.type);
 
             yield;
@@ -1334,7 +1530,7 @@ export function endDay() {
             for (const n of LastCrisis.processDay(this.world, this.player).notices) this.ui.showNotification(`${n.icon} ${n.title}`, n.text, n.type);
             yield;
             // The sees of the faiths: holy wars called and fought, the cross, excommunication (systems/holyWars.js)
-            for (const n of HolyWars.processDay(this.world, this.player).notices.slice(0, 4)) this.ui.showNotification(`${n.icon} ${n.title}`, n.text, n.type);
+            _tellNotices(this.ui, HolyWars.processDay(this.world, this.player).notices, 4);
             yield;
             // The weight of greatness: great old realms rot from within (systems/realmDecline.js)
             for (const n of RealmDecline.processDay(this.world, this.player).notices) this.ui.showNotification(`${n.icon} ${n.title}`, n.text, n.type);
@@ -1398,8 +1594,25 @@ export function endDay() {
                 this.minimap.invalidate();
             }
 
+            // The faith's day: realms' regard, the tithe, the temples' yields — a weekly roll-up
+            _tellNotices(this.ui, _faithNotices(this.player, this.world, playerResults.faithDaily, playerResults.worldFaithTemples), 3);
+            // Your temples' keepers: one sent for from afar arrived, one gone (player/templeKeeping.js)
+            const tk = playerResults.templeKeeping;
+            if (tk) {
+                for (const a of tk.arrived || []) this.ui.showNotification('⛪ The Priest Arrives', `${a.name}${a.from ? `, come from ${a.from},` : ''} takes the keys of ${a.temple}.`, 'success');
+                const WHY = { died: 'has died', gone: 'has moved away', unpaid: 'walked out, unpaid', 'never came': 'never came: they died or left before setting out' };
+                for (const l of tk.left || []) this.ui.showNotification('⛪ The Temple Untended', `${l.name} ${WHY[l.why] || 'is gone'}; ${l.temple} has no keeper.`, 'warning');
+            }
+            // People sent for from afar: arrived, or never came (player/farCalls.js)
+            const fc = playerResults.farCalls;
+            if (fc) {
+                _tellNotices(this.ui, (fc.arrived || []).map(a => ({ title: a.title, text: a.text, type: 'success' })), 4);
+                _tellNotices(this.ui, (fc.failed || []).map(f => ({ icon: '🧳', title: 'Never Came', text: f.text, type: 'warning' })), 3);
+            }
+            // The clergy of your own faith: lost, unpaid, renounced (player/faithClergy.js)
+            _tellNotices(this.ui, ((playerResults.faithClergy && playerResults.faithClergy.notices) || []), 3);
             // Distribution plans: the week's arrivals rolled up, robberies and returns at once (player/distribution.js)
-            for (const n of ((playerResults.distribution && playerResults.distribution.notices) || []).slice(0, 4)) this.ui.showNotification(`${n.icon} ${n.title}`, n.text, n.type);
+            _tellNotices(this.ui, ((playerResults.distribution && playerResults.distribution.notices) || []), 4);
 
             yield;
             // Show player production notifications
@@ -1418,6 +1631,42 @@ export function endDay() {
                     this.ui.showNotification('Storage', 'Visit properties to collect produced goods', 'info');
                 }
             }
+
+            // Auto-sold output: which market each lot went to (player/playerEconomy/property.js autoSell)
+            const sales = Array.isArray(this.player._autoSalesToday) ? this.player._autoSalesToday : [];
+            if (sales.length) {
+                const byTown = new Map();
+                for (const s of sales) {
+                    const g = PlayerEconomy.GOODS[String(s.good).toUpperCase()];
+                    const row = byTown.get(s.town) || { parts: [], gold: 0 };
+                    row.parts.push(`${s.n} ${g ? g.name.toLowerCase() : s.good}`);
+                    row.gold += s.income;
+                    byTown.set(s.town, row);
+                }
+                const text = [...byTown].map(([town, r]) => `${r.parts.join(', ')} to the market of ${town} (${Utils.formatGold(r.gold)}g)`).join('; ');
+                this.ui.showNotification('🏷️ Auto-Sold', `Sold ${text}.`, 'info');
+            }
+            this.player._autoSalesToday = null;
+            // Horses sold at your stable (systems/stableTrade.js)
+            if (Array.isArray(this.player._stableSalesToday) && this.player._stableSalesToday.length) {
+                const sold = this.player._stableSalesToday;
+                this.ui.showNotification('🐴 Horses Sold', sold.map(n => n.text).join(' '), 'success');
+            }
+            this.player._stableSalesToday = null;
+            // Properties idle for want of their upkeep, and output lost to full stores
+            // (player/playerEconomy/property.js): told the first day, then weekly while it lasts
+            const goodName = (id) => { const g = PlayerEconomy.GOODS[String(id).toUpperCase()]; return g ? g.name.toLowerCase() : String(id).replace(/_/g, ' '); };
+            const cap1 = (s) => String(s || 'Your property').replace(/^./, c => c.toUpperCase());
+            _tellNotices(this.ui, _unpaidNotices(this.player, this.world, '_propIdleSince',
+                (Array.isArray(this.player._upkeepToday) ? this.player._upkeepToday : []).filter(r => r.idle === 'unpaid').map(r => ({
+                    key: `${r.q},${r.r},${r.type}`, icon: '⛔', title: 'Idle: Upkeep Unpaid',
+                    text: `${cap1(r.property)} stood idle today: you could not pay its ${Utils.formatGold(r.owed)}g upkeep, so no wages, no work and no output.`, type: 'warning',
+                }))), 2);
+            _tellNotices(this.ui, _unpaidNotices(this.player, this.world, '_propWasteSince',
+                (Array.isArray(this.player._wastedToday) ? this.player._wastedToday : []).filter(w => w.n > 0).map(w => ({
+                    key: `${w.q},${w.r},${w.type}`, icon: '📦', title: 'Output Wasted: Storage Full',
+                    text: `${cap1(w.property)} made ${w.n} ${goodName(w.good)} more than its store could hold, and it was lost. Collect or sell what is there.`, type: 'warning',
+                })), (days) => `full ${days} days now`), 2);
 
             if (playerResults.faithIncome > 0) {
                 this.ui.showNotification('Faith Income', `+${Math.floor(playerResults.faithIncome)} gold from followers`, 'success');
@@ -1579,6 +1828,10 @@ export function endDay() {
 
             // Plague — on the player, their soldiers, and their colonies
             const td = playerResults.techDaily;
+            // Banking Systems: the week's interest, paid by a town's borrowers out of its purse
+            if (td && td.interestWeek && td.interestWeek.gold > 0) {
+                _tellNotices(this.ui, [{ icon: '🏦', title: 'Interest Paid', text: `Your bankers lent your gold out${td.interestWeek.from ? ` to the traders of ${td.interestWeek.from}` : ''}: ${Utils.formatGold(td.interestWeek.gold)} gold in interest this week, out of their purses.`, type: 'success' }], 1);
+            }
             if (td && td.plague && td.plague.healthLost > 0) {
                 const resist = td.plague.resistance > 0 ? ` Your medicine spared you ${Math.round(td.plague.resistance * 100)}% of it.` : '';
                 this.ui.showNotification('☠️ Plague', `The sickness here costs you ${td.plague.healthLost} health${td.plague.unitsLost ? ` and ${td.plague.unitsLost} soldier(s)` : ''}.${resist}`, 'warning');
@@ -1688,7 +1941,9 @@ export function endDay() {
             const completedQuests = Quests.updateProgress(this.player, this.world);
             for (const quest of completedQuests) {
                 const sold = quest.overflowSold ? ` (no room in your packs — sold for ${Utils.formatGold(quest.overflowSold.gold)}g)` : '';
-                this.ui.showNotification('Quest Complete!', `${quest.title} — Rewards: ${Quests.describeRewards(quest.rewards)}${sold}`, 'success');
+                // (and what the giver's purse or the stalls could not cover: Quests.shortfallText)
+                const shortBy = Quests.shortfallText(quest);
+                this.ui.showNotification('Quest Complete!', `${quest.title} — Rewards: ${Quests.describeRewards(quest.rewards)}${sold}.${shortBy}`, shortBy ? 'warning' : 'success');
                 // House Prestige for finishing a quest.
                 if (typeof House !== 'undefined') {
                     House.recordPlayerDeed(this.player, this.world, 'quest', { reason: `quest: ${quest.title}` });
@@ -1785,7 +2040,12 @@ export function endDay() {
             yield;
             // Property upkeep (calculated from properties)
             let propertyUpkeep = 0;
-            if (this.player.properties) {
+            // (only what was really paid today: player/playerEconomy/property.js keeps the day's
+            // rows, owed and paid, on player._upkeepToday — an unpaid property idles, unbooked)
+            const upkeepRows = Array.isArray(this.player._upkeepToday) ? this.player._upkeepToday : null;
+            if (upkeepRows) {
+                for (const row of upkeepRows) propertyUpkeep += Number(row.paid) || 0;
+            } else if (this.player.properties) {
                 for (const prop of this.player.properties) {
                     const owned = PlayerEconomy.findPropertyAt(this.world.getTile(prop.q, prop.r), prop.type);
                     if (owned) {
@@ -1865,6 +2125,11 @@ export function endDay() {
                 const voyageDay = this._voyageDay;
                 this._voyageDay = null;
                 later(() => onVoyageDay(this, voyageDay));
+            } else if (this._passageDay) {
+                // A passenger aboard: the day's log, then on to the next day or the landing (ui/actionMenu/passage.js)
+                const passageDay = this._passageDay;
+                this._passageDay = null;
+                later(() => onPassageDay(this, passageDay));
             } else if (this._interceptHeld && !skipping) {
                 // Aboard, off a voyage: a patrol has brought her to (systems/seaInterception.js)
                 this._interceptHeld = false;
@@ -1877,7 +2142,7 @@ export function endDay() {
         } finally {
             if (heldScan) this.world.releaseSettlementScan();
             this.isProcessingTurn = false;
-            document.body.style.cursor = 'default';
+            if (!sliced) document.body.style.cursor = 'default';
             if (!skipping) PanelRefresh.refreshAfterDay(this.ui, panelBefore);
             // A standing order to chart the area goes on in the morning (ui/game/autoChart.js)
             if (this.player && this.player.autoChart && !this.player.isMoving) setTimeout(() => this._autoChartStep(), 0);

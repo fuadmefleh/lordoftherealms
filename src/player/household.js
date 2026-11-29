@@ -18,9 +18,15 @@
 //             Guests remark on them: Prestige, renown, a line in an
 //             heirloom's legend.
 //   SERVANTS  a cook, maids, a house steward, a nurse: real townsfolk of
-//             the home town (settlement.folk) where it has a roster. Paid
-//             a daily wage from the purse into their own pockets, which
-//             they spend in the home town's market (Economy.payTown). Their
+//             the home town (settlement.folk, reckoned if it has none);
+//             when too few there would serve, people of the nearest towns
+//             are sent for (systems/farHire.js: their journey into their
+//             purse now, in service when they arrive — player/farCalls.js
+//             onFarArrive). Nobody is made up. Paid a daily wage from the
+//             purse into their own purse on the roll, a share of which
+//             they spend in the home town's market (Economy.payTown); one
+//             with no record there (an older save) has it spent straight
+//             into the town's purse. Their
 //             mood moves with pay, food, work and the master's word; low
 //             for days, they quit. They walk the house (the inner map).
 //   GUESTS    kin, courtiers and the envoys of rival Houses come to stay a
@@ -52,6 +58,7 @@ import { Ledger } from '../systems/ledger.js';
 import { House } from '../systems/house.js';
 import { Heirlooms } from '../systems/heirlooms.js';
 import { Townsfolk } from '../systems/townsfolk.js';
+import { FarHire } from '../systems/farHire.js';
 import { Court } from '../systems/court.js';
 import { RivalHouses } from '../systems/rivalHouses.js';
 import { Devotion } from '../systems/devotion.js';
@@ -335,37 +342,104 @@ export const Household = {
         return home ? home.servants.filter(s => !role || s.role === role) : [];
     },
 
-    /** People of the home town who would take service: [{ id, name, gender, skill, wage, folkId }]. */
+    /**
+     * Who would take service: people of the home town (settlement.folk, the
+     * roster reckoned if it has none yet) → [{ id, name, gender, skill, wage,
+     * folkId, was }]; and, when the town has too few willing, people of the
+     * nearest towns who would come (systems/farHire.js find) → the same with
+     * { far: true, town, q, r, pid, days, travel }. Nobody is made up.
+     */
     candidates(player, world, key, role) {
         const C = Household.config();
         const home = Household.home(player, key);
         const def = Household.roleDef(role);
         if (!home || !def) return [];
         const s = Household._settlement(world, home);
+        if (s && !(s.folk && Array.isArray(s.folk.people))) {
+            try { Townsfolk.seed(s, world, { q: home.q, r: home.r }); } catch (e) { /* no roster */ }
+        }
         const rnd = _rng(world, `hire|${key}|${role}`);
         const H = C.hire;
+        const day = _day(world);
+        // (in service already, anywhere: "q,r#id" of their town's roster)
         const taken = new Set();
-        for (const h of Object.values(_obj(player.household && player.household.homes))) for (const x of h.servants || []) if (x.folkId) taken.add(x.folkId);
+        for (const h of Object.values(_obj(player.household && player.household.homes))) for (const x of h.servants || []) if (x.folkId != null) taken.add(`${h.q},${h.r}#${x.folkId}`);
+        const fit = p => !['guard', 'noble', 'priest', 'child'].includes(p.role) && !p.job;
+        // (nor anyone in another post of the player's: a spy, a factor, the interpreter…)
+        const busy = FarHire.serving(world, player, 'servant');
         const out = [];
         const folk = s && s.folk;
         if (folk && Array.isArray(folk.people)) {
-            const day = _day(world);
-            const pool = folk.people.filter(p => Townsfolk.isHere(p) && !taken.has(p.id)
-                && Townsfolk.age(p, day) >= H.minAge && Townsfolk.age(p, day) <= H.maxAge
-                && !['guard', 'noble', 'priest'].includes(p.role));
-            for (let i = 0; i < pool.length && out.length < H.candidates; i++) {
+            const pool = folk.people.filter(p => Townsfolk.isHere(p) && !p.farCall && !p.templeCall && !taken.has(`${home.q},${home.r}#${p.id}`) && !busy(p, home)
+                && Townsfolk.age(p, day) >= H.minAge && Townsfolk.age(p, day) <= H.maxAge && fit(p));
+            for (let i = 0; i < pool.length * 2 && out.length < H.candidates; i++) {
                 const p = pool[Math.floor(rnd() * pool.length)];
                 if (out.some(o => o.folkId === p.id)) continue;
                 out.push(Household._candidate(role, rnd, { name: Townsfolk.name(p), gender: p.gender, folkId: p.id, was: Townsfolk.roleTitle ? Townsfolk.roleTitle(p) : p.role }));
             }
         }
-        while (out.length < H.candidates) {
-            const gender = role === 'maid' || role === 'nurse' ? (rnd() < 0.85 ? 'female' : 'male') : (rnd() < 0.5 ? 'female' : 'male');
-            const name = `${_pick(C.names[gender] || C.names.male, rnd)} ${_pick(C.names.last, rnd)}`;
-            if (out.some(o => o.name === name)) { if (rnd() < 0.1) break; continue; }
-            out.push(Household._candidate(role, rnd, { name, gender, folkId: null }));
-        }
-        return out.map((c, i) => ({ ...c, id: `c${i}` }));
+        const local = out.map((c, i) => ({ ...c, id: `c${i}` }));
+        const want = Math.max(0, _num(H.candidates, 4) - local.length);
+        if (!want) return local;
+        // Too few at home: those of the nearest towns who would come (their journey paid now)
+        const far = FarHire.find(world, home.q, home.r, (p, at) => fit(p) && !taken.has(`${at.tile.q},${at.tile.r}#${p.id}`),
+            { minAge: H.minAge, maxAge: H.maxAge, candidates: want, perTown: _num(H.farPerTown, 2), maxHexes: _num(H.farHexes, 0), player, role: 'servant' });
+        const farRows = far.map((f, i) => ({
+            ...Household._candidate(role, rnd, { name: f.name, gender: f.p.gender, folkId: null, was: Townsfolk.roleTitle ? Townsfolk.roleTitle(f.p) : f.p.role }),
+            id: `f${i}`, far: true, town: f.town, q: f.q, r: f.r, pid: f.id, days: f.days, travel: f.travel,
+        }));
+        return local.concat(farRows);
+    },
+
+    /** Servants sent for and on the way to this home: the coming records (systems/farHire.js). */
+    coming(player, key) {
+        return FarHire.pending(player, c => c.purpose === 'servant' && c.homeKey === key);
+    },
+
+    /** Call off one sent for (they stay at home; the journey money is theirs). */
+    callOff(player, world, comingKey) {
+        const c = FarHire.cancel(player, world, comingKey);
+        return c ? { success: true, text: `You send word: ${c.name} need not come.` } : { success: false, text: 'No one by that name is on the way.' };
+    },
+
+    /** Send for a servant of another town: their journey into their purse now, service when they come. */
+    _sendFor(player, world, home, role, c) {
+        const def = Household.roleDef(role) || {};
+        const what = (def.name || role).toLowerCase();
+        if (_num(player.gold) < c.travel) return { success: false, text: `Their journey from ${c.town} comes to ${Utils.formatGold(c.travel)}g.` };
+        const { at, p } = FarHire.person(world, { q: c.q, r: c.r, pid: c.pid });
+        if (!p || !at) return { success: false, text: 'They have found other work.' };
+        FarHire.pay(player, at.folk, p, c.travel, world);
+        Ledger.record(player, 'servantWages', -c.travel);
+        const rec = FarHire.add(player, FarHire.send(world, { q: c.q, r: c.r, id: c.pid, town: c.town, name: c.name, days: c.days },
+            { q: home.q, r: home.r, name: home.town || null }, 'servant',
+            { homeKey: home.key, role, skill: c.skill, wage: c.wage, gender: c.gender, travel: c.travel }));
+        Household._note(home, world, `Sent to ${c.town} for ${c.name} to come as ${what}.`);
+        return { success: true, coming: rec, text: `Word goes to ${c.town}: ${c.name} will come to serve as ${what}, in ${c.days} day${c.days === 1 ? '' : 's'} (${Utils.formatGold(c.travel)}g for the road, into their purse).` };
+    },
+
+    /** One sent for comes alone, to live in (player/farCalls.js). */
+    farArriveOpts() {
+        return { alone: true, why: 'into service' };
+    },
+
+    /** One sent for has come (player/farCalls.js): into service, with their new roster record. */
+    onFarArrive(player, world, rec, arrived) {
+        const home = Household.home(player, rec.homeKey);
+        const def = Household.roleDef(rec.role) || {};
+        const what = (def.name || rec.role || 'servant').toLowerCase();
+        const from = (rec.from && rec.from.town) || 'afar';
+        if (!arrived || !arrived.p) return { title: 'Household', text: `${rec.name} never came from ${from} to be your ${what}.` };
+        if (!home || arrived.home) return { title: '🧳 Arrived', text: `${rec.name} has come from ${from}, but there is no house of yours to serve in.` };
+        const s = {
+            id: `s${++home.seq}`, role: rec.role, name: Townsfolk.name(arrived.p), gender: arrived.p.gender, folkId: arrived.p.id,
+            skill: _num(rec.skill, 3), wage: _num(rec.wage, 2), mood: Household.config().mood.start, hired: _day(world),
+            lowDays: 0, unpaid: 0, praised: -999, purse: 0, warned: false, from,
+        };
+        Townsfolk.purse(arrived.folk, arrived.p, world);
+        home.servants.push(s);
+        Household._note(home, world, `${s.name} came from ${from} and entered service as ${what}.`);
+        return { title: `${def.icon || '🧹'} A Servant Arrives`, text: `${s.name} has come from ${from} to serve as your ${what} at ${Utils.formatGold(s.wage)}g a day.` };
     },
 
     _candidate(role, rnd, o) {
@@ -381,16 +455,22 @@ export const Household = {
         const home = Household.home(player, key);
         const def = Household.roleDef(role);
         if (!home || !def) return { success: false, text: 'No such place in the household.' };
-        if (!Household.isHome(player, home)) return { success: false, text: `You hire servants in ${home.town || 'the town'} itself.` };
         const c = Household.candidates(player, world, key, role).find(x => x.id === candidateId);
         if (!c) return { success: false, text: 'They have found other work.' };
+        // (one of another town is sent for by letter, from wherever you are)
+        if (c.far) return Household._sendFor(player, world, home, role, c);
+        if (!Household.isHome(player, home)) return { success: false, text: `You hire servants in ${home.town || 'the town'} itself.` };
         if (_num(player.gold) < c.wage) return { success: false, text: `You can't pay even a day's wage (${Utils.formatGold(c.wage)}g).` };
         const s = {
-            id: `s${++home.seq}`, role, name: c.name, gender: c.gender, folkId: c.folkId || null,
+            id: `s${++home.seq}`, role, name: c.name, gender: c.gender, folkId: c.folkId != null ? c.folkId : null,
             skill: c.skill, wage: c.wage, mood: Household.config().mood.start, hired: _day(world),
             lowDays: 0, unpaid: 0, praised: -999, purse: 0, warned: false,
         };
         home.servants.push(s);
+        // (their pocket is their own purse on the roster: rolled now, out of the town's)
+        const town = Household._settlement(world, home);
+        const fp = s.folkId != null && town && town.folk ? Townsfolk.get(town.folk, s.folkId) : null;
+        if (fp) Townsfolk.purse(town.folk, fp, world);
         Household._note(home, world, `${s.name} entered service as ${def.name.toLowerCase()}.`);
         const need = def.needs && !Household.room(home, def.needs) ? ` (Mark a ${Household.roomDef(def.needs).name.toLowerCase()} for them to work in.)` : '';
         return { success: true, servant: s, text: `${s.name} enters your service as ${def.name.toLowerCase()} at ${Utils.formatGold(s.wage)}g a day.${need}` };
@@ -435,8 +515,29 @@ export const Household = {
     /** What a leaving servant had saved goes into the home town's market. */
     _settleServant(world, home, s) {
         const town = Household._settlement(world, home);
-        if (town && _num(s.purse) > 0) Economy.payTown(town, s.purse);
+        if (_num(s.purse) > 0 && !(town && Economy.payTown(town, s.purse)) && home) Economy.payNearest(world, home.q, home.r, s.purse);
         s.purse = 0;
+        // (wages paid into their own purse stay theirs)
+        s.held = 0;
+    },
+
+    /**
+     * A day's wage: into the servant's own purse on the town's roll (`fp`,
+     * s.held counts what of it they have yet to spend); one with no record
+     * there (taken on in an older save, or gone from the roll) has it spent
+     * straight into the home town's market, else the nearest that keeps coin.
+     */
+    _payWage(world, home, town, s, fp, wage) {
+        const w = _r2(_num(wage));
+        if (!(w > 0)) return;
+        if (fp && town && town.folk) {
+            Townsfolk.purse(town.folk, fp, world);
+            fp.purse = _r2(_num(fp.purse) + w);
+            s.held = _r2(_num(s.held) + w);
+            return;
+        }
+        if (town && Economy.payTown(town, w)) return;
+        if (world && home) Economy.payNearest(world, home.q, home.r, w);
     },
 
     moodWord(m) {
@@ -933,8 +1034,21 @@ export const Household = {
             const n = _num(home.larder[g]);
             const exp = n * spoilRate;
             const lost = Math.floor(exp) + (rnd() < exp - Math.floor(exp) ? 1 : 0);
-            if (lost > 0) home.larder[g] = n - lost;
+            if (lost > 0) {
+                home.larder[g] = n - lost;
+                // (tallied for the week's notice: player._larderSpoiled, transient)
+                const sp = (player._larderSpoiled || (player._larderSpoiled = {}));
+                const rec = sp[home.key] || (sp[home.key] = { town: home.town || null, goods: {} });
+                rec.goods[g] = _num(rec.goods[g]) + lost;
+            }
             if (home.larder[g] <= 0) delete home.larder[g];
+        }
+        // Once a week, what spoiled in this larder
+        const spoiled = player._larderSpoiled && player._larderSpoiled[home.key];
+        if (spoiled && day % 7 === 0) {
+            const list = Object.entries(spoiled.goods).filter(([, v]) => v > 0).map(([gid, v]) => `${v} ${gid.replace(/_/g, ' ')}`);
+            if (list.length) out.push({ icon: '🪰', title: 'Household', text: `Spoiled in the larder${home.town ? ` in ${home.town}` : ''} this week: ${list.join(', ')}.`, type: 'info', spoiled: { ...spoiled.goods } });
+            delete player._larderSpoiled[home.key];
         }
 
         // Cleanliness: the house gets dirty, maids clean it
@@ -948,8 +1062,11 @@ export const Household = {
         const maids = Household.servants(home, 'maid').length;
         for (const s of home.servants.slice()) {
             const def = Household.roleDef(s.role) || {};
-            if (s.folkId && town && town.folk && Array.isArray(town.folk.people)) {
-                const p = town.folk.people.find(x => x.id === s.folkId);
+            // (their own record on the home town's roll: where the wage goes)
+            let fp = null;
+            if (s.folkId != null && town && town.folk && Array.isArray(town.folk.people)) {
+                const p = Townsfolk.get(town.folk, s.folkId);
+                fp = p && p.died == null ? p : null;
                 if (p && p.died != null) {
                     home.servants = home.servants.filter(x => x !== s);
                     Household._settleServant(world, home, s);
@@ -961,7 +1078,7 @@ export const Household = {
             let dm = (_num(M.start) - _num(s.mood)) * 0.02;
             if (_num(player.gold) >= s.wage) {
                 player.gold = _num(player.gold) - s.wage;
-                s.purse = _r2(_num(s.purse) + s.wage);
+                Household._payWage(world, home, town, s, fp, s.wage);
                 Ledger.record(player, 'servantWages', -s.wage);
                 s.unpaid = 0;
                 dm += _num(M.paid);
@@ -977,9 +1094,16 @@ export const Household = {
             if (def.needs && !Household.room(home, def.needs)) dm += _num(M.overworked) * 0.5;
             s.mood = _r2(_clamp(_num(s.mood) + dm, 0, _num(M.max, 100)));
             // What they earn they spend in town: a share of their pocket each day
+            // (s.purse: coin an older save kept on the servant; s.held: wages still in their own purse)
             if (town && _num(s.purse) > 0) {
                 const spend = _r2(_num(s.purse) * 0.25);
                 if (spend > 0) { Economy.payTown(town, spend); s.purse = _r2(s.purse - spend); }
+            }
+            if (_num(s.held) > 0) {
+                const want = fp && town ? _r2(Math.min(_num(fp.purse), _num(s.held) * 0.25)) : 0;
+                const spent = want > 0 ? Economy.payTown(town, want) : 0;
+                if (spent > 0) fp.purse = _r2(_num(fp.purse) - spent);
+                s.held = fp ? _r2(Math.max(0, Math.min(_num(fp.purse), _num(s.held) - spent))) : 0;
             }
             if (s.mood < _num(M.warnBelow) && !s.warned) {
                 s.warned = true;

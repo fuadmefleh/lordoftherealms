@@ -462,6 +462,78 @@ describe('A peasant host met on the road (player/roadEncounters.js)', () => {
         expect(rv.strength).toBeGreaterThan(before);
     });
 
+    it('the men you bring really leave your army, and the living come back when the rising ends', () => {
+        const world = makeWorld();
+        const player = makePlayer(world);
+        player.army = soldiers(8);
+        const { k, town } = realmAndTown(world);
+        oppress(world, k, town);
+        const rv = PeasantRevolts.rise(world, player, town.q, town.r);
+        const unit = onTheRoad(world, player, rv);
+        const before = rv.strength;
+        RoadEncounters.resolve(player, unit, world, 'rebelJoin');
+        // half the companies march off with the rising, recorded on it
+        expect(player.army.length).toBe(4);
+        expect(rv.lent.units.length).toBe(4);
+        expect(rv.strength - before).toBe(rv.lent.strength);
+        // (none of them shared between the two)
+        for (const u of rv.lent.units) expect(player.army).not.toContain(u);
+        // the rising disperses: every one of them comes home
+        const out = { notices: [] };
+        PeasantRevolts._end(world, player, PeasantRevolts.state(world), rv, 'dispersed', {}, out);
+        expect(player.army.length).toBe(8);
+        expect(rv.lent).toBe(null);
+        expect(out.notices.some(n => n.title === 'Your Men Come Home')).toBe(true);
+    });
+
+    it('lent men fall with the rising in the field; of a crushed rising only crushedHome of the living come back', () => {
+        const world = makeWorld();
+        const player = makePlayer(world);
+        player.army = soldiers(8);
+        const { k, town } = realmAndTown(world);
+        oppress(world, k, town);
+        const rv = PeasantRevolts.rise(world, player, town.q, town.r);
+        const unit = onTheRoad(world, player, rv);
+        RoadEncounters.resolve(player, unit, world, 'rebelJoin');
+        expect(rv.lent.units.length).toBe(4);
+        // the commons drift home to the plough; the soldiers do not
+        const st = PeasantRevolts.state(world);
+        const lentWas = PeasantRevolts._lentNow(rv);
+        world.day++;
+        PeasantRevolts.processDay(world, player);
+        if (st.revolts.includes(rv)) expect(PeasantRevolts._lentNow(rv)).toBeCloseTo(lentWas, 5);
+        // a fight costs them their share of the dead
+        PeasantRevolts._fell(rv, rv.strength / 2);
+        expect(rv.lent.alive).toBeLessThan(1);
+        expect(rv.lent.alive).toBeGreaterThan(0.3);
+        const alive = rv.lent.alive;
+        const out = { notices: [] };
+        if (!st.revolts.includes(rv)) st.revolts.push(rv);
+        PeasantRevolts._end(world, player, st, rv, 'crushed', { by: 'ai' }, out);
+        const home = Math.round(4 * alive * PeasantRevolts.config().host.crushedHome);
+        expect(player.army.length).toBe(4 + home);
+        expect(out.notices.some(n => /did not come back/.test(n.text))).toBe(true);
+    });
+
+    it('with no one reigning, the lent men wait for the next lord', () => {
+        const world = makeWorld();
+        const player = makePlayer(world);
+        player.army = soldiers(4);
+        const { k, town } = realmAndTown(world);
+        oppress(world, k, town);
+        const rv = PeasantRevolts.rise(world, player, town.q, town.r);
+        const unit = onTheRoad(world, player, rv);
+        RoadEncounters.resolve(player, unit, world, 'rebelJoin');
+        expect(player.army.length).toBe(2);
+        const st = PeasantRevolts.state(world);
+        PeasantRevolts._end(world, null, st, rv, 'dispersed', {}, { notices: [] });
+        expect(st.lentHome.length).toBe(1);
+        const out = PeasantRevolts.processDay(world, player);
+        expect(player.army.length).toBe(4);
+        expect(st.lentHome.length).toBe(0);
+        expect(out.notices.some(n => n.title === 'Your Men Come Home')).toBe(true);
+    });
+
     describe('their own lord', () => {
         function lordOnRoad() {
             const world = makeWorld();

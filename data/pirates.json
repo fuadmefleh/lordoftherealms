@@ -28,7 +28,7 @@
         "karma": { "victory": 2, "spare": 3, "hang": -1, "press": -1, "sinkMerchant": -10, "ransomPassengers": -3 },
         "press": { "share": [0.25, 0.5], "morale": -8 },
         "prizeCrew": 2,
-        "merchant": { "strength": [3, 15], "gold": [50, 300], "cargoUnits": [3, 10], "escortChance": 0.2, "escortStrength": [6, 14] },
+        "merchant": { "strength": [3, 15], "gold": [50, 300], "cargoUnits": [3, 10], "escortChance": 0.2, "escortStrength": [6, 14], "minCrew": 2, "crewLoss": 0.25, "pressShare": 0.5, "_crewDoc": "A merchantman sails with her port's sailors (crewRequired of her type, as far as its pool holds; fewer than minCrew to be had and she lies in harbour). Fought, crewLoss of her hands die; taken as a prize, pressShare of the living are pressed to sail her and the rest row for the nearest port's pool; sunk, the sea's survivorShare (seaWrecks) are adrift and the rest drown." },
         "infamy": {
             "piracy": 10, "witnesses": 8, "sunk": 2, "ransom": 6, "prize": 5, "falseColours": -3,
             "decayPerDay": 0.4, "portDecayPerDay": 1.2, "max": 100,
@@ -37,7 +37,7 @@
         },
         "hunters": { "strength": [14, 30], "perInfamy": 0.35, "finePerInfamy": 8, "bribePerInfamy": 5, "surrenderInfamy": -20, "beatInfamy": 6 },
         "vengeance": { "chance": 0.03, "regardBelow": -30, "cooldownDays": 10 },
-        "haven": { "lootPerStrength": [8, 14], "renown": 10, "spotChance": 0.5 }
+        "haven": { "quietShare": 0.6, "renown": 10, "spotChance": 0.5, "_doc": "A haven raided: its hoard is the bands' own — the takings (loot) and holds of the captains who sail from it, what a hanged captain's men left there, the nameless rovers' if it is theirs; by night you get away with quietShare of it. Stormed, battleLoss (bands) of the men there die." }
     },
     "captains": [
         { "id": "red_maud", "name": "Red Maud", "epithet": "the Widow of the Shoals", "icon": "🏴‍☠️", "shipName": "Black Widow", "shipType": "caravel", "strength": [18, 26], "temperament": "cruel" },
@@ -146,7 +146,7 @@
                 { "id": "watch", "icon": "👀", "label": "Heave to and watch", "hint": "A good omen, the old hands say.", "success": { "morale": 6, "karma": 1, "text": "The crew take it as a blessing." } },
                 { "id": "hunt", "icon": "🔱", "label": "Lower the boats and hunt", "hint": "Oil and meat — and a whale's tail can stove in a boat.",
                   "check": { "base": 0.45, "skill": "combat", "per": 0.03 },
-                  "success": { "gold": [50, 120], "cargo": { "fish": [3, 6] }, "text": "A long, ugly day's work, and the hold full of oil and meat." },
+                  "success": { "catch": { "fish": [3, 6], "oil": [2, 5] }, "text": "A long, ugly day's work, and the hold full of oil and meat." },
                   "failure": { "crew": [-2, -1], "morale": -6, "text": "A flukes-blow smashes a boat; two men don't come back." } }
             ]
         },

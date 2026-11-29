@@ -35,6 +35,7 @@ import { GroundGoods } from '../../systems/groundGoods.js';
 import { RiverNets } from '../../systems/riverNets.js';
 import { RiverLife } from '../../systems/riverLife.js';
 import { Ports } from '../../systems/ports.js';
+import { Passage } from '../../systems/passage.js';
 import { AnimalCompanions } from '../../systems/animalCompanions.js';
 import { BackRooms } from '../../systems/backRooms.js';
 import { PitFights } from '../../systems/pitFights.js';
@@ -56,6 +57,7 @@ import { TradeLines } from '../../player/tradeLines.js';
 import { Barter } from '../../world/barter.js';
 import { AutoUpkeep } from '../../player/autoUpkeep.js';
 import { StandingOrders } from '../../player/standingOrders.js';
+import { EveningCompany } from '../../player/eveningCompany.js';
 import { Languages } from '../../systems/languages.js';
 import { Lots } from '../../systems/lots.js';
 import { Infrastructure } from '../../systems/infrastructure.js';
@@ -186,11 +188,41 @@ import { NamedLegacy } from '../../systems/namedLegacy.js';
 import { Climate } from '../../world/climate.js';
 import { RealmTimeline } from '../../systems/realmTimeline.js';
 import { ArrivalCamps } from '../../systems/arrivalCamps.js';
+import { ShipOfficers } from '../../systems/shipOfficers.js';
+import { Betrothals, CrownMatches } from '../../systems/betrothals.js';
+import { Fratricide } from '../../systems/fratricide.js';
+import { CadaverSynod } from '../../systems/cadaverSynod.js';
+import { Damnatio } from '../../systems/damnatio.js';
+import { FishTraps } from '../../systems/fishTraps.js';
+import { Flaying } from '../../systems/flaying.js';
+import { Immurement } from '../../systems/immurement.js';
+import { Decimation } from '../../player/decimation.js';
+import { Interrogation } from '../../systems/interrogation.js';
+import { HeldProperties } from '../../player/heldProperties.js';
+import { Bequests } from '../../systems/bequests.js';
+import { PlayerSchemes } from '../../systems/playerSchemes.js';
+import { NavyHands } from '../../systems/navyHands.js';
 import { InnerMap } from '../../world/innerMap.js';
+import { newWorldParams } from '../../ui/game/worldParams.js';
 
 export const WORLD_W = 80;
 export const WORLD_H = 60;
 export const GEN = { kingdomCount: 10 };
+
+/**
+ * World-generation params by name, for newGame's `gen`: 'legacy' (or none) the
+ * harness's old world (no terrainGen: no town eras, no walls, the old terrain);
+ * 'modern' the New Game sheet's current generator (ui/game/worldParams.js:
+ * terrainGen 17 — town eras and walls, river systems, passes, town siting…) at
+ * the harness's size and realm count. The soak takes it from EG_GEN.
+ */
+export function genParams(name) {
+    if (name !== 'modern') return {};
+    const { params } = newWorldParams({ kingdomCount: GEN.kingdomCount });
+    // (the harness seeds the dice itself: World.generate draws its map seed from them)
+    const { seed: _seed, ...rest } = params;
+    return rest;
+}
 
 export async function loadData() {
     if (!DataLoader._gamedata) {
@@ -392,11 +424,14 @@ function _endDay(game) {
     // A standing order set on the player (player/standingOrders.js) runs after the upkeep,
     // as ui/game/endDay.js does; what it did is kept on game.standingOrder.
     if (StandingOrders.get(player) !== 'rest') {
-        const last = StandingOrders.endOfDay(player, world, { upkeepMode: game.autoUpkeep || 'off' });
+        const last = StandingOrders.endOfDay(player, world, { upkeepMode: game.autoUpkeep || 'off', company: !!game.eveningCompany });
+        game.company = last.company;
         game.upkeep = last.upkeep;
         game.standingOrder = last.order;
     } else {
         game.upkeep = game.autoUpkeep ? AutoUpkeep.run(player, world, { mode: game.autoUpkeep }) : null;
+        // (the evenings with your people, when a run asks for them: player/eveningCompany.js)
+        game.company = game.eveningCompany ? EveningCompany.run(player, world) : null;
     }
     mark(game, 'AutoUpkeep.run');
     // Trial by combat and ordeal: perjury found out, kin accused, a rival's wager, a champion wanted (player/ordeals.js, as endDay.js)
@@ -464,8 +499,14 @@ function _endDay(game) {
     const shipDay = Ships.processDaily(player, world);
     mark(game, 'Ships.processDaily');
     game.voyageDay = (shipDay && shipDay.voyage) || null;
+    // The ships' officers: pay, loyalty, desertion, the bosun's and surgeon's work (systems/shipOfficers.js, as endDay.js)
+    ShipOfficers.processDay(player, world, shipDay);
+    mark(game, 'ShipOfficers.processDay');
     Ports.processDay(world, player);
     mark(game, 'Ports.processDay');
+    // A passenger aboard a barge or a merchant ship: it sails, a day of the way, the landing (systems/passage.js) — as endDay.js
+    game.passageDay = Passage.processDay(world, player).day || null;
+    mark(game, 'Passage.processDay');
     // Standing trade lines (player/tradeLines.js) — as endDay.js
     game.tradeLinesDay = TradeLines.processDay(world, player);
     mark(game, 'TradeLines.processDay');
@@ -486,6 +527,11 @@ function _endDay(game) {
     mark(game, 'Upbringing.processDay');
     HeirAgency.processDay(player, world);
     mark(game, 'HeirAgency.processDay');
+    // Betrothals of the House's children, and the crowns' own matches (systems/betrothals.js, as endDay.js)
+    game.betrothalsDay = Betrothals.processDay(player, world);
+    mark(game, 'Betrothals.processDay');
+    CrownMatches.processDay(world);
+    mark(game, 'CrownMatches.processDay');
     Raising.processDay(player, world);
     mark(game, 'Raising.processDay');
     HeirPaths.processDay(player, world);
@@ -544,6 +590,9 @@ function _endDay(game) {
     mark(game, 'RivalHouses.processDay');
     CadetBranches.processDay(player, world);
     mark(game, 'CadetBranches.processDay');
+    // The player's own schemes against rival Houses (systems/playerSchemes.js, as endDay.js after the cadet branches)
+    game.playerSchemesDay = PlayerSchemes.processDay(player, world);
+    mark(game, 'PlayerSchemes.processDay');
     Schemes.processDaily(player, world);
     mark(game, 'Schemes.processDaily');
     Demands.processDay(world, player);
@@ -558,6 +607,13 @@ function _endDay(game) {
     mark(game, 'Nemesis.processDay');
     game.bloodFeudsDay = BloodFeuds.processDay(world, player);
     mark(game, 'BloodFeuds.processDay');
+    // The bowstring, the dead kings' tombs, damnatio (systems/fratricide.js, cadaverSynod.js, damnatio.js — endDay.js order)
+    Fratricide.processDay(world, player);
+    mark(game, 'Fratricide.processDay');
+    CadaverSynod.processDay(world, player);
+    mark(game, 'CadaverSynod.processDay');
+    Damnatio.processDay(world, player);
+    mark(game, 'Damnatio.processDay');
     Wanted.processDay(world, player);
     mark(game, 'Wanted.processDay');
     ProfaneCrimes.processDay(world, player);
@@ -602,6 +658,9 @@ function _endDay(game) {
         rollBonus: (net) => RiverLife.netRollBonus(world, net),
     });
     mark(game, 'RiverNets.processDay');
+    // Fish traps fish the day's hours (systems/fishTraps.js, as endDay.js)
+    FishTraps.processDay(world, player, world.day);
+    mark(game, 'FishTraps.processDay');
     RiverLife.processDay(world, player, world.day);
     mark(game, 'RiverLife.processDay');
     Livestock.processDay(world, player);
@@ -672,9 +731,21 @@ function _endDay(game) {
     // Penal labour: convicts at the player's mines and oars, the crown's gangs, the realms' courts (systems/penalLabour.js)
     PenalLabour.processDay(world, player);
     mark(game, 'PenalLabour.processDay');
+    NavyHands.processDay(world);
+    mark(game, 'NavyHands.processDay');
+    // Flaying, the walled-up dead, decimation (systems/flaying.js, immurement.js, player/decimation.js — endDay.js order)
+    Flaying.processDay(world, player);
+    mark(game, 'Flaying.processDay');
+    Immurement.processDay(world, player);
+    mark(game, 'Immurement.processDay');
+    Decimation.processDay(world, player);
+    mark(game, 'Decimation.processDay');
     // The inquisition on its rounds (systems/inquisition.js)
     game.inquisitionDay = Inquisition.processDay(world, player);
     mark(game, 'Inquisition.processDay');
+    // The dungeon and rivals' hold on the House's children (systems/interrogation.js)
+    Interrogation.processDay(world, player);
+    mark(game, 'Interrogation.processDay');
     game.holdingsDay = Holdings.processDay(player, world);
     mark(game, 'Holdings.processDay');
     game.stewardsDay = Stewards.processDay(world, player);
@@ -712,6 +783,11 @@ function _endDay(game) {
     mark(game, 'TradePolicy.processDay');
     game.worksDay = PublicWorks.processDay(world, player);
     mark(game, 'PublicWorks.processDay');
+    // An ended House's buildings worked by their new holders; towns' bequests spent (player/heldProperties.js, systems/bequests.js)
+    HeldProperties.processDay(world, player);
+    mark(game, 'HeldProperties.processDay');
+    Bequests.processDay(world, player);
+    mark(game, 'Bequests.processDay');
     game.ageWorksDay = GreatWorks.processDay(world, player);
     mark(game, 'GreatWorks.processDay');
     MarketDynamics.updatePrices(world, player);

@@ -379,6 +379,9 @@ export const TownFamily = {
                 ward: g.id, hh: g.hh != null ? g.hh : null, from: { q: folk.q, r: folk.r, id: c.id, town: here ? here.name : null },
             };
             delete n.christen;
+            // (the child's coin goes with them on the clone: the record left behind keeps none —
+            // systems/coinCensus.js counts a roster's purses, the away one's too)
+            if (typeof c.purse === 'number') c.purse = 0;
             tf.people.push(n);
             delete tf._index;
             c.away = { d: day, to: s.name, adopted: n.id };

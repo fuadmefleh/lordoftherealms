@@ -161,7 +161,7 @@ export const SeaInterception = {
 
     /** The end of a fight with the patrol (on the water, or at once). */
     settleFight(player, world, state, f) {
-        const fleet = SeaFights.applyToFleet(player, world, f);
+        const fleet = SeaFights.applyToFleet(player, world, f, { kingdomId: state.kingdomId });
         const ship = SeaInterception._ship(player, state);
         const log = [...(state.log || []), ...f.log.slice(-4), ...fleet.lines];
         if (!ship) return { done: true, log, notification: { title: '🌊 Lost', body: 'Your ship is gone.', type: 'error' } };
@@ -207,7 +207,7 @@ export const SeaInterception = {
         const specs = aboard ? SeaFights.playerSide(player, world) : [SeaFights.shipSpec(player, world, ship, { flagship: true })];
         const f = SeaFights.create(specs, SeaInterception.enemySpecs(world, state), { weather: SeaInterception._weather(world, state), context: 'intercept' });
         SeaFights.autoResolve(f);
-        SeaFights.applyToFleet(player, world, f);
+        SeaFights.applyToFleet(player, world, f, { kingdomId: state.kingdomId });
         if (!Ships.getShipById(player, ship.id)) return { shipId: ship.id, name: ship.name, kingdomId: state.kingdomId, kingdomName: state.kingdomName, stance: state.stance, won: false, fought: true, outcome: 'lost', detachment: state.strength, damage: 0, seized: {}, text: `The ${ship.name} was lost to ${state.name}.` };
         return SeaInterception._afterFight(player, world, state, ship, f);
     },
@@ -235,7 +235,12 @@ export const SeaInterception = {
         if (how === 'victory') {
             const k = SeaInterception._kingdom(world, state);
             const loss = Math.ceil(_num(state.strength) * I.fleetLoss);
-            if (k && k.navy) k.navy.strength = Math.max(0, _num(k.navy.strength) - loss);
+            if (k && k.navy) {
+                const was = _num(k.navy.strength);
+                k.navy.strength = Math.max(0, was - loss);
+                // (the ships sunk take their men with them — systems/navyHands.js)
+                k.navy.sunk = _num(k.navy.sunk) + (was - k.navy.strength);
+            }
             NavySquadrons.reset(world);
             player.renown = _num(player.renown) + I.renown;
             const w = player.realmWars && player.realmWars.wars && player.realmWars.wars[state.kingdomId];
@@ -243,7 +248,7 @@ export const SeaInterception = {
             if (player.boardedShip === ship.id) Traits.recordDeed(player, 'valor', 1);
             text += ` +${I.renown} renown${w ? `, +${I.warScore} war score` : ''}; ${state.kingdomName}'s fleet is the weaker by ${loss}.`;
         } else if (how === 'defeat' || how === 'struck') {
-            const seized = BlockadeRunning._seize(player, world, ship, war ? I.warCargoSeized : I.cargoSeized, `seized by ${state.kingdomName}'s squadron`);
+            const seized = BlockadeRunning._seize(player, world, ship, war ? I.warCargoSeized : I.cargoSeized, `seized by ${state.kingdomName}'s squadron`, state);
             rep.seized = seized;
             let fine = 0;
             if (war) {

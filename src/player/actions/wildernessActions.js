@@ -24,6 +24,7 @@ import { MaimMarks } from '../../systems/maimMarks.js';
 import { Interrogation } from '../../systems/interrogation.js';
 import { OutlawLairs } from '../../systems/outlawLairs.js';
 import { MerchantCaravans } from '../../systems/merchantCaravans.js';
+import { TempleKeeping } from '../templeKeeping.js';
 import { CourierRiders } from '../../systems/courierRiders.js';
 import { Hospitality } from '../../systems/hospitality.js';
 import { Livestock } from '../../systems/livestock.js';
@@ -342,13 +343,26 @@ export function addWildernessActions(actions, player, tile, world) {
         }
     }
 
-    // Build Temple (empty passable spot with religion)
-    if ((!tile.settlement || tile.settlement.type) && !tile.playerProperty && !tile.improvement && tile.terrain.passable) {
+    // Build Temple (empty passable spot with religion). In a town it stands beside your
+    // workshops and shops (a town has room for both: its lots); in the wild, one building to a hex
+    if ((!tile.settlement || tile.settlement.type) && !tile.religiousBuilding && (tile.settlement || !tile.playerProperty) && !tile.improvement && tile.terrain.passable) {
         actions.push({
             type: 'build_temple',
             label: 'Build Temple',
             icon: '⛩️',
             description: 'Construct a place of worship'
+        });
+    }
+
+    // Your temple: its keeper and its coffer (player/templeKeeping.js)
+    if (tile.religiousBuilding && TempleKeeping.isMine(player, tile)) {
+        const rb = tile.religiousBuilding;
+        actions.push({
+            type: 'manage_temple',
+            label: `Your ${rb.name || 'Temple'}`,
+            icon: rb.icon || '⛪',
+            description: `${rb.underConstruction ? 'Going up' : rb.keeper ? `Kept by ${rb.keeper.name}` : 'No one keeps it'}${rb.coffer > 0 ? ` · ${Utils.formatGold(rb.coffer)}g in the coffer` : ''}: hire a priest, the offerings`,
+            notice: !rb.underConstruction && !rb.keeper ? 'No priest keeps it' : null,
         });
     }
 

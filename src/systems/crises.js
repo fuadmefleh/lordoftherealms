@@ -78,6 +78,7 @@ import { Characters } from '../world/characters.js';
 import { WorldUnit } from '../world/units.js';
 import { SettlementMarket } from '../world/settlementMarket.js';
 import { Economy } from '../world/economy.js';
+import { RealmMuster } from '../world/realmMuster.js';
 import { MoneySupply } from '../world/moneySupply.js';
 import { Harvests } from '../world/harvests.js';
 import { Hinterland } from '../world/hinterland.js';
@@ -734,6 +735,10 @@ export const Crises = {
                 k.colonization = { policy: 'coexistence', colonies: [], pioneersActive: 0 };
                 k.truces = {};
                 k.warState = {};
+                // (Kingdom.create stocks a realm of the world's making: this one's chests and royal bank
+                // start empty, filled below from the host's plunder and the town it took)
+                k.treasury = 0;
+                if (k.royalBank) k.royalBank.treasury = 0;
                 const faiths = Object.keys(Religion.getActiveFaiths ? Religion.getActiveFaiths() : Religion.FAITHS);
                 const counts = {};
                 for (const o of world.kingdoms) if (_alive(o) && o.religion) counts[o.religion.faithId] = (counts[o.religion.faithId] || 0) + 1;
@@ -766,7 +771,9 @@ export const Crises = {
                 k.territory.push({ q: nt.q, r: nt.r });
             }
             k.population = _num(tile.settlement.population);
-            k.military = Math.max(_num(k.military), 20);
+            // (its first guard: men of the host, not men from nowhere)
+            const guard = Math.max(0, Math.min(20 - _num(k.military), Math.floor(_num(host && host.strength) * 0.5)));
+            if (guard > 0) { host.strength = _num(host.strength) - guard; k.military = _num(k.military) + guard; }
             // (the new crown's first chests: the host's plunder, else the captured town's purse — no coin from nowhere)
             const need = Math.max(0, 300 - _num(k.treasury));
             if (need > 0) {
@@ -1055,14 +1062,19 @@ export const Crises = {
                 const amt = _num(args[0]);
                 const k = Crises._defender(world, c, player);
                 player.gold -= amt;
-                k.treasury = _num(k.treasury) + amt;
-                k.military = _num(k.military) + Math.floor(amt / X.goldPerSoldier);
+                // The coin is a bounty for the levies: the men come out of the realm's towns
+                // (never below a town's floor: world/realmMuster.js), their bounty into those
+                // towns' purses; what no man was found for goes into the war chest
+                const levy = RealmMuster.draw(k, world, Math.floor(amt / X.goldPerSoldier));
+                const bounty = RealmMuster.payTowns(levy, levy.men * X.goldPerSoldier);
+                k.treasury = Utils.cents(_num(k.treasury) + amt - bounty);
+                k.military = _num(k.military) + levy.men;
                 Ledger.record(player, 'crisisAid', -amt);
                 NPCLords.rememberRealm(world, k.id, 'war_aid', { day, weight: Math.min(10, 2 + amt / 100), note: 'gold for the levies' });
                 if (!player.reputation) player.reputation = {};
                 player.reputation[k.id] = _num(player.reputation[k.id]) + Math.round(amt / 50);
                 Crises._record(player, world, c, 'fund', `${player.name || 'The House'} paid ${amt} gold toward the levies of ${Names.realm(k.name)} against the invaders.`);
-                return { success: true, text: `${Utils.formatGold(amt)}g to ${Names.realm(k.name)}: ${Math.floor(amt / X.goldPerSoldier)} more men under arms.` };
+                return { success: true, text: `${Utils.formatGold(amt)}g to ${Names.realm(k.name)}: ${levy.men} more men under arms${levy.men < Math.floor(amt / X.goldPerSoldier) ? ' (its towns could spare no more; the rest goes to the war chest)' : ''}.` };
             }
             case 'victual': {
                 const host = near.host;
@@ -1277,7 +1289,13 @@ const HANDLERS = {
                 Crises._finish(world, c, day, 'repelled');
             } else if ((!hosts.length && holds) || day >= c.phaseEnd) {
                 // The hosts lay down their arms in the realm; peace with all
-                for (const h of hosts) { realm.military = _num(realm.military) + Math.round(_num(h.strength) * 0.5); h.destroyed = true; }
+                // (half stay under arms; the rest settle in the realm's towns as its people)
+                for (const h of hosts) {
+                    const kept = Math.round(_num(h.strength) * 0.5);
+                    realm.military = _num(realm.military) + kept;
+                    RealmMuster.release(realm, world, Math.max(0, Math.floor(_num(h.strength)) - kept), { q: h.q, r: h.r });
+                    h.destroyed = true;
+                }
                 for (const id of [...(realm.wars || [])]) {
                     const o = _kingdom(world, id);
                     if (o) KingdomAI.endWar(realm, o, world, { text: `🕊️ ${o.name} makes peace with ${Names.realm(realm.name)}.` });

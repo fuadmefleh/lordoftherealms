@@ -385,8 +385,15 @@ export const InnerMapDiving = {
             return false;
         }
         Diving.removeFind(u.bed, f);
-        if (f.rare) {
-            _note(game, '✨ Treasure!', `${f.text || 'Something precious in the silt'}: ${f.icon} ${f.name}${f.gold ? ` (${Utils.formatGold(f.gold)} gold)` : f.qty > 1 ? ` ×${f.qty}` : ''}.`, 'success');
+        if (res.empty) {
+            // (the water had nothing to give: the sea keeps only what was lost to it)
+            if (f.gold) _note(game, '💰 Empty', `${f.icon} ${f.name}: rotted open long ago, its coin long gone.`, 'info');
+            else _note(game, '🌊 Only Silt', 'It was only a shape in the silt: nothing went down here to find.', 'info');
+        } else if (f.rare && (!res.item || res.item === f.item)) {
+            _note(game, '✨ Treasure!', `${f.text || 'Something precious in the silt'}: ${f.icon} ${f.name}${res.gold ? ` (${Utils.formatGold(res.gold)} gold)` : f.qty > 1 ? ` ×${f.qty}` : ''}.`, 'success');
+        } else if (res.item && res.item !== f.item) {
+            // (what lay there was what went down here, not what the shape looked like)
+            _note(game, '🐚 Found', `${res.item.replace(/_/g, ' ')}${res.qty > 1 ? ` ×${res.qty}` : ''}, from something that went down here.`, 'success');
         } else {
             _note(game, '🐚 Found', `${f.icon} ${f.name}${f.qty > 1 ? ` ×${f.qty}` : ''}${f.text ? `: ${f.text}` : ''}.`, 'success');
         }

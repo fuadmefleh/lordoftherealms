@@ -30,6 +30,13 @@ function _skillChips(skills, spySkills, named) {
     }).join('')}</span>`;
 }
 
+/** A line for office pay a crown still owes the player (Titles.payOwed), or ''. */
+function _arrearsNote(player) {
+    const owed = typeof Titles !== 'undefined' && Titles.payOwed ? Titles.payOwed(player) : 0;
+    if (!(owed > 0)) return '';
+    return `<div style="${MUTED} margin:4px 0 8px;">💰 Arrears of pay: the crown owes you <b style="color:#ffcf6a;">${Utils.formatGold(owed)} gold</b> for your office, paid at a day's end when its chests and towns have the coin.</div>`;
+}
+
 Object.assign(ActionMenu, {
     // ════════════════════════════════════════════════════
     //  TITLE SYSTEM — Seek, View, Resign, Duty Actions
@@ -50,6 +57,7 @@ Object.assign(ActionMenu, {
         // The action menu's voice (ui/actionMenu/uiKit.js): one row an office —
         // pay and duty at the right; the ones you don't yet qualify for greyed with why
         let html = lede(`🏅 Seek appointment to a political office in <b style="color:#ffcf6a;">${kingdom?.name || 'the realm'}</b>.`);
+        html += _arrearsNote(player);
 
         if (available.length === 0) {
             html += `<div style="${MUTED}">No titles available. Increase your reputation and renown.</div>`;
@@ -134,6 +142,8 @@ Object.assign(ActionMenu, {
             { icon: '💰', label: 'Daily Salary', value: `${Utils.formatGold(title.salary)} gold`, cls: 'gold' },
             ['📅', 'Appointed', `Day ${player.titleAppointedDay || '?'}`],
         ]);
+        // Pay the crown could not meet (systems/titles.js: paid at a day's end when it has the coin)
+        html += _arrearsNote(player);
 
         html += sectionHead('Duty Progress');
         html += `<div style="margin:4px 0 10px;">
@@ -551,7 +561,10 @@ Object.assign(ActionMenu, {
         const spySkills = Espionage._getData()?.spySkills || {};
         const traits = Espionage._getSpyTraits();
 
-        let html = lede('Shadowy figures in the tavern are willing to work for you — for the right price.');
+        const byLetter = candidates.length > 0 && candidates.every(c => c.byLetter);
+        let html = lede(byLetter
+            ? 'No one here will take the work. Word sent by letter finds a few in the towns about who would — they work from where they live, and the fee is dearer for the asking at a distance.'
+            : 'A few in this town would work for you — quietly, and for the right price. The fee is theirs to keep.');
         html += chips([purse(game.player.gold)]);
 
         html += rowList(candidates.map(spy => {
@@ -564,7 +577,7 @@ Object.assign(ActionMenu, {
             return {
                 icon: levelTitle.icon,
                 name: `${spy.name} <span style="font-size:11px; font-weight:400; color:#b48ad8;">${levelTitle.title}</span>`,
-                desc: `Traits: ${traitLabels || 'None'} · 🔄 Upkeep: ${Utils.formatGold(spy.upkeep)}g/day · ❤️ Loyalty: ${Math.floor(spy.loyalty)}%`,
+                desc: `${spy.folkUid ? `${spy.role || 'townsfolk'} of ${spy.home && spy.home.town ? spy.home.town : 'the town'}${spy.byLetter ? ` · by letter, ${spy.dist || '?'} hexes off` : ''} · ` : ''}Traits: ${traitLabels || 'None'} · 🔄 Upkeep: ${Utils.formatGold(spy.upkeep)}g/day · ❤️ Loyalty: ${Math.floor(spy.loyalty)}%`,
                 note: _skillChips(spy.skills, spySkills, true),
                 off: !canPay, why: `❌ Not Enough Gold · Traits: ${traitLabels || 'None'} · 🔄 Upkeep: ${Utils.formatGold(spy.upkeep)}g/day · ❤️ Loyalty: ${Math.floor(spy.loyalty)}%`,
                 attrs: `onclick="window._recruitSpy(${spy.id})"`,

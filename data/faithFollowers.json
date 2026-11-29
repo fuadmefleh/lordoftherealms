@@ -1,0 +1,9 @@
+{
+    "_doc": "The player's faith's followers are real people (systems/faithFollowers.js). A person on a town's roster either follows the player's faith (person.follows = true) or does not. A town's share of the faithful IS the roster's share (it is stored as the faith's presence there: religion.presence), and its headcount is that share of the town's people (the roster stands for the town). Conversion (a sermon, a temple, a miracle, a priest, a mission) wins a share of those who do not follow yet, person by person, the persuadable first (persuade: a trade's resistance added to the persuasion roll; a priest of the town's church is hardest); fractions carry in folk.faithCarry. They stay while the person lives and stays: a death or a leaving takes a follower, a child of two followers follows (childBoth), of one follows by childOne, a spouse of a follower may follow (marry). A town with no roster yet keeps the share as a number until its people are named (then people are chosen to match). The faith's total (religion.followers) is the sum over its towns of share x people, plus the tribesfolk its missions won (religion.tribeHeads), reckoned every syncEvery days and after each change. priestResists: the persuasion roll added for a priest.",
+    "syncEvery": 7,
+    "priestResists": 1,
+    "childBoth": 0.97,
+    "childOne": 0.6,
+    "marry": 0.4,
+    "persuade": { "guard": 0.1, "merchant": -0.05 }
+}

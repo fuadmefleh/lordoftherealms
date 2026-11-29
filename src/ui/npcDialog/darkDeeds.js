@@ -6,11 +6,8 @@
 //     about it, and hear what they make of you.
 import { PeopleCrimes } from '../../systems/peopleCrimes.js';
 import { PenalLabour } from '../../systems/penalLabour.js';
-import { NpcDisposition } from '../../systems/npcDisposition.js';
 import { InnerMap } from '../../world/innerMap.js';
-import { dialogState } from './shared.js';
-import { _render } from './render.js';
-import { _animateDispositionChange } from './choices.js';
+import { dialogState, _say as _sayShared } from './shared.js';
 
 function _ctx() {
     const game = dialogState._game;
@@ -25,11 +22,7 @@ function _asked(action) {
 }
 
 function _say(c, action, said, reply, change = 0) {
-    dialogState._lines.push({ speaker: 'You', text: said, isNpc: false, _action: action });
-    dialogState._lines.push({ speaker: c.npc.name, icon: c.npc.icon, text: reply || '…', isNpc: true, _action: action });
-    dialogState._lineIndex = dialogState._lines.length - 1;
-    if (change) _animateDispositionChange(NpcDisposition.adjustDisposition(c.npc, change, c.player));
-    _render();
+    _sayShared(action, said, () => ({ text: reply || '…', change }), { social: 0 });
 }
 
 /** The choices for this conversation. */

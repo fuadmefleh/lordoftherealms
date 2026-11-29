@@ -18,5 +18,42 @@
         "blacksmith_npc": { "title": "Smith",      "gold": [300, 700],   "stats": { "strength": 2 },                     "skills": { "combat": 1, "commerce": 1 } },
         "priest":         { "title": "Priest",     "gold": [120, 320],   "stats": { "faith": 3, "intelligence": 1 },     "skills": { "diplomacy": 1 } },
         "noble":          { "title": "Minor Noble", "gold": [2500, 6000], "stats": { "charisma": 2, "intelligence": 1 },  "skills": { "leadership": 2, "diplomacy": 2 } }
+    },
+    "_estate": "An heirless estate (player/estateSettlement.js). goodsShare: forced-sale share of a good's price; landShare: the most a crown that takes land pays the creditors on it, of its worth; stressShare: a loss this large against a bank's vault starts a run. sell: the House's buildings, lots and houses are offered to local buyers at a fair price (the build cost, levelValue more a level) before the creditors are paid: the town's richest townsfolk, its guilds, the realm's nobles and church, whoever can pay it and keep reserve x the price; what no one buys passes to the crown of its realm when the estate is short, else to the will's first heir (player/heldProperties.js). grant: a crown that takes an estate spends grantShare of it (at most grantMax) in the town the House lived in, a royal grant in its memory (systems/bequests.js).",
+    "estate": {
+        "goodsShare": 0.6, "landShare": 0.5, "stressShare": 0.15,
+        "sell": { "enabled": true, "levelValue": 0.25, "reserve": 1.25, "rivalReach": 16 },
+        "grant": { "share": 0.25, "max": 25000, "min": 50 }
+    },
+    "_held": "The buildings an ended House left (player/heldProperties.js), worked on by their new holders: the hands paid from the holder's purse into the town at its wage (upkeep x level), the output sold into the town's market at sellShare of its worth there (the town's purse pays the holder, as far as it can; what it cannot buy waits in the store), a tavern or inn takes tavernBase by town type plus tavernPerPop a perPop souls (to tavernPopMax) from the town's drinkers. Bought back by a later life at the price they passed at, x buyBack.",
+    "_heldRun": "held.bonuses: a held building's output is reckoned as the player's are (PlayerEconomy.outputFactors: land, weather, events, harvest, season, the town's hands), with its holder's bonuses for the player's: skill and steward multipliers by holder kind; a crown knows the arts of its realm's tier (military / tierPer + 1, to maxTier) at techShare of their production bonus; a guild works its own trade's goods at trade, others at other; a townsman by role (byRole); a pasture's or ranch's herd as it passed, at least herdFloor. held.review: every days the holder closes its books; a month in profit mends it by mend (mendShare of its worth in wages to the town); sellAfter months at a loss (once per holder), or a purse under needDays of wages, and it is offered at its worth x repair x resale to a local buyer, else the town (townBuys), else the crown (crownBuys); past decayAfter losing months its repair falls by decay a review (output x repair), and at 0 a ruin is left. A later life pays the price it last changed hands at x buyBack x repair (at least minAsk). estate.sell.rivalReach: rival Houses seated this near (or of the town's realm) bid at the estate sale.",
+    "held": {
+        "sellShare": 0.6, "tavernBase": { "hamlet": 6, "village": 10, "town": 14, "city": 18, "capital": 20 }, "tavernPerPop": 2, "perPop": 250, "tavernPopMax": 12, "buyBack": 1, "minAsk": 0.3,
+        "bonuses": {
+            "herdFloor": 0.6,
+            "crown": { "techShare": 0.5, "tierPer": 200, "maxTier": 5, "steward": 1.05, "skill": 1 },
+            "noble": { "steward": 1.1, "skill": 1.05 },
+            "church": { "steward": 1.05, "skill": 1 },
+            "rival": { "steward": 1.1, "skill": 1.05 },
+            "guild": { "trade": 1.2, "other": 1.05, "steward": 1 },
+            "folk": { "skill": 1, "steward": 1, "byRole": { "merchant": 1.1, "farmer": 1.1, "blacksmith_npc": 1.1 } },
+            "person": { "skill": 1.05, "steward": 1 },
+            "town": { "skill": 1, "steward": 0.95 }
+        },
+        "review": { "days": 30, "sellAfter": 3, "decayAfter": 4, "decay": 0.15, "mend": 0.1, "mendShare": 0.02, "needDays": 14, "resale": 0.8, "townBuys": true, "crownBuys": true }
+    },
+    "_bequest": "Coin left to a town (a will, an escheat with no crown, a royal grant: systems/bequests.js) is held by its council as a trust (counted coin, its coffers) and spent over the months: reliefShare of it (hungryReliefShare when the poor go hungry) into the poor box over reliefDays (an almshouse founded at almshouseAt); up to worksShare on the town's own works (market works of its trades, levels as data/merchantPrince.json prices them, built over worksDays, crews at a time: the materials bought at its market, the rest the builders' wages into its purse); civicShare on paving and walls its era has not brought it (civic: the high street, then the lanes, a palisade, stone walls for a palisade; gold x typeMult in wages, need x typeMult in stone or timber bought at its market, over days; when done world/townEras.js lays the paving or raises the walls); hallShare on mending the town's hall, streets and bridges (hallDays, matShare of it in wood and stone); the rest kept as an endowment that pays endowYear of itself a year to the poor box and the town's purse, until under endowFloor. Each finished work lifts the town's happiness by happiness; the town remembers the bequest (a mark: pride, fading over prideYears).",
+    "bequest": {
+        "minGift": 50, "smallGift": 300, "reliefShare": 0.15, "hungryReliefShare": 0.3, "reliefDays": 60, "almshouseAt": 200,
+        "worksShare": 0.35, "worksDays": 30, "maxWorks": 10, "crews": 2, "hallShare": 0.15, "hallMin": 400, "hallDays": 90, "matShare": 0.4,
+        "endowYear": 0.1, "endowFloor": 20, "happiness": 3, "happinessMax": 85, "pride": 3, "prideYears": 40, "daysPerYear": 120,
+        "civicShare": 0.3,
+        "civic": {
+            "typeMult": { "village": 0.6, "town": 1, "city": 1.6, "capital": 2.2 },
+            "pave_main": { "label": "the high street paved", "icon": "🪨", "gold": 900, "need": { "stone": 60 }, "days": 45 },
+            "pave_lane": { "label": "the lanes paved", "icon": "🪨", "gold": 1400, "need": { "stone": 90 }, "days": 60 },
+            "palisade": { "label": "a palisade raised about the town", "icon": "🪵", "gold": 1200, "need": { "wood": 120 }, "days": 60 },
+            "stone": { "label": "the walls rebuilt in stone", "icon": "🧱", "gold": 3500, "need": { "stone": 220 }, "days": 120 }
+        }
     }
 }

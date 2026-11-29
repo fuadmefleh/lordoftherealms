@@ -8,7 +8,16 @@
             "skill": [2, 9], "honesty": [0.35, 1.0], "candidates": 3,
             "skimRate": 0.18, "dishonestBelow": 0.7, "suspicionPerSkim": 4, "suspicionShown": 12,
             "auditCost": 60, "auditFindChance": 0.85, "auditRecover": 0.5,
-            "unpaidQuitWeeks": 2
+            "unpaidQuitWeeks": 2,
+            "folk": {
+                "_doc": "Factors are townsfolk of the post's town (MerchantHouses._folkCandidates): fit = roles[role] + jobs[job.id] + masterRank (a master of his trade) + letters (can read); fit below minFit is not asked; skill scales with fit/fitScale. Honesty = honestyBase + honestyTraits[temper] +/- honestyJitter (the person's own). Wages, commission and what he skims go into his purse.",
+                "minAge": 20, "maxAge": 66, "periodDays": 14, "fitScale": 10, "guessJitter": 0.2, "knownGuess": 0.5,
+                "roles": { "merchant": 4, "noble": 2, "priest": 1, "villager": 0, "farmer": -1, "guard": -1 },
+                "jobs": { "merchant": 4, "stallkeeper": 3, "scribe": 3, "innkeeper": 2, "carter": 2, "miller": 1, "brewer": 1, "tailor": 1, "baker": 1 },
+                "masterRank": 1, "letters": 2, "minFit": 1,
+                "honestyBase": 0.66, "honestyJitter": 0.18,
+                "honestyTraits": { "kind": 0.14, "generous": 0.08, "stern": 0.08, "stubborn": 0.04, "cautious": 0.05, "quiet": 0.03, "witty": -0.1, "bold": -0.06, "curious": -0.03, "jovial": -0.03 }
+            }
         },
         "robbery": { "base": 0.03, "guildTown": 0.02, "perGuard": 0.006, "minChance": 0.01, "guildFriendRank": 2, "guildFriendMult": 0.3, "insiderMult": 1.5, "stockLoss": [0.2, 0.5] },
         "contracts": {

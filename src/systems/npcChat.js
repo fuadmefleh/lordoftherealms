@@ -84,6 +84,7 @@ function _hashPick(list, key, salt = 0) {
     return list[(h >>> 0) % list.length];
 }
 
+const _ownTraits = (npc) => (npc && Array.isArray(npc.traits) && npc.traits.length ? npc.traits : (npc && Array.isArray(npc.personalityTraits) ? npc.personalityTraits : []));
 const _traitId = (t) => (typeof t === 'string' ? t : t && (t.id || t.name)) || null;
 
 /** The goods list (data/playerEconomy.json GOODS) by id. */
@@ -200,7 +201,10 @@ export const NpcChat = {
 
     /**
      * A person of the town's map (the town dialog, ui/npcDialog). opts:
-     * { place, role, worldContext, memories (lines the dialog already keeps) }.
+     * { place, role, worldContext, memories (lines the dialog already keeps),
+     * family ([sentence]: their kin, systems/townsfolk.js familyLines),
+     * situation ([sentence]: how they are today), tongue ({ language, level,
+     * translator } when the player lacks their language) }.
      */
     townSubject(player, npc, opts = {}) {
         const mem = () => NpcDisposition.getMemory(npc);
@@ -209,9 +213,14 @@ export const NpcChat = {
             _subject: 'town', npc,
             key: npc.uid || npc.folkUid || npc.id || npc.name, firstName: first, name: npc.name || first,
             age: npc.age, gender: npc.gender, occupation: opts.role || npc.roleTitle || npc.occupation || npc.type,
-            place: opts.place, personality: npc.personality || (npc.traits && _traitId(npc.traits[0])) || null,
-            traits: npc.traits || [], appearance: null,
+            place: opts.place,
+            // (a street NPC keeps its nature in personalityTraits — systems/townsfolk.js dress)
+            personality: npc.personality || (_ownTraits(npc)[0] && _traitId(_ownTraits(npc)[0])) || null,
+            traits: _ownTraits(npc), appearance: null,
             family: opts.family || [],
+            // How they are today (hungry, tired, mourning, at work) and the tongue between you
+            situation: Array.isArray(opts.situation) ? opts.situation : [],
+            tongue: opts.tongue || null,
             extraFacts: opts.worldContext || '',
             dialogMemories: opts.memories || [],
             store: mem,
@@ -313,6 +322,19 @@ export const NpcChat = {
         };
     },
 
+    /**
+     * The language gap as the persona hears it (data/npcDialog.json tongue):
+     * { language, level ('none'|'broken'|'conversational'), translator } → a
+     * sentence, or null with no gap.
+     */
+    tongueLine(t) {
+        if (!t || !t.language) return null;
+        const T = ((DataLoader._gamedata && DataLoader._gamedata.npcDialog) || {}).tongue || {};
+        const tpl = t.translator ? T.translator : T[t.level];
+        if (!tpl) return null;
+        return String(tpl).replace(/\{language\}/g, t.language).replace(/\{translator\}/g, t.translator || 'An interpreter');
+    },
+
     /** The character sheet the model plays from. */
     persona(player, world, whoIn, session = null) {
         const who = NpcChat._who(player, whoIn);
@@ -331,12 +353,16 @@ export const NpcChat = {
             if (look) lines.push(`You look: ${look}.`);
         }
         lines.push(...(who.family || []));
+        lines.push(...(who.situation || []));
 
         // The player, as you know them
         const pName = player.name || 'the traveller';
         lines.push('');
         lines.push(`You are talking with ${pName}${player.gender ? ` (${player.gender})` : ''}.`);
         lines.push(...who.regardText());
+        // The language gap between you (systems/languages.js): what they understand of the player
+        const tl = NpcChat.tongueLine(who.tongue);
+        if (tl) lines.push(tl);
         const store = who.store();
         const mems = (store.memories || []).slice(-8).map(m => `- (day ${m.day}) ${m.text}`);
         for (const d of (who.dialogMemories || []).slice(0, 4)) mems.push(`- ${d}`);

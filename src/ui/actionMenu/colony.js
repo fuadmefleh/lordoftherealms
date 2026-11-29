@@ -881,7 +881,7 @@ Object.assign(ActionMenu, {
      * Sell a map from collection
      */
     sellPlayerMap(game, mapIndex) {
-        const result = Cartography.sellMap(game.player, mapIndex);
+        const result = Cartography.sellMap(game.player, mapIndex, game.world);
         if (result.success) {
             game.ui.showNotification('Map Sold', `Sold ${result.mapName} for ${Utils.formatGold(result.gold)} gold.`, 'success');
             game.ui.updateStats(game.player, game.world);
@@ -1043,7 +1043,7 @@ Object.assign(ActionMenu, {
         }
         if (!ActionMenu.commitPendingAP(game)) return;
 
-        const result = Cartography.buyMap(game.player, item.map, item.price);
+        const result = Cartography.buyMap(game.player, item.map, item.price, game.world, tileQ, tileR);
         if (result.success) {
             // Auto-reveal the map area on the world
             Cartography.applyMap(game.player, item.map, game.world);
@@ -1062,7 +1062,7 @@ Object.assign(ActionMenu, {
      */
     sellMapFromTrade(game, mapIndex, tileQ, tileR) {
         if (!ActionMenu.commitPendingAP(game)) return;
-        const result = Cartography.sellMap(game.player, mapIndex);
+        const result = Cartography.sellMap(game.player, mapIndex, game.world, tileQ, tileR);
         if (result.success) {
             game.ui.showNotification('Map Sold', `Sold ${result.mapName} for ${Utils.formatGold(result.gold)} gold.`, 'success');
             game.ui.updateStats(game.player, game.world);

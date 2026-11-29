@@ -59,6 +59,7 @@ import { Hex } from '../core/hex.js';
 import { DataLoader } from '../core/dataLoader.js';
 import { NPCLords } from '../world/npcLords.js';
 import { Characters } from '../world/characters.js';
+import { Townsfolk } from './townsfolk.js';
 import { Throne } from './throne.js';
 import { House } from './house.js';
 import { Councils } from './councils.js';
@@ -263,10 +264,34 @@ export const Kingship = {
             .sort((a, b) => _num(b.settlement.population) - _num(a.settlement.population));
     },
 
-    /** A new lord for a seat (or a landless one): an NPCLords personality and a Characters name. */
+    /**
+     * The real person who takes up a lordship: a noble (else the best-standing
+     * townsperson) of the seat's own town — its roster reckoned now if no one
+     * has walked it — else of the realm's other towns, else a younger royal
+     * of a court abroad. Invented (and logged, Characters.inventGentry) only
+     * when the world has no one. opts: { dynasty (kin first), exclude, minAge, maxAge }
+     * → a Characters record (char.folk links a townsperson)
+     */
+    _realLord(world, k, seat, opts = {}) {
+        const s = seat && seat.settlement;
+        if (s && !(s.folk && Array.isArray(s.folk.people))) {
+            try { Townsfolk.seed(s, world, { q: seat.q, r: seat.r }); } catch (e) { /* no roster */ }
+        }
+        const want = { purpose: 'vassal', minAge: opts.minAge != null ? _num(opts.minAge) : 20, maxAge: opts.maxAge != null ? _num(opts.maxAge) : 60, dynasty: opts.dynasty || null, exclude: opts.exclude || [], sources: ['folk', 'abroad'] };
+        const cands = Characters.gentryCandidates(world, k, want);
+        const here = c => (c.kind === 'folk' && seat && c.folk.q === seat.q && c.folk.r === seat.r ? 0 : 1);
+        // (the seat's own people first; a kinsman by name before anyone)
+        const kin = opts.dynasty ? cands.find(c => c.kind === 'folk' && c.p.last === opts.dynasty) : null;
+        const best = kin || cands.slice().sort((a, b) => here(a) - here(b))[0] || null;
+        if (best) return Characters.takeGentry(world, k, best, 'vassal');
+        const r = Characters.gentryRng(world, `vassal|${k.id}|${seat ? `${seat.q},${seat.r}` : 'landless'}|${_day(world)}`)();
+        return Characters.inventGentry(world, k, { age: 22 + Math.floor(r * 39), dynasty: opts.dynasty || undefined }, 'vassal');
+    },
+
+    /** A new lord for a seat (or a landless one): an NPCLords personality and a real person (Kingship._realLord). */
     _newVassal(court, world, k, seat) {
-        const ch = Characters.generateCharacter({ culture: k.culture, age: Utils.randInt(22, 60) });
-        const lord = NPCLords.generateLord({ ruler: Characters.getFullName(ch), id: k.id });
+        const ch = Kingship._realLord(world, k, seat, { exclude: court.vassals.map(v => v.charId).filter(Boolean) });
+        const lord = Utils.withRng(Characters.gentryRng(world, `lord|${ch.id}`), () => NPCLords.generateLord({ ruler: Characters.getFullName(ch), id: k.id }));
         const v = {
             id: `vassal_${court.nextId++}`,
             firstName: ch.firstName, dynasty: ch.dynasty, gender: ch.gender, age: ch.age, culture: ch.culture,
@@ -277,6 +302,8 @@ export const Kingship = {
             opinion: 0, favour: 0, grudge: 0, kin: false, lands: 0, titles: 0, powerMult: 1,
             cowedUntil: 0, refusingUntil: 0, factionId: null, rebel: false, lastFavourDay: -999,
             sinceDay: _day(world),
+            charId: ch.id,
+            ...(ch.folk ? { folk: { ...ch.folk } } : {}),
         };
         court.vassals.push(v);
         return v;
@@ -1629,11 +1656,30 @@ export const Kingship = {
      * from the royal treasury at `grainPrice` a unit — no hunger, no cost.
      * A fed town's lean-season unrest eases (`moodRelief` points a day of
      * its settlement.leanMood given back as happiness); in a famine the dole
-     * also gives back the event's population loss (`growthRelief` × the
-     * KingdomAI drift) and steadies the realm (`stabilityRelief` per town).
+     * also steadies the realm (`stabilityRelief` per town) — the famine's dead
+     * are not given back.
      * Relief scales with the share of the grain the treasury could pay for.
      * Deterministic; no RNG. @returns {{ towns, grain, gold, short }}
      */
+    /**
+     * Who sells the crown its dole grain: the realm's capital first, then its
+     * other towns by size — each what its market holds past a fifth of its own
+     * target (the dealers' grain, bought for the town's stores). → [{ s, spare }]
+     */
+    _doleSellers(world, k) {
+        const out = [];
+        const add = s => {
+            // (a market not yet looked at is made at its equilibrium: SettlementMarket.ensure)
+            if (!s || out.some(x => x.s === s) || !SettlementMarket.ensure(s)) return;
+            const spare = Math.floor(Math.max(0, SettlementMarket.stock(s, 'grain') - SettlementMarket.target(s, 'grain') * 0.2));
+            if (spare > 0) out.push({ s, spare });
+        };
+        const capT = k.capital && world && world.getTile ? world.getTile(k.capital.q, k.capital.r) : null;
+        add(capT && capT.settlement);
+        for (const e of Throne._settlementsOf(world, k).slice().sort((a, b) => _num(b.settlement.population) - _num(a.settlement.population) || a.q - b.q || a.r - b.r)) add(e.settlement);
+        return out;
+    },
+
     _famineDole(player, world, court, k, out) {
         const res = { towns: 0, grain: 0, gold: 0, short: false };
         if (!court.edicts.famine_dole) return res;
@@ -1658,10 +1704,10 @@ export const Kingship = {
             if (!(want > 0)) continue;
             const afford = Math.floor(_num(k.treasury) / price);
             // The grain is real: bought from the grain dealers of the realm's capital,
-            // what they hold past a fifth of their own town's stores
-            const capT = k.capital && world && world.getTile ? world.getTile(k.capital.q, k.capital.r) : null;
-            const capS = capT && capT.settlement && capT.settlement.market ? capT.settlement : null;
-            const spare = capS ? Math.floor(Math.max(0, SettlementMarket.stock(capS, 'grain') - SettlementMarket.target(capS, 'grain') * 0.2)) : want;
+            // else of its other towns, what each holds past a fifth of its own town's
+            // stores. No market with grain: no grain.
+            const sellers = Kingship._doleSellers(world, k);
+            const spare = sellers.reduce((t, x) => t + x.spare, 0);
             const grain = Math.max(0, Math.min(want, afford, spare));
             if (want > Math.min(afford, spare)) res.short = true;
             if (grain > 0) {
@@ -1669,7 +1715,13 @@ export const Kingship = {
                 k.treasury = _num(k.treasury) - cost;
                 CrownBooks.note(k, 'dole', cost);
                 CrownBooks.spendAtCapital(world, k, cost);
-                if (capS) SettlementMarket.take(capS, 'grain', grain);
+                let left = grain;
+                for (const x of sellers) {
+                    if (left <= 0) break;
+                    const n = Math.min(left, x.spare);
+                    SettlementMarket.take(x.s, 'grain', n);
+                    left -= n;
+                }
                 // ...and handed out to the hungry, into the town's stores (once: it is
                 // not also put on the market's stalls, as it was before 2026-11)
                 s.economy.food = _num(s.economy.food) + grain;
@@ -1688,15 +1740,10 @@ export const Kingship = {
                 if (s.leanMood <= 0) delete s.leanMood;
                 s.happiness = Utils.clamp((typeof s.happiness === 'number' ? s.happiness : 50) + mood, 0, 100);
             }
-            if (kind === 'famine') {
-                stab += _num(D.stabilityRelief) * share;
-                // KingdomAI drifts a town by eventGrowth × 0.001 a day; give the famine's toll back
-                const toll = -Math.min(0, WorldEvents.getModifier(world, 'populationGrowth', e.tile)) * 0.001;
-                const back = _num(s.population) * toll * _num(D.growthRelief) * share + _num(s.doleCarry);
-                const whole = Math.floor(back);
-                s.doleCarry = Math.round((back - whole) * 1000) / 1000;
-                if (whole > 0) s.population = _num(s.population) + whole;
-            }
+            // (the dead of a famine stay dead: the dole feeds the living, it does not
+            // give back the famine's toll — the town's stores, filled, are what slow it)
+            if (kind === 'famine') stab += _num(D.stabilityRelief) * share;
+            if (s.doleCarry != null) delete s.doleCarry;
         }
         if (stab > 0) k.stability = Utils.clamp(_num(k.stability) + Math.min(2, stab), 0, 100);
         court.stats.doleGrain += res.grain;
@@ -1879,13 +1926,39 @@ export const Kingship = {
             if (v.rebel || v.age <= _num(C.deathAge)) continue;
             if (Utils.random() >= _num(C.deathChancePerYear) * (v.age - _num(C.deathAge))) continue;
             const old = Kingship.fullName(v);
-            const heir = Characters.generateCharacter({ culture: k.culture, age: Utils.randInt(18, 35), dynasty: v.dynasty });
+            // The heir is a real person: the lord's own grown child at home, else a
+            // kinsman of the name, else the seat's best (Kingship._heirOfVassal)
+            const heir = Kingship._heirOfVassal(world, k, court, v);
             Kingship._leaveFaction(court, v);
             for (const o of OFFICES) if (court.council[o] && court.council[o].kind === 'vassal' && court.council[o].id === v.id) court.council[o] = null;
-            Object.assign(v, { firstName: heir.firstName, gender: heir.gender, age: heir.age, skills: { ...heir.skills },
-                opinion: Math.round(_num(v.opinion) / 2), favour: 0, grudge: Math.round(_num(v.grudge) / 2), kin: false, titles: 0, cowedUntil: 0 });
+            Object.assign(v, { firstName: heir.firstName, dynasty: heir.dynasty || v.dynasty, gender: heir.gender, age: heir.age, skills: { ...heir.skills },
+                opinion: Math.round(_num(v.opinion) / 2), favour: 0, grudge: Math.round(_num(v.grudge) / 2), kin: false, titles: 0, cowedUntil: 0, charId: heir.id });
+            if (heir.folk) v.folk = { ...heir.folk }; else delete v.folk;
             Kingship._note(out, '⚰️', 'A Lord Dies', `${old} is dead; ${Kingship.fullName(v)} inherits${v.seat ? ` ${v.seat.name}` : ''}.`, 'info');
         }
+    },
+
+    /**
+     * The heir to a lord who has died (their own death written on their town's
+     * roster): their eldest grown child there, else a townsperson of their
+     * name, else another real lord for the seat (Kingship._realLord).
+     */
+    _heirOfVassal(world, k, court, v) {
+        const day = _day(world);
+        const exclude = court.vassals.map(o => o.charId).filter(Boolean);
+        const f = v.folk ? Characters.folkOf(world, { folk: v.folk }) : null;
+        if (f) {
+            if (f.p.died == null) { f.p.died = day || 1; f.p.cause = 'old age'; }
+            const kids = (f.p.kids || []).map(id => f.folk.people.find(o => o && o.id === id))
+                .filter(c => c && c.died == null && !c.away && c.role !== 'child' && Characters._folkAge(c, day) >= 16)
+                .sort((a, b) => a.born - b.born || a.id - b.id);
+            if (kids.length) {
+                const c = kids[0];
+                return Characters.takeGentry(world, k, { kind: 'folk', folk: f.folk, p: c, s: f.s, age: Characters._folkAge(c, day) }, 'vassal');
+            }
+        }
+        const seat = v.seat ? (() => { const t = world.getTile(v.seat.q, v.seat.r); return t && t.settlement ? { q: v.seat.q, r: v.seat.r, settlement: t.settlement } : null; })() : null;
+        return Kingship._realLord(world, k, seat, { dynasty: v.dynasty, exclude, minAge: 16 });
     },
 
     /**

@@ -211,7 +211,7 @@ describe('The famine dole answers real hunger', () => {
         expect(out.notices.some(n => n.title === 'The Dole Runs Short')).toBe(true);
     });
 
-    it('in a famine it steadies the realm and gives back the famine\'s toll on the people', () => {
+    it('in a famine it steadies the realm, but the famine\'s dead are not given back', () => {
         const game = crowned();
         const { world, player, k, towns } = game;
         hungry(game, { lean: false });
@@ -228,7 +228,7 @@ describe('The famine dole answers real hunger', () => {
         expect(res.towns).toBe(towns.length);
         expect(res.gold).toBeGreaterThan(0);
         expect(k.stability).toBeGreaterThan(40);
-        expect(e.settlement.population).toBeGreaterThan(pop0);
+        expect(e.settlement.population).toBe(pop0);
     });
 
     it('runs in the daily tick', () => {

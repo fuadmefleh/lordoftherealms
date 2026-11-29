@@ -7,6 +7,7 @@ import { WorldUnit } from '../world/units.js';
 import { resolveHostileEncounter } from '../ui/game/combat.logic.js';
 import { Utils } from '../core/utils.js';
 import { DataLoader } from '../core/dataLoader.js';
+import { UnitCrews } from '../world/unitCrews.js';
 
 beforeAll(async () => {
     if (!DataLoader._gamedata) {
@@ -38,11 +39,26 @@ describe('Data-defined world units', () => {
         expect(world.events).toHaveLength(1);
     });
 
-    it('refugees swell the settlement they reach', () => {
-        const refugees = new WorldUnit('refugee', 3, 3);
-        const settlement = { name: 'Ashby', population: 100 };
-        refugees._onArrive({ getTile: () => ({ settlement }), events: [] });
-        expect(settlement.population).toBe(100 + Math.floor(refugees.population / 2));
+    it('refugees swell the settlement they reach — all of them, out of the town they fled', () => {
+        const home = { name: 'Burnt Oak', population: 400, q: 1, r: 1 };
+        const settlement = { name: 'Ashby', population: 100, q: 3, r: 3 };
+        const tiles = { '1,1': { settlement: home }, '3,3': { settlement } };
+        const world = {
+            width: 20, events: [], units: [],
+            getTile: (q, r) => tiles[`${q},${r}`] || null,
+            getSettlementViews: () => [home, settlement],
+            getKingdom: () => null,
+        };
+        const refugees = new WorldUnit('refugee', 1, 1);
+        const n = UnitCrews.draw(world, refugees, home);
+        expect(n).toBeGreaterThan(0);
+        expect(home.population).toBe(400 - n);
+        refugees.q = 3; refugees.r = 3;
+        refugees.arrived = true;
+        refugees._onArrive(world);
+        UnitCrews.settle(world, refugees);
+        expect(settlement.population).toBe(100 + n);
+        expect(home.population + settlement.population).toBe(500);
     });
 
     it('a beast mauls an unarmed player without stealing anything', () => {

@@ -9,6 +9,7 @@
 import { ActionMenu } from './_ref.js';
 import { RiverBoats } from '../../systems/riverBoats.js';
 import { RiverLife } from '../../systems/riverLife.js';
+import { Passage } from '../../systems/passage.js';
 import { PlayerEconomy } from '../../player/playerEconomy.js';
 import { PlayerInventory } from '../../core/inventory.js';
 import { Hex } from '../../core/hex.js';
@@ -72,6 +73,18 @@ Object.assign(ActionMenu, {
                 act: o.ok || (boat && o.reason && o.reason.startsWith('You need')) ? 'riverLifeAct' : null, args: ['buy', o.id],
                 side: price(o.price, o.ok), off: !o.ok && !(boat && o.reason && o.reason.startsWith('You need')), why: o.reason ? esc(o.reason) : '',
             })), boat ? 'The boatwrights (your boat taken in part-payment)' : 'The boatwrights');
+        }
+
+        // ── Passage on a barge to another river town (systems/passage.js) ──
+        if (!(boat && boat.aboard) && Passage.riverTown(world, q, r)) {
+            const P = Passage.current(player);
+            const dep = P ? null : Passage.departures(world, player).river;
+            html += rowList([{
+                icon: '🎟️', name: P ? `Your passage: ${esc(P.vessel)} to ${esc(P.to.name)}` : 'Book passage',
+                desc: P ? `${P.status === 'aboard' ? 'under way' : 'booked'} · about ${P.estDays} day${P.estDays === 1 ? '' : 's'}`
+                    : dep.list.length ? `${dep.list.length} boat${dep.list.length === 1 ? '' : 's'} going up and down river in the next days` : esc(dep.reason || 'No boat goes from here.'),
+                act: 'showPassage', args: ['river'], side: '›',
+            }], 'Passage by river');
         }
 
         // ── Fishing rights ──

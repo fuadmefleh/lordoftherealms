@@ -269,6 +269,20 @@ describe('the state granary', () => {
         expect(g.released).toBeGreaterThan(0);
         expect(f.a.economy.food).toBeGreaterThan(food0);
     });
+
+    it('releases grain once: into the granary, not also onto the stalls', () => {
+        const f = fixture();
+        const p = TradePolicy.realm(f.k1);
+        p.granary.grain = 50;
+        f.a.economy = { food: 0, gold: 0 };
+        const stalls = SettlementMarket.stock(f.a, 'grain');
+        TradePolicy._granary(f.world, f.k1, p, [f.a], [{ settlement: f.a }], false, null, false);
+        const given = p.granary.released;
+        expect(given).toBeGreaterThan(0);
+        expect(p.granary.grain).toBeLessThan(50 - given + 1e-9);
+        expect(f.a.economy.food).toBe(given);
+        expect(SettlementMarket.stock(f.a, 'grain')).toBe(stalls);
+    });
 });
 
 describe('NPC crowns', () => {

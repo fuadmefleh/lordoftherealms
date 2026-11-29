@@ -225,6 +225,37 @@ describe('It stands on its lot as a building of its kind', () => {
     });
 });
 
+describe('Your temple stands in town', () => {
+    it('on a lot as a chapel, church or temple, beside your workshop; its building opens Your Temple', async () => {
+        const { PlayerReligion } = await import('../player/playerReligion.js');
+        const ctx = setup('town');
+        enter(ctx);
+        const shop = PlayerEconomy.buildProperty(ctx.player, 'WORKSHOP', ctx.worldTile, ctx.world).property;
+        shop.underConstruction = false;
+        ctx.player.religion = { name: 'Light', followers: 0, buildings: [], influence: 0 };
+        ctx.player.faith = 0;
+        ctx.worldTile.terrain.passable = true;
+        const res = PlayerReligion.buildReligiousBuilding(ctx.player, 'TEMPLE', ctx.worldTile, ctx.world);
+        expect(res.success).toBe(true);
+        const rb = ctx.worldTile.religiousBuilding;
+        rb.underConstruction = false;
+        enter(ctx);
+        expect(rb.lotId).toBeTruthy();
+        expect(rb.lotId).not.toBe(shop.lotId);
+        const lot = InnerMap.townLots().find(l => l.id === rb.lotId);
+        expect(inLot(lot, rb.innerQ, rb.innerR)).toBe(true);
+        const t = InnerMap.getTile(rb.innerQ, rb.innerR);
+        expect(t._propertyRef).toBe(rb);
+        expect(['temple', 'church', 'chapel']).toContain(CustomBuildings.getBuilding(t.customBuilding.defId).buildingType);
+        const b = InnerMap.buildings.find(x => x.propertyRef === rb);
+        expect(b && b.actions).toContain('manage_temple');
+        // ...and it is there again on the next visit, on the same lot
+        const at = [rb.innerQ, rb.innerR, rb.lotId];
+        enter(ctx);
+        expect([rb.innerQ, rb.innerR, rb.lotId]).toEqual(at);
+    });
+});
+
 describe('Save and load keep the lot binding', () => {
     it('the property, its lot and the lot book come back bound; it stands on the same lot after', () => {
         let game = H.newGame(4242);

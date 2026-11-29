@@ -94,7 +94,41 @@ Object.assign(Characters, {
             if (d.spouse === c) d.spouse = null;
             c.kingdomId = kingdom.id;
         }
+        const ad = f.home && f.home.characterData && f.home.characterData.advisors;
+        if (ad) for (const k of Object.keys(ad)) if (ad[k] === c) ad[k] = null;
         return c;
+    },
+
+    /** A living realm by id. */
+    _kingdomById(world, id) {
+        return ((world && world.kingdoms) || []).find(k => k && String(k.id) === String(id)) || null;
+    },
+
+    /**
+     * A kinsman to take the throne when the line has failed: the realm's own
+     * royal blood of an age, then a townsperson of the dynasty's surname or a
+     * noble of its towns, then a younger royal of a court abroad, then one of
+     * the court's own officers (whose post a real person then fills); invented
+     * (logged: Characters.invented) only when there is no one at all.
+     */
+    _kinsman(world, kingdom, oldRuler, exclude, minAge, maxAge) {
+        const d = kingdom.characterData;
+        const dyn = d && d.dynasty && d.dynasty.name;
+        const ex = [...exclude, oldRuler && oldRuler.id];
+        let heir = Characters.gentry(world, kingdom, {
+            purpose: 'heir', minAge: 16, maxAge: 70, near: (minAge + maxAge) / 2, dynasty: dyn, exclude: ex,
+            sources: ['kin', 'folk', 'abroad', 'court'],
+        });
+        // (an officer who steps up leaves the post: a real person fills it)
+        if (heir && d && d.advisors) {
+            for (const k of Object.keys(d.advisors)) if (d.advisors[k] === null) d.advisors[k] = Characters.gentryAdvisor(world, kingdom, k, ex.concat([heir.id]));
+        }
+        if (!heir) {
+            const r = Characters.gentryRng(world, `kin|${kingdom.id}|${world.day}`)();
+            heir = Characters.inventGentry(world, kingdom, { age: minAge + Math.floor(r * (maxAge - minAge + 1)), dynasty: dyn, isRuler: true }, 'heir');
+        }
+        heir.kingdomId = kingdom.id;
+        return heir;
     },
 
     /**
@@ -211,15 +245,7 @@ Object.assign(Characters, {
             const next = Characters._lineOf(world, kingdom, from).find(f => f.char !== abroad.char && !(f.home !== kingdom && Characters._reigns(f)));
             if (next) heir = Characters._takeHome(kingdom, next);
             else if (charData.spouse && charData.spouse.isAlive && charData.spouse !== oldRuler && !charData.spouse.isPlayer) heir = charData.spouse;
-            else {
-                heir = Characters.generateCharacter({
-                    culture: kingdom.culture,
-                    age: Utils.randInt(25, 45),
-                    dynasty: charData.dynasty.name,
-                    isRuler: true,
-                });
-                heir.kingdomId = kingdom.id;
-            }
+            else heir = Characters._kinsman(world, kingdom, oldRuler, [abroad.char.id], 25, 45);
             heir.standIn = { forId: abroad.char.id, seatId: abroad.home.id, day: world.day };
             successionType = 'heir';
         }
@@ -232,13 +258,7 @@ Object.assign(Characters, {
 
         // Random dynasty member
         if (!heir) {
-            heir = Characters.generateCharacter({
-                culture: kingdom.culture,
-                age: Utils.randInt(20, 40),
-                dynasty: charData.dynasty.name,
-                isRuler: true,
-            });
-            heir.kingdomId = kingdom.id;
+            heir = Characters._kinsman(world, kingdom, oldRuler, [], 20, 40);
             successionType = 'distant_relative';
         }
 
@@ -262,19 +282,25 @@ Object.assign(Characters, {
 
         // Generate new spouse if heir is unmarried
         if (!heir.spouseId) {
-            if (Utils.random() < 0.5) {
-                const spouseGender = heir.gender === 'male' ? 'female' : 'male';
-                const newSpouse = Characters.generateCharacter({
-                    culture: Utils.random() < 0.7 ? kingdom.culture : Utils.randPick(Object.keys(Characters.FIRST_NAMES)),
-                    gender: spouseGender,
-                    age: Utils.randInt(heir.age - 5, heir.age + 5),
-                    dynasty: Utils.randPick(Characters.DYNASTY_NAMES[kingdom.culture] || Characters.DYNASTY_NAMES.Imperial),
-                });
+            // (a real person: a younger royal of a court abroad, else a noble —
+            // or merchant — of the realm's own towns; with no one to wed, none wed)
+            const newSpouse = Utils.random() < 0.5 && (heir.gender === 'male' || heir.gender === 'female')
+                ? Characters.gentry(world, kingdom, {
+                    purpose: 'consort', gender: heir.gender === 'male' ? 'female' : 'male', unwed: true, notKin: true,
+                    minAge: Math.max(16, heir.age - 8), maxAge: heir.age + 8, near: heir.age, sources: ['abroad', 'folk'],
+                }) : null;
+            if (newSpouse) {
                 newSpouse.kingdomId = kingdom.id;
                 heir.spouseId = newSpouse.id;
                 newSpouse.spouseId = heir.id;
                 charData.spouse = newSpouse;
                 charData.dynasty.members.push(newSpouse.id);
+                // (a royal bride or groom from abroad warms the two courts)
+                const from = newSpouse.cameFrom && Characters._kingdomById(world, newSpouse.cameFrom.kingdomId);
+                if (from && kingdom.relations) {
+                    kingdom.relations[from.id] = Math.min(100, (kingdom.relations[from.id] || 0) + 15);
+                    if (from.relations) from.relations[kingdom.id] = Math.min(100, (from.relations[kingdom.id] || 0) + 15);
+                }
             } else {
                 charData.spouse = null;
             }
@@ -533,17 +559,11 @@ Object.assign(Characters, {
                         kingdom: kingdom.id,
                         impact: 'negative',
                     });
-                    // Replace advisor
-                    const newAdvisor = Characters.generateCharacter({
-                        culture: kingdom.culture,
-                        age: Utils.randInt(25, 55),
-                    });
-                    newAdvisor.advisorRole = roleId;
-                    newAdvisor.kingdomId = kingdom.id;
-                    newAdvisor.loyalty = Utils.randInt(50, 80);
-                    const roleDef = Characters.ADVISOR_ROLES[roleId];
-                    newAdvisor.skills[roleDef.primarySkill] = Math.min(20, newAdvisor.skills[roleDef.primarySkill] + Utils.randInt(3, 8));
-                    data.advisors[roleId] = newAdvisor;
+                    // They go somewhere (home to their town, a town of the realm, another
+                    // court); the post goes to a real person (Characters.gentryAdvisor)
+                    data.advisors[roleId] = null;
+                    Characters.sendAway(world, kingdom, advisor, 'abandoned their post');
+                    data.advisors[roleId] = Characters.gentryAdvisor(world, kingdom, roleId, [advisor.id]);
                 }
             }
         }
@@ -566,6 +586,7 @@ Object.assign(Characters, {
                 if (Utils.random() < deathChance) {
                     char.isAlive = false;
                     char.deathDay = world.day;
+                    if (char.folk) Characters.folkDied(world, char, 'old age, at court');
 
                     // If this was the ruler, trigger succession
                     if (char === data.ruler) {
@@ -606,6 +627,7 @@ Object.assign(Characters, {
             if (char.isIll && Utils.random() < 0.05) {
                 char.isAlive = false;
                 char.deathDay = world.day;
+                if (char.folk) Characters.folkDied(world, char, 'a sickness, at court');
 
                 if (char === data.ruler) {
                     Characters.handleSuccession(kingdom, world);
@@ -917,15 +939,12 @@ Object.assign(Characters, {
                     const roleKeys = Object.keys(advisors).filter(k => advisors[k]);
                     if (roleKeys.length > 0) {
                         const role = Utils.randPick(roleKeys);
-                        // Replace the traitor
-                        const newAdvisor = Characters.generateCharacter({
-                            culture: kingdom.culture,
-                            age: Utils.randInt(25, 55),
-                        });
-                        newAdvisor.advisorRole = role;
-                        newAdvisor.kingdomId = kingdom.id;
-                        newAdvisor.loyalty = Utils.randInt(50, 80);
-                        advisors[role] = newAdvisor;
+                        // The traitor flees (somewhere real: Characters.sendAway) and a
+                        // real person takes the post
+                        const traitor = advisors[role];
+                        advisors[role] = null;
+                        Characters.sendAway(world, kingdom, traitor, 'fled after a betrayal');
+                        advisors[role] = Characters.gentryAdvisor(world, kingdom, role, [traitor.id]);
                     }
                 }
                 // Relations drop with all neighbors

@@ -607,30 +607,7 @@ export const Religion = {
     // PLAYER-FACING PILGRIMAGE SYSTEM
     // ─────────────────────────────────────────────
 
-    /**
-     * Start a pilgrimage from the player's current location toward a holy site.
-     * Returns {success, route, reward} or {success:false, reason}.
-     */
-    startPilgrimage(player, world) {
-        // Find all holy sites
-        const holySites = [];
-        for (let r = 0; r < world.height; r++) {
-            for (let q = 0; q < world.width; q++) {
-                const tile = world.getTile(q, r);
-                if (tile && tile.holySite) {
-                    holySites.push({ q, r, site: tile.holySite });
-                }
-            }
-        }
-
-        if (holySites.length === 0) {
-            return { success: false, reason: 'No holy sites exist in this world' };
-        }
-
-        return { success: true, sites: holySites };
-    },
-
-    // Kneeling at a holy site — the offering, blessing, vow and risks — is
+    // Setting out on a pilgrimage, and kneeling at a holy site — the offering, blessing, vow and risks — is
     // systems/devotion.js (Devotion.completePilgrimage): the pilgrim pays.
 
     // ─────────────────────────────────────────────

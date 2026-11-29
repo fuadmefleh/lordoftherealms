@@ -221,7 +221,8 @@ function _townCoin(list) {
     for (const s of list || []) {
         towns += _purse(s);
         const people = s.folk && Array.isArray(s.folk.people) ? s.folk.people : null;
-        if (people) for (const p of people) if (p && !p.died && !p.away && typeof p.purse === 'number' && p.purse > 0) folk += p.purse;
+        // (as systems/coinCensus.js rosterPurseCounted: one living away still on their town's roll keeps their purse on it)
+        if (people) for (const p of people) if (p && !p.died && (!p.away || p.away.temple || p.away.far) && typeof p.purse === 'number' && p.purse > 0) folk += p.purse;
     }
     return { towns: _r2(towns), folk: _r2(folk) };
 }

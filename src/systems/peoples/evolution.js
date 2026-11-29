@@ -145,6 +145,22 @@ Object.assign(Peoples, {
     /**
      * Process daily cultural dynamics — called each turn.
      */
+    /** The nearest other living town to view `at` passing `ok` (its live record from the tile), or null. */
+    _nearestTown(world, views, at, ok) {
+        let best = null, bestD = Infinity;
+        const w = world.width || 0;
+        for (const v of views) {
+            if (!v || v === at || (v.q === at.q && v.r === at.r) || !Number.isFinite(v.q)) continue;
+            const t = world.getTile(v.q, v.r);
+            const o = t && t.settlement;
+            if (!o || !((o.population || 0) > 0) || !ok(o)) continue;
+            const dq = Math.abs(v.q - at.q);
+            const d = Math.max(w > 0 ? Math.min(dq, w - dq) : dq, Math.abs(v.r - at.r));
+            if (d < bestD) { bestD = d; best = o; }
+        }
+        return best;
+    },
+
     processTurn(world) {
         // Read-only: positions only (the live settlement is read from its tile)
         const allSettlements = world.getSettlementViews ? world.getSettlementViews() : world.getAllSettlements();
@@ -178,13 +194,22 @@ Object.assign(Peoples, {
                 Peoples.calculateHarmony(settlement.demographics) + Peoples.hybridHarmonyBonus(settlement));
 
             // 4. Cultural harmony effects on settlement
+            // (no one from nowhere, no one into nowhere: people move between real towns)
             if (settlement.culturalHarmony > 80) {
-                // High harmony = population growth bonus
-                settlement.population += Utils.randInt(0, 2);
+                // High harmony draws a few settlers from the nearest less easy town
+                const n = Utils.randInt(0, 2);
+                if (n > 0) {
+                    const from = Peoples._nearestTown(world, allSettlements, s,
+                        o => (o.population || 0) > 50 && (typeof o.culturalHarmony === 'number' ? o.culturalHarmony : 50) < settlement.culturalHarmony);
+                    const k = from ? Math.min(n, from.population - 50) : 0;
+                    if (k > 0) { from.population -= k; settlement.population += k; }
+                }
             } else if (settlement.culturalHarmony < 30) {
-                // Low harmony = some people leave
+                // Low harmony = some people leave, for the nearest other town
                 if (Utils.random() < 0.1) {
-                    settlement.population = Math.max(10, settlement.population - Utils.randInt(1, 5));
+                    const n = Math.min(Utils.randInt(1, 5), Math.max(0, settlement.population - 10));
+                    const to = n > 0 ? Peoples._nearestTown(world, allSettlements, s, () => true) : null;
+                    if (to) { settlement.population -= n; to.population = (to.population || 0) + n; }
                 }
             }
 

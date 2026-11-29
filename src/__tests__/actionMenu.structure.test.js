@@ -36,6 +36,7 @@ import { DataLoader } from '../core/dataLoader.js';
 const EXPECTED_KEYS = [
     // distribution plans (ui/actionMenu/distribution.js)
     'showDistribution', 'showDistributionPicker', 'distributionAct',
+    'showBuildCarts', 'buildCartsAct',
     'apHours', 'counselOpen', 'showOriginStart', // (2026-11-17: AP hours on rows, counsel opener, Your Start panel)
     // Haggling face to face at a market stall (ui/actionMenu/haggle.js, 2026-11-20): +6
     'showHaggle', 'haggleAct', 'haggleRefusal', '_hagglePicker', '_haggleSession', '_haggleBegin',
@@ -53,6 +54,8 @@ const EXPECTED_KEYS = [
     'showRiverLife', 'riverLifeAct',
     // the Harbour (ui/actionMenu/harbour.js)
     'showHarbour', 'harbourAct',
+    // Book passage on a barge or a merchant ship (ui/actionMenu/passage.js, 2026-11-28): +3
+    'showPassage', 'showPassageBook', 'passageAct',
     'showHearsay',
     // Schools & Letters: a town's literacy and schools, lessons, endowing a school (ui/actionMenu/school.js, 2026-11-14): +2
     'showSchool', 'schoolAct',
@@ -168,7 +171,9 @@ const EXPECTED_KEYS = [
     // The Season's Reckoning (ui/actionMenu/reckoning.js): +1
     'showReckoning',
     // The Calendar (ui/actionMenu/calendar.js): +1
-    'showCalendar', 'showWaitMenu', 'waitDays', 'showSkipDigest', 'showStandingOrders', 'setStandingOrder', '_chartingSection', 'doChartTile', 'discardChartDraft', 'doWashClothes', 'autoChartArea', 'stopAutoChartArea',
+    'showCalendar', 'showWaitMenu', 'waitDays', 'waitHours', 'showTemple', 'templeAct', '_showTempleFaithChoice', 'showSkipDigest', 'showStandingOrders', 'setStandingOrder', 'setEveningCompany', 'setSkipStop', 'showStable', 'stableAct', '_chartingSection', 'doChartTile', 'discardChartDraft', 'doWashClothes', 'autoChartArea', 'stopAutoChartArea',
+    // the poor, former holdings, the last will (ui/actionMenu/townPoor.js, formerHoldings.js, afterlife.js); your clergy (faithClergy.js); plots against rival Houses (rivalHouses UI); the craft standing order (timeSkip.js); sending for a tradesman (labour.js)
+    'townPoorAct', 'showFormerHoldings', 'formerHoldingsAct', '_willCandidates', 'showLastWill', '_rebalanceWill', 'lastWillAct', 'showFaithClergy', 'faithClergyAct', 'rivalSchemesAct', 'setStandingRecipe', 'setStandingCourtPolicy', 'tradesAct',
     'showAmbitionPanel', 'setVictoryGoal', 'showVictoryScene',
     'showCounsel', 'counselGo',
     'showPatronage', 'patronageAct',
@@ -258,7 +263,7 @@ describe('ActionMenu split — structural equivalence', () => {
     });
 
     it('has 461 members', () => {
-        expect(Object.keys(ActionMenu)).toHaveLength(553); // (+2 the newcomers' camp, ui/actionMenu/arrivalCamp.js;+3 distribution plans, ui/actionMenu/distribution.js; +2 the Church, ui/actionMenu/church.js; +2 behind the castle walls, ui/actionMenu/grimDeeds.js; +6 the bowstring, the synod of the dead, wipe their name; +1 captivesRowHtml, ui/actionMenu/prisonerFates.js; +2 harrying, ui/actionMenu/harrying.js; +3 prisoners of war, ui/actionMenu/prisonerFates.js; +4 the pit, ui/actionMenu/pitFights.js; +2 blood feuds, ui/actionMenu/bloodFeuds.js; +2 the dead & trophies, ui/actionMenu/gibbets.js; +1 showScaffoldHere; +2 the harbour, ui/actionMenu/harbour.js; +1 rivalSeizeAct; +2 water, ui/actionMenu/water.js; +3 the dungeon, ui/actionMenu/interrogation.js; +5 the scaffold, ui/actionMenu/executions.js; +2 risings, ui/actionMenu/peasantRevolts.js; +4 matches & betrothals, ui/actionMenu/matches.js; +1 rivalCaptiveAct; +6 maiming, ui/actionMenu/maiming.js; +6 haggling, ui/actionMenu/haggle.js; +1 lastCrisisAct; +2 namedLegacy; +2 highCrowns)
+        expect(Object.keys(ActionMenu)).toHaveLength(579); // (+2 your stable, ui/actionMenu/stable.js) (+1 setSkipStop, ui/actionMenu/timeSkip.js) (+3 book passage, ui/actionMenu/passage.js) (+2 building goods carted, ui/actionMenu/buildCarts.js) (+1 setStandingCourtPolicy, ui/actionMenu/timeSkip.js) (+12 the poor, former holdings, the last will, your clergy, plots against rival Houses, the craft order, sending for a tradesman) (+1 setEveningCompany, ui/actionMenu/timeSkip.js; +2 your temple, ui/actionMenu/temple.js; +1 the temple's faith, ui/actionMenu/build.js; +1 waitHours, ui/actionMenu/timeSkip.js; +2 the newcomers' camp, ui/actionMenu/arrivalCamp.js;+3 distribution plans, ui/actionMenu/distribution.js; +2 the Church, ui/actionMenu/church.js; +2 behind the castle walls, ui/actionMenu/grimDeeds.js; +6 the bowstring, the synod of the dead, wipe their name; +1 captivesRowHtml, ui/actionMenu/prisonerFates.js; +2 harrying, ui/actionMenu/harrying.js; +3 prisoners of war, ui/actionMenu/prisonerFates.js; +4 the pit, ui/actionMenu/pitFights.js; +2 blood feuds, ui/actionMenu/bloodFeuds.js; +2 the dead & trophies, ui/actionMenu/gibbets.js; +1 showScaffoldHere; +2 the harbour, ui/actionMenu/harbour.js; +1 rivalSeizeAct; +2 water, ui/actionMenu/water.js; +3 the dungeon, ui/actionMenu/interrogation.js; +5 the scaffold, ui/actionMenu/executions.js; +2 risings, ui/actionMenu/peasantRevolts.js; +4 matches & betrothals, ui/actionMenu/matches.js; +1 rivalCaptiveAct; +6 maiming, ui/actionMenu/maiming.js; +6 haggling, ui/actionMenu/haggle.js; +1 lastCrisisAct; +2 namedLegacy; +2 highCrowns)
     });
 
     it('every member except the known data props is a function', () => {

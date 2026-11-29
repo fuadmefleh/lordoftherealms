@@ -66,6 +66,7 @@ import { Utils } from '../core/utils.js';
 import { Hex } from '../core/hex.js';
 import { Difficulty } from '../core/difficulty.js';
 import { Characters } from '../world/characters.js';
+import { FaithFollowers } from '../systems/faithFollowers.js';
 import { Throne } from '../systems/throne.js';
 import { RealmEscort } from './realmEscort.js';
 import { House } from '../systems/house.js';
@@ -97,7 +98,7 @@ const FALLBACK = {
         name: 'The Wanderer', icon: '🧭', guidedStart: true, suggestedVictory: 'none',
         blurb: 'No name, no lands, no debts. A few coins and the open road.',
         gold: 250,
-        welcome: 'You are a wanderer in a {mapDesc} world of {kingdoms} kingdoms. Click on the map to move, explore settlements, and forge your destiny.',
+        welcome: 'You are a wanderer in a {mapDesc} world of {kingdoms} kingdoms. Right-click the map to move, left-click a hex to look at it, explore settlements, and forge your destiny.',
     },
 };
 
@@ -709,7 +710,9 @@ export const Scenarios = {
         }
         rel.followers = followers;
         cap.religiousBuilding.followers = followers;
-        rel.influence = Math.floor(followers / 100);
+        // (the flock is the towns' people who follow: their shares of their people, systems/faithFollowers.js)
+        FaithFollowers.sync(world, rel, true);
+        rel.influence = Math.floor(rel.followers / 100);
         // The clergy know their head (Devotion standing with the faith)
         const dv = Devotion.state(player);
         dv.faithId = faith.id;

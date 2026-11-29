@@ -11,9 +11,11 @@
 //     (TownGrowth.threshold: share of its people, minPeople..maxPeople). The
 //     newcomers are real townsfolk: the households of the roster who came in
 //     those days (p.mig), marked p.camp; a town whose newcomers came without
-//     households (colonists, a town that keeps no roster) has newcomer
-//     families written into its roster for them (Migration._newFamily). While
-//     the camp stands, everyone who arrives joins it.
+//     households (colonists, a town that keeps no roster) has real households
+//     of the towns they came from — else the nearest — moved onto its roster
+//     for them (_realCampers: a town keeping no roster has its people reckoned
+//     first), never families made up. While the camp stands, everyone who
+//     arrives joins it.
 //   EACH WEEK up to lotsPerWeek lots are taken for them (twice as many while
 //     the player pays for their homes): the town's free lots first
 //     (world/lotBook.js), and when none are left a new street is laid out at
@@ -50,6 +52,7 @@
 
 import { DataLoader } from '../core/dataLoader.js';
 import { Utils } from '../core/utils.js';
+import { Hex } from '../core/hex.js';
 import { TownGrowth } from '../world/townGrowth.js';
 import { TownHousing } from '../world/townHousing.js';
 import { LotBook } from '../world/lotBook.js';
@@ -57,14 +60,18 @@ import { Economy } from '../world/economy.js';
 import { SettlementMarket } from '../world/settlementMarket.js';
 import { Townsfolk } from './townsfolk.js';
 import { Migration } from './migration.js';
+// (who holds a lot: an owner record — systems/townOwners.js; read only)
+import { TownOwners } from './townOwners.js';
 import { Taxation } from './marketDynamics.js';
 import { Ledger } from './ledger.js';
 import { NpcMemory } from './npcMemory.js';
+import { TownPoor } from './townPoor.js';
 
 const _num = (v, d = 0) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
 const _r2 = v => Math.round(v * 100) / 100;
 const _key = (q, r) => `${q},${r}`;
 const _clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const _obj = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : null);
 
 /** A hash stream in [0, 1) of the world seed and its parts. */
 function _rng(world, ...parts) {
@@ -143,9 +150,26 @@ export const ArrivalCamps = {
         return out;
     },
 
-    /** The room a town's empty houses still hold (its people gone, migr.vac). */
+    /**
+     * People the town can still house: its houses' and rooms' room less those already
+     * here (world/townHousing.js room — negative: that many sleep rough or double up).
+     * A town that keeps no housing record: the room its empty houses hold (migr.vac).
+     */
     room(s) {
-        return Math.max(0, Math.round(_num(s.migr && s.migr.vac) * Math.max(0, _num(s.population))));
+        if (TownHousing.on() && s && s.housing) return TownHousing.room(s);
+        return Math.max(0, Math.round(_num(s && s.migr && s.migr.vac) * Math.max(0, _num(s && s.population))));
+    },
+
+    /**
+     * How many of `sum` newcomers find no roof (they are counted among the town's
+     * people already): with a housing record, those past its houses and rooms
+     * (−room, no more than came) — none in a town that still has room; else those
+     * past its empty houses' room.
+     */
+    roofless(s, sum) {
+        const n = Math.max(0, Math.round(_num(sum)));
+        if (TownHousing.on() && s && s.housing) return Math.min(n, Math.max(0, -TownHousing.room(s)));
+        return Math.max(0, n - ArrivalCamps.room(s));
     },
 
     /** New arrivals: into the standing camp, or — enough of them at once — a camp of their own. */
@@ -162,7 +186,8 @@ export const ArrivalCamps = {
         const w = Math.max(1, _num(TownGrowth.config().windowDays, 7));
         const recent = fresh.filter(a => a[0] > day - w);
         const sum = recent.reduce((t, a) => t + Math.max(0, _num(a[1])), 0);
-        const n = sum - ArrivalCamps.room(s);
+        // (those the town's houses and rooms can't take: TownHousing.room, world/townHousing.js)
+        const n = ArrivalCamps.roofless(s, sum);
         if (n < TownGrowth.threshold(s)) return;
         for (const a of fresh) a[4] = 1;
         g.seq = _num(g.seq) + 1;
@@ -178,8 +203,9 @@ export const ArrivalCamps = {
 
     /**
      * The camp's households: the roster's newcomers of these days (p.mig), each
-     * household marked p.camp; newcomer families written in for those who came
-     * without any (as many as the camp's share of the roster wants).
+     * household marked p.camp; for those who came without any, real households
+     * of the towns they came from (else the nearest) moved onto the roster
+     * (_realCampers — as many as the camp's share of the roster wants).
      */
     _gather(s, camp, ctx) {
         const { world, day } = ctx;
@@ -206,13 +232,69 @@ export const ArrivalCamps = {
         const want = Math.max(Math.round(camp.n * res / Math.max(1, _num(s.population))), Math.min(10, Math.ceil(camp.n / 5)));
         const named = camp.hh.reduce((t, h) => t + h.ids.length, 0);
         if (named * 2 < want && camp.n > 0) {
-            const rng = _rng(world, s.q, s.r, day, camp.id, named);
-            for (let i = 0, got = named; i < 5 && got < want; i++) {
-                const fam = Migration._newFamily(world, folk, { name: camp.from || 'afar' }, day, rng);
-                got += fam.length;
-            }
+            ArrivalCamps._realCampers(s, folk, camp, want - named, ctx);
             add();
         }
+    },
+
+    /**
+     * Real people for a camp whose newcomers came without households: whole
+     * households of the towns its arrivals came from (by name), then of the
+     * nearest towns (campers.nearTowns within campers.reach hexes), moved off
+     * their roster onto this one (Migration._leave / _place: purse and kin
+     * carried, marked come today, so the camp gathers them) — a town keeping
+     * no roster has its people reckoned first (campers.seedTowns at most). At
+     * most campers.households households; no town to send any, none come.
+     * → people moved
+     */
+    _realCampers(s, folk, camp, need, ctx) {
+        const { world, day, player } = ctx;
+        const K = { reach: 16, nearTowns: 4, seedTowns: 2, households: 5, maxHousehold: 6, ..._obj(TownGrowth.config().campers) };
+        if (!(need > 0) || typeof world.getSettlementViews !== 'function') return 0;
+        const home = (v) => v && (v === s || (v.q === s.q && v.r === s.r));
+        const at = (v) => { const t = typeof world.getTile === 'function' ? world.getTile(v.q, v.r) : null; return (t && t.settlement) || v; };
+        const views = (world.getSettlementViews() || []).filter(v => v && !home(v) && Number.isFinite(v.q));
+        const order = [];
+        const names = [camp.from, ...((s.growth && s.growth.arr) || []).slice().sort((a, b) => _num(b[1]) - _num(a[1])).map(a => a[2])];
+        for (const nm of names) {
+            const v = nm ? views.find(x => x.name === nm) : null;
+            if (v && !order.includes(v)) order.push(v);
+        }
+        const near = views.filter(v => !order.includes(v))
+            .map(v => ({ v, d: Hex.wrappingOffsetDistance(s.q, s.r, v.q, v.r, world.width || 1e9) }))
+            .filter(x => x.d <= _num(K.reach, 16))
+            .sort((a, b) => a.d - b.d || String(a.v.name).localeCompare(String(b.v.name)));
+        for (const x of near.slice(0, Math.max(0, Math.floor(_num(K.nearTowns, 4))))) order.push(x.v);
+        const rng = _rng(world, s.q, s.r, day, camp.id, 'from');
+        let seeds = Math.max(0, Math.floor(_num(K.seedTowns, 2)));
+        let got = 0, hh = 0;
+        const maxHh = Math.max(1, Math.floor(_num(K.households, 5)));
+        for (const v of order) {
+            if (got >= need || hh >= maxHh) break;
+            const src = at(v);
+            let ff = _folk(src);
+            if (!ff) {
+                if (!(seeds > 0) || !Townsfolk.config().enabled) continue;
+                seeds--;
+                try { ff = Townsfolk.seed(src, world, { q: v.q, r: v.r }); } catch (e) { ff = null; }
+                if (!ff || !Array.isArray(ff.people)) continue;
+            }
+            const hs = Migration.households(ff, day).filter(g => g.length <= _num(K.maxHousehold, 6)
+                && !g.some(p => p.camp || p.lotHome || p.away) && Migration._mayGo(g, day, player))
+                .map(g => ({ g, k: rng() })).sort((a, b) => a.k - b.k).map(x => x.g);
+            const fromRef = Townsfolk._ref(src, ff);
+            const to = { ...Townsfolk._ref(s, folk), folk };
+            let took = 0;
+            for (const g of hs) {
+                if (got >= need || hh >= maxHh) break;
+                const moved = Migration._leave(world, ff, g, fromRef, to, 'better', 'migrants', day);
+                got += Migration._place(world, to, [moved], fromRef, day, player);
+                hh++;
+                took++;
+            }
+            if (took) delete ff._index;
+        }
+        return got;
     },
 
     /** A day of the camp: it eats, its houses finished, lots taken (weekly), its weight on the town, struck when all have a roof. */
@@ -220,6 +302,9 @@ export const ArrivalCamps = {
         const { day } = ctx;
         const camp = g.camp;
         const folk = _folk(s);
+        // (the town's own poor going hungry: the campers beg and steal the harder, world/townGrowth.js campCrime)
+        const th = Math.round(TownPoor.hunger(s) * 1000) / 1000;
+        if (th > 0) camp.townHunger = th; else delete camp.townHunger;
         ArrivalCamps._eat(s, camp);
         for (let i = camp.lots.length - 1; i >= 0; i--) {
             const L = camp.lots[i];
@@ -267,7 +352,9 @@ export const ArrivalCamps = {
         const M = (TownGrowth.config().effects || {}).mood || {};
         const share = TownGrowth.campShare(s);
         const big = share >= _num(M.bigShare, 0.06) && day - _num(camp.since) >= _num(M.afterDays, 30);
-        const target = big ? -Math.min(_num(M.max, 4), share * _num(M.perShare, 25)) : 0;
+        // (the sourer in a town already crowded and sickly, or going hungry itself: TownHousing.sickMult, TownPoor.hunger)
+        const strain = (TownHousing.on() && s.housing ? TownHousing.sickMult(s) : 1) * (1 + _num(M.hunger, 2) * _num(camp.townHunger));
+        const target = big ? -Math.min(_num(M.max, 4) * Math.min(strain, _num(M.strainMax, 1.5)), share * _num(M.perShare, 25) * strain) : 0;
         const cur = _num(camp.moodHit);
         const step = _num(M.step, 0.1);
         const next = cur > target ? Math.max(target, cur - step) : Math.min(target, cur + step);
@@ -311,9 +398,11 @@ export const ArrivalCamps = {
             let lot = LotBook.freeLots(s).find(l => !taken.has(l.id)) || null;
             if (!lot) lot = ArrivalCamps._newStreet(s, g, ctx);
             if (!lot) {
-                // (no more room to build: the rest crowd in with the townsfolk in time)
+                // (no more room to build: the rest crowd in with the townsfolk in time — within the week
+                // where the town's houses and rooms have room for them now, TownHousing.room)
                 const rest = camp.hh.filter(h => !h.lot && !h.housed);
-                camp.lots.push({ id: `crowd${camp.lots.length}`, n: left, crowd: true, readyDay: day + Math.max(1, _num(C.crowdDays, 45)), hh: rest.length ? rest[0].head : null });
+                const roomNow = TownHousing.on() && s.housing && TownHousing.room(s) >= 0;
+                camp.lots.push({ id: `crowd${camp.lots.length}`, n: left, crowd: true, readyDay: day + (roomNow ? 7 : Math.max(1, _num(C.crowdDays, 45))), hh: rest.length ? rest[0].head : null });
                 for (const h of rest) h.lot = 'crowd';
                 break;
             }
@@ -357,8 +446,11 @@ export const ArrivalCamps = {
     _build(s, camp, lot, h, n, ctx) {
         const folk = _folk(s);
         const head = h && folk ? Townsfolk.get(folk, h.head) : null;
-        const holderName = head ? Townsfolk.name(head) : `newcomers from ${camp.from || 'afar'}`;
-        const holder = `npc:${holderName}`;
+        // The lot is granted to a real household of the camp (TownOwners.folk): its own, or — a lot for
+        // campers the roster does not name — one of the camp's named households holds it for them, in turn
+        const owner = ArrivalCamps._lotOwner(s, camp, h, folk);
+        const holderName = owner ? owner.name : `newcomers from ${camp.from || 'afar'}`;
+        const holder = owner ? TownOwners.key(owner) : `npc:${holderName}`;
         // What goes up is the town's next kind of dwelling (world/townHousing.js) — one household
         // a lot, so no denser than row houses (a tenement is the town's or a landlord's to raise)
         let dw = TownHousing.nextDwellingType(s);
@@ -368,9 +460,28 @@ export const ArrivalCamps = {
             holder, holderName, price: 0, day: ctx.day, granted: true,
             built: { type: dwDesign, dwelling: dw, kind: 'settler', by: holder, camp: camp.id, folk: h ? h.ids.slice() : [], start: null, readyDay: null, wait: true, cost: 0, paid: 0 },
         };
+        if (owner) LotBook.of(s).lots[lot.id].owner = owner;
         camp.lots.push({ id: lot.id, n, hh: h ? h.head : null });
         if (h) h.lot = lot.id;
         ArrivalCamps._materials(s, LotBook.lot(s, lot.id).built, camp, ctx);
+    },
+
+    /**
+     * The owner record of a camp lot (systems/townOwners.js folk): the household
+     * `h` it is for, headed by its eldest; a lot for campers the roster does not
+     * name, the camp's named households in turn (each lot already granted counts).
+     * No roster, or no one named: null.
+     */
+    _lotOwner(s, camp, h, folk) {
+        if (!folk) return null;
+        const own = (x) => {
+            const head = x ? Townsfolk.get(folk, x.head) : null;
+            return head && head.died == null ? TownOwners.folk(s, head, x.ids) : null;
+        };
+        if (h) return own(h);
+        const named = camp.hh.filter(x => { const p = Townsfolk.get(folk, x.head); return p && p.died == null; });
+        if (!named.length) return null;
+        return own(named[camp.lots.length % named.length]);
     },
 
     /** The household's people with a purse, eldest first (none for a camp of no roster: its common purse stands for them). */
@@ -531,7 +642,7 @@ export const ArrivalCamps = {
             if (ctx.player && camp.fundBy === 'player') {
                 ctx.player.gold = _r2(_num(ctx.player.gold) + fund);
                 Ledger.record(ctx.player, 'charity', fund);
-                if (ctx.told(s)) ctx.out.notices.push({ icon: '🪙', title: 'The Builders\' Fund', text: `The camp at ${s.name} is housed: ${Utils.formatGold(fund)}g of what you gave the builders was not needed, and comes back to you.`, type: 'info' });
+                if (ctx.told(s)) ctx.out.notices.push({ icon: '💰', title: 'The Builders\' Fund', text: `The camp at ${s.name} is housed: ${Utils.formatGold(fund)}g of what you gave the builders was not needed, and comes back to you.`, type: 'info' });
             } else Economy.payTown(s, fund);
         }
         if (_num(camp.purse) > 0) Economy.payTown(s, _r2(camp.purse));

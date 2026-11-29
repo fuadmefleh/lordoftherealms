@@ -1018,10 +1018,7 @@ export const TradeLines = {
             Reckoning.noteTrade(player, s, g, n, 'sell', earned);
             SettlementMarket.add(s, g, n);
             Guilds.onSale(player, s, g, n, earned, { tollPaid: true }); // (drawn with the price above)
-            if (Seasons.priceGroup(g) === 'food') {
-                if (!s.economy) Economy.initSettlement(s);
-                s.economy.food = _num(s.economy.food) + n;
-            }
+            // (food once, on the stalls where the town buys and eats it — not also in its granary)
         } else if (s.market) {
             SettlementMarket.add(s, g, n);
         }

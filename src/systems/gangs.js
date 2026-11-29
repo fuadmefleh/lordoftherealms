@@ -64,6 +64,8 @@ import { Underworld } from './underworld.js';
 import { Laws } from './laws.js';
 import { Ledger } from './ledger.js';
 import { Traits } from './traits.js';
+import { Manpower } from './manpower.js';
+import { Townsfolk } from './townsfolk.js';
 
 const GANG_TYPES = ['town', 'city', 'capital'];
 
@@ -276,7 +278,98 @@ export const Gangs = {
                 if (got > 0) g.stash[good] = _r2(_num(g.stash[good]) + got);
             }
         }
+        // The crew are the town's own hard men: out of its head count (the named
+        // among them tagged on its roster), not conjured
+        g.men = [];
+        const drawn = Gangs._sign(world, s, q, r, g, g.crew);
+        g.crew = Math.max(1, drawn);
         return g;
+    },
+
+    // ──────────── THE CREW'S MEN (systems/manpower.js) ────────────
+    // g.men is the ledger of who the crew are: men of the town's head count (and
+    // named folk of its roster, tagged p.band). Signing takes them out of it;
+    // the dead are buried on the roster, the jailed sit in the cells for a term
+    // (g.jailed) and the ones who walk go back to the town.
+
+    /** Sign up to k men of the town onto the crew's ledger → men signed. */
+    _sign(world, s, q, r, g, k) {
+        if (!Array.isArray(g.men)) g.men = [];
+        const n = Math.max(0, Math.floor(_num(k)));
+        if (!(n > 0) || !world || !Number.isFinite(q)) return 0;
+        const part = Manpower.draw(world, q, r, n, {
+            radius: 0, share: _num(Gangs.cfg().crewShare, 0.05), minPop: _num(Gangs.cfg().crewMinPop, 20),
+            mode: 'tag', tag: g.id, gender: 'male', day: _day(world),
+        });
+        Manpower.add(g.men, part);
+        return part.n;
+    },
+
+    /** The crew's ledger (an older save's crew: men of this town, never drawn). */
+    _men(tile, g) {
+        if (!Array.isArray(g.men)) g.men = tile ? [{ q: tile.q, r: tile.r, n: Math.max(0, Math.round(_num(g.crew))), pids: [] }] : [];
+        return g.men;
+    },
+
+    /**
+     * n men leave the crew: 'home' (they walk, back to the town's people),
+     * 'dead' (buried on the roster), 'jail' (the cells for a term, then home).
+     * Lowers g.crew (to `floor`). → men gone
+     */
+    _loseMen(world, tile, g, n, how = 'home', cause = 'killed in the gang wars', floor = 1) {
+        const k = Math.min(Math.max(0, Math.floor(_num(n))), Math.max(0, Math.round(_num(g.crew)) - floor));
+        if (!(k > 0)) return 0;
+        g.crew = Math.round(_num(g.crew)) - k;
+        const gone = Manpower.split(Gangs._men(tile, g), k);
+        if (how === 'dead') Manpower.bury(world, gone, cause);
+        else if (how === 'jail') {
+            if (!Array.isArray(g.jailed)) g.jailed = [];
+            g.jailed.push({ until: _day(world) + _num(Gangs.cfg().jailDays, 28), men: gone });
+            for (const e of gone) {
+                for (const pid of e.pids || []) {
+                    const hit = Manpower.person(world, e, pid);
+                    if (hit && hit.p) Townsfolk.note(hit.p, _day(world), 'jailed', null, `running with ${g.name}`);
+                }
+            }
+        } else Manpower.home(world, gone, { near: tile });
+        return k;
+    },
+
+    /** The jailed whose terms are served go home; a dissolved gang's men too. */
+    _releaseMen(world, tile, g) {
+        const day = _day(world);
+        if (Array.isArray(g.jailed) && g.jailed.length) {
+            g.jailed = g.jailed.filter(j => {
+                if (j && day < _num(j.until)) return true;
+                if (j) Manpower.home(world, j.men, { near: tile });
+                return false;
+            });
+        }
+        if (g.dissolved && Array.isArray(g.men) && Manpower.count(g.men) > 0) {
+            Manpower.home(world, g.men, { near: tile });
+            g.men = [];
+        }
+    },
+
+    /**
+     * The crew's count and its ledger agree: men lost by any road not booked
+     * (a skirmish, a hit, a purge) are dead; men added (an order to take on
+     * more) are signed from the town, as many as it can give.
+     */
+    _settleCrew(world, tile, g) {
+        if (!g || g.dissolved || !tile) return;
+        const men = Gangs._men(tile, g);
+        const have = Manpower.count(men);
+        const crew = Math.max(0, Math.round(_num(g.crew)));
+        if (have > crew) Manpower.bury(world, Manpower.split(men, have - crew), 'killed in the gang wars');
+        else if (crew > have) g.crew = Math.max(1, have + Gangs._sign(world, tile.settlement, tile.q, tile.r, g, crew - have));
+    },
+
+    /** Move n of one gang's men onto another's ledger (a split, the beaten joining the victor). */
+    _moveMen(tile, from, to, n) {
+        const part = Manpower.split(Gangs._men(tile, from), n);
+        Manpower.add(Gangs._men(tile, to), part);
+        return Manpower.count(part);
     },
 
     /** Keep the gangs' shares of the streets within the whole. */
@@ -886,11 +979,15 @@ export const Gangs = {
                 if (room <= 0) return { success: false, reason: `${s.name} has no more hard men to sign (${Gangs.crewCap(s)} at most).` };
                 const k = Math.min(n, room);
                 if (g.purse < fee * k) return { success: false, reason: `Signing ${k} costs ${Utils.formatGold(fee * k)}g; the purse holds ${Utils.formatGold(g.purse)}g.` };
-                g.purse = _r2(g.purse - fee * k);
-                Gangs._book(g, 'out', 'recruits', fee * k);
-                Economy.payTown(s, fee * k);
-                g.crew += k;
-                return { success: true, text: `${k} new ${k === 1 ? 'face' : 'faces'} sign on for ${Utils.formatGold(fee)}g a head. Crew: ${g.crew}.` };
+                // (the men are the town's own: out of its people, the signing fees spent in it)
+                Gangs._men(tile, g);
+                const got = Gangs._sign(world, s, tile.q, tile.r, g, k);
+                if (!(got > 0)) return { success: false, reason: `${s.name} has no hard men left to spare.` };
+                g.purse = _r2(g.purse - fee * got);
+                Gangs._book(g, 'out', 'recruits', fee * got);
+                Economy.payTown(s, fee * got);
+                g.crew += got;
+                return { success: true, text: `${got} new ${got === 1 ? 'face' : 'faces'} sign on for ${Utils.formatGold(fee)}g a head. Crew: ${g.crew}.` };
             }
             case 'bonus': {
                 const lt = g.lieutenants.find(l => l.id === arg);
@@ -1029,8 +1126,10 @@ export const Gangs = {
         winner.purse = _r2(winner.purse + loser.purse);
         Gangs._book(winner, 'in', 'plunder', loser.purse);
         for (const [good, n] of Object.entries(loser.stash)) winner.stash[good] = _r2(_num(winner.stash[good]) + n);
-        winner.crew += Math.floor(loser.crew / 2);
+        // (half the beaten crew go over to the victor; the rest go back to the town's people)
+        winner.crew += Gangs._moveMen(tile, loser, winner, Math.floor(loser.crew / 2));
         loser.dissolved = true;
+        if (tile) Gangs._releaseMen(world, tile, loser);
         loser.purse = 0;
         loser.stash = {};
         loser.turf = 0;
@@ -1380,8 +1479,8 @@ export const Gangs = {
                 l.loyalty = _clamp(l.loyalty + (unpaid ? _num(L.loyaltyUnpaid, -6) : _num(L.loyaltyPaid, 2)) + squeeze, 0, 100);
             }
             if (unpaid) {
-                const gone = Math.max(1, Math.ceil(g.crew * 0.15));
-                g.crew = Math.max(1, g.crew - gone);
+                // (they walk: back to the town's people, their tags off)
+                const gone = Gangs._loseMen(world, tile, g, Math.max(1, Math.ceil(g.crew * 0.15)), 'home');
                 if (m && m.gangId === g.id && g.boss.player) Gangs._note(out, `${g.name} couldn't meet its wages in ${s.name}: ${gone} of the crew walked.`, 'warning');
             }
             // The watch on the payroll
@@ -1406,7 +1505,7 @@ export const Gangs = {
             if (!(g.boss && g.boss.player)) Gangs._npcBoss(world, tile, st, g, s);
             // The player's own gang: the lieutenants keep the crew up out of the gang's purse
             // (as an NPC boss would), so a boss away on other business doesn't come home to nothing
-            else Gangs._lieutenantsHire(g, s);
+            else Gangs._lieutenantsHire(g, s, world, tile);
         }
 
         // ── Wars ──
@@ -1428,8 +1527,8 @@ export const Gangs = {
                 g.stash[good] = _r2(g.stash[good] * (1 - _num(R.stashShare, 0.5)));
                 if (g.stash[good] <= 0.01) delete g.stash[good];
             }
-            const taken = Math.floor(g.crew * _num(R.crewShare, 0.2) * pun.jail);
-            g.crew = Math.max(1, g.crew - taken);
+            // (to the cells for a term — g.jailed — and home when it is served)
+            const taken = Gangs._loseMen(world, tile, g, Math.floor(g.crew * _num(R.crewShare, 0.2) * pun.jail), 'jail');
             g.stats.raids = _num(g.stats.raids) + 1;
             g.week.raided = seized;
             watch.crackdown = _clamp(watch.crackdown - 10, 0, 100);
@@ -1459,27 +1558,37 @@ export const Gangs = {
             Gangs._log(st, world, `${g.name} started working the streets.`);
         }
         Gangs._normaliseTurf(st);
+        // The crews' men: terms served come home, the broken gangs' men too, and
+        // every crew's count squares with who its men are (systems/manpower.js)
+        for (const g of st.gangs) {
+            Gangs._releaseMen(world, tile, g);
+            Gangs._settleCrew(world, tile, g);
+        }
         // The week's books close: errands since the last turn and this turn are last week now
         for (const g of live()) Gangs._closeWeek(g);
     },
 
     /** Up to 3 recruits a week out of the gang's purse, keeping 4 weeks' wages back → men hired. */
-    _lieutenantsHire(g, s) {
+    _lieutenantsHire(g, s, world = null, tile = null) {
         const wages = Gangs.weeklyWages(g);
         const fee = _num(Gangs.cfg().recruitFee, 25);
         if (!(g.purse > wages * 6 && g.crew < Gangs.crewCap(s))) return 0;
         const k = Math.min(3, Gangs.crewCap(s) - g.crew, Math.floor((g.purse - wages * 4) / fee));
         if (!(k > 0)) return 0;
-        g.purse = _r2(g.purse - fee * k);
-        Gangs._book(g, 'out', 'recruits', fee * k);
-        Economy.payTown(s, fee * k);
-        g.crew += k;
-        return k;
+        // (men of the town signed off its head count: none to spare, none signed)
+        if (tile) Gangs._men(tile, g);
+        const got = world && tile ? Gangs._sign(world, s, tile.q, tile.r, g, k) : 0;
+        if (!(got > 0)) return 0;
+        g.purse = _r2(g.purse - fee * got);
+        Gangs._book(g, 'out', 'recruits', fee * got);
+        Economy.payTown(s, fee * got);
+        g.crew += got;
+        return got;
     },
 
     _npcBoss(world, tile, st, g, s) {
         const wages = Gangs.weeklyWages(g);
-        Gangs._lieutenantsHire(g, s);
+        Gangs._lieutenantsHire(g, s, world, tile);
         const D = Gangs.c('dens', {});
         const maxDens = _num((D.maxByType || {})[s.type], 1);
         if (g.dens < maxDens && g.purse > _num(D.openCost, 220) * 2 + wages * 2 && Utils.random() < 0.15) {
@@ -1626,6 +1735,10 @@ export const Gangs = {
                 g.purse = _r2(g.purse - coin);
                 g.lieutenants = g.lieutenants.filter(l => l !== lt);
                 const split = Gangs._newGang(world, s, tile.q, tile.r, st, { boss: lt.name, crew, purse: 0, turf: Math.min(g.turf, 0.1), dens: 0, smuggling: false, lieutenants: 1, stash: false });
+                // (the split's men are the ones who walked off with him, not fresh faces)
+                Manpower.home(world, split.men, { near: tile });
+                split.men = [];
+                split.crew = Math.max(1, Gangs._moveMen(tile, g, split, crew));
                 split.purse = coin;
                 Gangs._book(g, 'out', 'split', coin);
                 Gangs._book(split, 'in', 'founding', coin);

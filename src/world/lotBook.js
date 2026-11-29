@@ -36,17 +36,23 @@ const DEFAULTS = {
 };
 
 const _num = (v, d = 0) => (Number.isFinite(Number(v)) ? Number(v) : d);
+let _cfg = null, _cfgSrc = null;
 
 export const LotBook = {
     config() {
         const d = DataLoader._gamedata && DataLoader._gamedata.lots;
         if (!d || typeof d !== 'object') return DEFAULTS;
-        return {
-            ...DEFAULTS, ...d,
-            ai: { ...DEFAULTS.ai, ...(d.ai || {}) },
-            houseBuild: { ...DEFAULTS.houseBuild, ...(d.houseBuild || {}) },
-            letting: { ...DEFAULTS.letting, ...(d.letting || {}) },
+        // (merged once per data object: Lots asks ~1,000 times a day — systems/lots.js _houseDay)
+        if (_cfgSrc === d && _cfg) return _cfg;
+        _cfgSrc = d;
+        // (a data section that sets every default is used as it is, so a change made to it in place is seen)
+        const sub = (k) => {
+            const o = d[k];
+            if (o && typeof o === 'object' && Object.keys(DEFAULTS[k]).every(x => x in o)) return o;
+            return { ...DEFAULTS[k], ...(o || {}) };
         };
+        _cfg = { ...DEFAULTS, ...d, ai: sub('ai'), houseBuild: sub('houseBuild'), letting: sub('letting') };
+        return _cfg;
     },
 
     /** A per-type setting (falls back to the village's). */

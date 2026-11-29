@@ -7,6 +7,9 @@ import { MarketFairs } from '../../systems/marketFairs.js';
 import { PriceKnowledge } from '../../systems/priceKnowledge.js';
 import { Names } from '../../core/names.js';
 import { PlayerCoin } from '../playerCoin.js';
+import { Townsfolk } from '../../systems/townsfolk.js';
+import { FarHire } from '../../systems/farHire.js';
+import { Ledger } from '../../systems/ledger.js';
 
 Object.assign(Tavern, {
     // ────────────────────────────────────────────────────────────────────
@@ -425,6 +428,77 @@ Object.assign(Tavern, {
     },
 
     // ────────────────────────────────────────────────────────────────────
+    //  Informants: real townspeople
+    // ────────────────────────────────────────────────────────────────────
+
+    /**
+     * A townsperson of the town fit to be an informant (systems/townsfolk.js, its
+     * roster reckoned now if it has none): a grown resident of the streets and
+     * the taverns, the poor and the quiet first. No dice (a hash picks).
+     * → { folk, p } or null
+     */
+    _findInformant(world, tile, player = null) {
+        const s = tile && tile.settlement;
+        if (!s || !world) return null;
+        let folk = s.folk && Array.isArray(s.folk.people) ? s.folk : null;
+        if (!folk) { try { folk = Townsfolk.seed(s, world, { q: tile.q, r: tile.r }); } catch (e) { folk = null; } }
+        if (!folk || !Array.isArray(folk.people)) return null;
+        const day = Math.floor(world.day || 0);
+        const used = new Set(((player && player.intel && player.intel.informants) || []).filter(x => x.folk).map(x => `${x.folk.q},${x.folk.r}#${x.folk.id}`));
+        // (none already in another of the player's posts: a spy, a factor, a servant…)
+        const busy = player ? FarHire.serving(world, player, 'informant') : null;
+        const fit = Townsfolk.residents(folk).filter(p => {
+            if (busy && busy(p, tile)) return false;
+            const a = Townsfolk.age(p, day);
+            return a >= 18 && a <= 65 && p.role !== 'child' && p.role !== 'noble' && p.role !== 'priest' && p.role !== 'guard'
+                && !p.wedHouse && !p.office && !p.court && !p.informant && !used.has(`${folk.q},${folk.r}#${p.id}`);
+        });
+        if (!fit.length) return null;
+        const rank = p => (p.role === 'beggar' ? 0 : p.role === 'villager' ? 1 : p.role === 'merchant' ? 2 : 3);
+        const best = Math.min(...fit.map(rank));
+        const pool = fit.filter(p => rank(p) === best);
+        const h = Utils.hashStr(`${folk.q},${folk.r}|informant|${day}`) >>> 0;
+        return { folk, p: pool[h % pool.length] };
+    },
+
+    /** The townsperson behind an informant, while they live there → { folk, p } or null */
+    _informantPerson(world, informant) {
+        const ref = informant && informant.folk;
+        if (!ref || !world || typeof world.getTile !== 'function') return null;
+        const t = world.getTile(ref.q, ref.r);
+        const f = t && t.settlement && t.settlement.folk;
+        const p = f && Array.isArray(f.people) ? Townsfolk.get(f, ref.id) : null;
+        return p && Townsfolk.isHere(p) ? { folk: f, p } : null;
+    },
+
+    /** Pay an informant: into their own purse (a named townsperson), else the town's. */
+    _payInformant(world, player, informant, amount, category = 'informants') {
+        const a = Math.round(Math.max(0, Number(amount) || 0) * 100) / 100;
+        if (!(a > 0)) return 0;
+        const who = Tavern._informantPerson(world, informant);
+        if (who) {
+            player.gold = Math.round(((player.gold || 0) - a) * 100) / 100;
+            Townsfolk.purse(who.folk, who.p, world);
+            who.p.purse = Math.round((who.p.purse + a) * 100) / 100;
+            if (category) Ledger.record(player, category, -a);
+            return a;
+        }
+        const it = world.getTile(informant.q, informant.r);
+        return PlayerCoin.pay(world, player, a, (it && it.settlement) || { q: informant.q, r: informant.r }, category);
+    },
+
+    /** Let an informant go (by index in player.intel.informants). → { success, text } */
+    dismissInformant(player, world, index) {
+        const list = player && player.intel && Array.isArray(player.intel.informants) ? player.intel.informants : [];
+        const inf = list[index];
+        if (!inf) return { success: false, reason: 'No such informant.' };
+        list.splice(index, 1);
+        const who = Tavern._informantPerson(world, inf);
+        if (who) delete who.p.informant;
+        return { success: true, text: `${inf.name || 'Your informant'} in ${inf.settlementName} is let go. No more word will come from there.` };
+    },
+
+    // ────────────────────────────────────────────────────────────────────
     //  Informant Daily Processing
     // ────────────────────────────────────────────────────────────────────
     /**
@@ -442,23 +516,25 @@ Object.assign(Tavern, {
 
         for (let i = 0; i < player.intel.informants.length; i++) {
             const informant = player.intel.informants[i];
+            // (a town gone - razed, abandoned - or an informant dead or moved away: no one to pay, nothing to hear)
+            const tile = world.getTile(informant.q, informant.r);
+            if (!tile || !tile.settlement) { toRemove.push(i); continue; }
+            if (informant.folk && !Tavern._informantPerson(world, informant)) { toRemove.push(i); continue; }
 
             // Pay upkeep (the first few are free for a Spymaster)
             const upkeep = i < freeInformants ? 0 : informant.upkeep;
             if (upkeep === 0 || player.gold >= upkeep) {
-                { const it = world.getTile(informant.q, informant.r); PlayerCoin.pay(world, player, upkeep, (it && it.settlement) || { q: informant.q, r: informant.r }); }
+                // (into the informant's own purse, where they are a named townsperson; else the town's)
+                Tavern._payInformant(world, player, informant, upkeep, null);
                 totalCost += upkeep;
             } else {
-                // Can't pay — informant leaves
+                // Can't pay - informant leaves
                 toRemove.push(i);
                 continue;
             }
 
             // Generate intel every 3 days
             if (world.day % 3 !== 0) continue;
-
-            const tile = world.getTile(informant.q, informant.r);
-            if (!tile || !tile.settlement) continue;
 
             // High quality intel from informant's location
             const reliability = Tavern.RELIABILITY.INFORMANT;

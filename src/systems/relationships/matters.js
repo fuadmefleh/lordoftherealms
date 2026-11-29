@@ -18,6 +18,7 @@
 // reshuffles anyone else's dice; answering a matter draws from Utils.random.
 import { Relationships } from './_ref.js';
 import { Utils, Gossip, Whispers, Duels, Townsfolk, Romance } from './_imports.js';
+import { Ledger } from '../ledger.js';
 
 const _day = world => (world && Number.isFinite(world.day) ? world.day : 0);
 const _num = v => (Number.isFinite(v) ? v : 0);
@@ -148,11 +149,25 @@ Object.assign(Relationships, {
             if (!rel.debt || day < rel.debt.due || rel.matter) continue;
             const honesty = (cfg.honesty[npc.personality] != null ? cfg.honesty[npc.personality] : 0.7) + (_loyalty(npc) - 50) * cfg.loyaltyHonesty;
             if (Utils.random() < honesty) {
-                const back = Math.round(rel.debt.amount * (1 + cfg.loanInterest));
-                player.gold = _num(player.gold) + back;
-                Relationships._bump(rel, 'score', 5);
-                delete rel.debt;
-                events.push({ type: 'matter', icon: '💰', title: 'A Debt Repaid', text: `${npc.firstName} repaid your loan: ${Utils.formatGold(back)} gold, with thanks and something on top.`, npc: npc.firstName, npcId: npc.id });
+                // (out of their own coin: what they lent of yours, and what they have — never more)
+                const owed = Math.round(rel.debt.amount * (1 + cfg.loanInterest));
+                const back = Relationships._npcPays(npc, world, owed);
+                if (back > 0) {
+                    player.gold = Utils.cents(_num(player.gold) + back);
+                    Ledger.record(player, 'lordLoans', back);
+                }
+                if (back >= rel.debt.amount) {
+                    Relationships._bump(rel, 'score', 5);
+                    delete rel.debt;
+                    const extra = back >= owed ? ', with thanks and something on top' : '';
+                    events.push({ type: 'matter', icon: '💰', title: 'A Debt Repaid', text: `${npc.firstName} repaid your loan: ${Utils.formatGold(back)} gold${extra}.`, npc: npc.firstName, npcId: npc.id });
+                } else {
+                    // (short of the sum: what they had now, the rest still owed — a month on)
+                    rel.debt.amount = Utils.cents(rel.debt.amount - back);
+                    rel.debt.due = day + 30;
+                    if (back > 0) events.push({ type: 'matter', icon: '💰', title: 'A Debt Part Repaid', text: `${npc.firstName} paid back ${Utils.formatGold(back)} gold of your loan — all they had. ${Utils.formatGold(rel.debt.amount)} is still owed.`, npc: npc.firstName, npcId: npc.id });
+                    else events.push(Relationships._startMatter(player, npc, rel, 'debt', { amount: rel.debt.amount }, world));
+                }
             } else {
                 events.push(Relationships._startMatter(player, npc, rel, 'debt', { amount: rel.debt.amount }, world));
             }
@@ -517,7 +532,8 @@ Object.assign(Relationships, {
 
         switch (`${m.kind}:${optionId}`) {
             case 'loan:lend': {
-                player.gold -= m.amount;
+                // (into their purse: it is theirs to spend, and to repay from)
+                Relationships._spendOn(player, npc, world, m.amount, 'lordLoans', 'npc');
                 const cfg = Relationships._mattersCfg();
                 rel.debt = { amount: m.amount, due: day + Utils.randInt(cfg.loanDays[0], cfg.loanDays[1]), lent: day };
                 return done('*takes your hands* You don\'t know what this means. I won\'t forget it.', `💰 −${Utils.formatGold(m.amount)} gold · 🤝 Relationship ${score(8)} · they'll repay in a month or so`, 'good');
@@ -530,8 +546,10 @@ Object.assign(Relationships, {
                 return done('*tears up* I\'ll find a way to repay you. Not in coin, maybe. But I will.', `🕊️ Debt forgiven · 🤝 Relationship ${score(12)} · Karma +2`, 'good');
             case 'debt:demand':
                 if (roll(0.35 + charm * 0.04)) {
-                    const half = Math.ceil(m.amount / 2);
-                    player.gold = _num(player.gold) + half;
+                    // (out of what they have: half, or less when that's all there is)
+                    const half = Relationships._npcPays(npc, world, Math.ceil(m.amount / 2));
+                    player.gold = Utils.cents(_num(player.gold) + half);
+                    if (half > 0) Ledger.record(player, 'lordLoans', half);
                     delete rel.debt;
                     return done('*counts it out, coin by coin, without a word*', `💰 +${Utils.formatGold(half)} gold (half of it) · 🤝 Relationship ${score(-10)}`, 'bad');
                 }
@@ -551,14 +569,15 @@ Object.assign(Relationships, {
             case 'confidence:deflect':
                 return done('*closes up* Forget I said anything.', `🤝 Relationship ${score(-2)}`, 'bad');
             case 'plea:pay':
-                player.gold -= m.amount;
+                // (the kin's fine, debt or ransom, paid where they live)
+                Relationships._spendOn(player, npc, world, m.amount, 'donation', 'npcTown');
                 npc.loyalty = Utils.clamp(_loyalty(npc) + 10, 0, 100);
                 player.karma = Math.min(100, _num(player.karma) + 3);
                 return done('*already running for the door* Bless you. Bless you!', `💰 −${Utils.formatGold(m.amount)} gold · 🤝 Relationship ${score(12)} · Karma +3`, 'good');
             case 'plea:refuse':
                 return done('*goes white* Then I\'ll find another way. Or I won\'t.', `🤝 Relationship ${score(-6)}`, 'bad');
             case 'rival_suitor:gift':
-                player.gold -= GIFT_COST;
+                Relationships._spendOn(player, npc, world, GIFT_COST, 'courting');
                 return done('*laughs, delighted* Oh, put it away. All right. You win. They can keep their flowers.', `💐 −${Utils.formatGold(GIFT_COST)} gold · 💗 Affection ${love(10)}`, 'good');
             case 'rival_suitor:duel': {
                 // Fought out on the duel engine (systems/duels.js): your arms and
@@ -631,7 +650,7 @@ Object.assign(Relationships, {
             case 'jealousy:defy':
                 return Relationships._jealousBlowup(player, rel, npc, world, done, love(-20), '*very quiet* I see. Then I know where I stand.');
             case 'grudge:peace':
-                player.gold -= PEACE_COST;
+                Relationships._spendOn(player, npc, world, PEACE_COST, 'social', 'npc');
                 return done('*pockets it, eyes narrow, then relax* ...Fine. Water under the bridge.', `🕊️ −${Utils.formatGold(PEACE_COST)} gold · 🤝 Relationship ${score(30)}`, 'good');
             case 'grudge:threaten':
                 if (roll(0.3 + might * 0.05)) {

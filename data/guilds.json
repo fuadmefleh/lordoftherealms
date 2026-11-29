@@ -3,6 +3,8 @@
     "_config": "tickDays: a town's guilds take their weekly turn on its slot. minRuns: the town's own trade capacity (runs a day, SettlementMarket.tradeCapacity summed over the guild's recipes) a guild needs to form; the industry is checked monthly and the guild dissolves after declineChecks checks below half of it. membersPerRun: guild members per run a day of capacity. dues: gold a member pays the guildhall a week (x prosperity). treasuryWeeks: the hall holds at most this many weeks of dues.",
     "config": {
         "tickDays": 7,
+        "_masters": "The guildmaster and an election's challenger are townsfolk: masters of the guild's trades (a guild's 'jobs', else its recipes' trades in townJobs.json) by rank and years at it (+ jitter x a hash); with none, a grown townsperson of a role the trade takes, of fallbackMinAge. A town with no roster: a name from 'names'.",
+        "masters": { "minAge": 25, "fallbackMinAge": 30, "jitter": 6 },
         "minType": "town",
         "membersPerRun": 3,
         "dues": 0.5,
@@ -56,9 +58,9 @@
         "tanners":   { "name": "Tanners' Guild", "icon": "👞", "recipes": ["tannery"], "goods": ["leather"], "inputs": ["hide"], "minRuns": 0.75, "masterpiece": { "hide": 20, "salt": 4 } },
         "cheesewrights": { "name": "Cheesewrights' Guild", "icon": "🧀", "recipes": ["dairy", "churn"], "goods": ["cheese", "butter"], "inputs": ["milk"], "minRuns": 0.8, "masterpiece": { "milk": 30, "salt": 6 } },
         "smiths":    { "name": "Smiths' Guild", "icon": "🔨", "recipes": ["smithy", "forge", "armoury", "founder"], "goods": ["tools", "weapons", "bronze"], "inputs": ["iron", "coal", "copper"], "minRuns": 1, "masterpiece": { "iron": 12, "coal": 8 } },
-        "chandlers": { "name": "Chandlers' Guild", "icon": "🕯️", "recipes": ["chandler"], "goods": ["lamp_oil"], "inputs": ["oil"], "minRuns": 0.4, "masterpiece": { "oil": 8, "wood": 10 } },
-        "jewellers": { "name": "Jewellers' Guild", "icon": "💍", "recipes": ["jeweller"], "goods": ["luxuries"], "inputs": ["gems"], "minRuns": 0.25, "masterpiece": { "gems": 4, "tools": 2 } },
-        "merchants": { "name": "Merchants' Guild", "icon": "⚖️", "recipes": [], "goods": ["spices", "wine", "salt"], "inputs": ["spices", "wine", "salt"], "minType": "city", "minPop": 5000, "masterpiece": { "spices": 6, "wine": 6 } }
+        "chandlers": { "name": "Chandlers' Guild", "icon": "🕯️", "jobs": ["stallkeeper", "merchant"], "recipes": ["chandler"], "goods": ["lamp_oil"], "inputs": ["oil"], "minRuns": 0.4, "masterpiece": { "oil": 8, "wood": 10 } },
+        "jewellers": { "name": "Jewellers' Guild", "icon": "💍", "jobs": ["smith", "merchant"], "recipes": ["jeweller"], "goods": ["luxuries"], "inputs": ["gems"], "minRuns": 0.25, "masterpiece": { "gems": 4, "tools": 2 } },
+        "merchants": { "name": "Merchants' Guild", "icon": "⚖️", "jobs": ["merchant", "stallkeeper"], "recipes": [], "goods": ["spices", "wine", "salt"], "inputs": ["spices", "wine", "salt"], "minType": "city", "minPop": 5000, "masterpiece": { "spices": 6, "wine": 6 } }
     },
     "names": {
         "first": ["Alda", "Bertram", "Cuthbert", "Edda", "Godric", "Hilda", "Ivo", "Jocelyn", "Lambert", "Maud", "Osric", "Petronel", "Ralf", "Sibyl", "Thurstan", "Wymond", "Agnes", "Baldwin", "Emma", "Hugh"],

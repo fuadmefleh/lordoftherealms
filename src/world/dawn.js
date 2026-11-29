@@ -537,7 +537,10 @@ export const Dawn = {
         tile.settlement = {
             type: 'village',
             name,
-            population: Utils.randInt(_num(P.min, 60), _num(P.max, 150)) + Math.round((clan.population || 0) / 2),
+            // (a clan budded off a village is its people, every head of them come from there; the first
+            // peoples of the dawn, out of the cradle, are as many as the land's first villages hold)
+            population: clan.budOf && _num(clan.population) > 0 ? Math.round(clan.population)
+                : Utils.randInt(_num(P.min, 60), _num(P.max, 150)) + Math.round((clan.population || 0) / 2),
             level: 0,
             kingdom: tile.kingdom || null,
             founded: world.year,
@@ -547,6 +550,15 @@ export const Dawn = {
             // (a camp while the world is in its dawn: Dawn.syncCamps)
             campEra: _num(world.year, 0) < Dawn.dawnYear(),
         };
+        // The named households who came with the clan off their old village's roster (systems/founding.js
+        // nameBudSettlers): the new village's roster is made of them when first reckoned (Townsfolk.seed / attach)
+        if (clan.folk && Array.isArray(clan.folk.ids) && clan.folk.ids.length) {
+            tile.settlement.settlers = { q: clan.folk.q, r: clan.folk.r, ids: clan.folk.ids.slice(), key: clan.folk.key || null, d: world.day || 0, from: clan.homeName || null };
+        } else if (clan.budOf && clan.homeName) {
+            // (its mother village kept no roster: its people are named when its own roster is first
+            // reckoned, those old enough marked as come from there — systems/townsfolk.js _create)
+            tile.settlement.settledFrom = { q: clan.budOf.q, r: clan.budOf.r, name: clan.homeName, d: world.day || 0, n: Math.round(_num(clan.population)) };
+        }
         Economy.initSettlement(tile.settlement, { fresh: true });
         // (a village that barters from its first day: world/barter.js)
         if (Barter.active(world, tile.settlement)) tile.settlement.inKind = true;
@@ -604,6 +616,18 @@ export const Dawn = {
         }
     },
 
+    /**
+     * How many of a village's people go out as a new clan (data/dawn.json budding
+     * share of its people, at least clanSize, never more than half): every one of
+     * them leaves its head count, and the village they found is that many.
+     */
+    budSize(live) {
+        const B = Dawn.data().budding || {};
+        const pop = Math.max(0, Math.round(_num(live && live.population)));
+        const want = Math.max(_num(B.clanSize, 40), Math.round(pop * _num(B.share, 0.25)));
+        return Math.max(0, Math.min(want, Math.floor(pop / 2)));
+    },
+
     /** Crowded villages send families out as a new clan, while there's land to take */
     _bud(world) {
         const B = Dawn.data().budding || {};
@@ -618,11 +642,13 @@ export const Dawn = {
             const live = Dawn._tile(world, s.q, s.r).settlement;
             if (!live || live.population < _num(B.minPopulation, 220)) continue;
             if (Utils.random() >= _num(B.chance, 0.25)) continue;
-            const size = _num(B.clanSize, 40);
+            const size = Dawn.budSize(live);
             live.population -= size;
             const clan = Dawn.makeClan(world, s.q, s.r, live.culture || null);
             clan.population = size;
             clan.homeName = live.name;
+            // (its families are the village's own: named off its roster, if it keeps one — systems/founding.js nameBudSettlers)
+            clan.budOf = { q: s.q, r: s.r };
             world.units.push(clan);
             total++;
             world.events.push({ text: `🔥 ${_fill(L.bud, { name: live.name, clan: clan.clanName })}`, type: 'growth' });
@@ -643,7 +669,6 @@ export const Dawn = {
         const from = _num(S.fromYears, 25);
         if (years < from) return 0;
         const reach = Math.min(_num(S.maxReach, 22), _num(S.reach, 3) + Math.floor((years - from) / Math.max(1, _num(S.yearsPerHex, 20))));
-        const B = Dawn.data().budding || {};
         const isSea = (n) => n.terrain && WATER.has(n.terrain.id) && n.terrain.id !== 'lake';
         const sited = TownSiting.forWorld(world);
         const seaW = sited ? _num(TownSiting.founded('dawn').seaWeight, 0.25) : 0;
@@ -689,11 +714,12 @@ export const Dawn = {
                 if (!best || v > best.v) best = { t, v };
             }
             if (!best) continue;
-            const size = _num(B.clanSize, 40);
+            const size = Dawn.budSize(live);
             live.population -= size;
             const clan = Dawn.makeClan(world, best.t.q, best.t.r, live.culture || null);
             clan.population = size;
             clan.homeName = live.name;
+            clan.budOf = { q: s.q, r: s.r };
             clan.crossedSea = true;
             world.units.push(clan);
             count(best.t.q, best.t.r);
@@ -797,6 +823,9 @@ export const Dawn = {
         kingdom.truces = {};
         kingdom.warState = {};
         kingdom.stability = 55;
+        // A new chiefdom's chests hold no coin struck from nothing: only what its people pay it
+        kingdom.treasury = 0;
+        if (kingdom.royalBank) kingdom.royalBank.treasury = 0;
         // A chiefdom whose seat barters keeps no coin in its chests (world/barter.js)
         if (Barter.active(world, town)) Barter.coinlessRealm(kingdom);
         // Its shipwrights know nothing yet: the years teach them (world/shipcraft.js)

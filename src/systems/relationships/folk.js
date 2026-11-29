@@ -9,7 +9,7 @@
 //
 // Every roll is a hash of the person's uid — no draws on the shared RNG.
 import { Relationships } from './_ref.js';
-import { Utils, Townsfolk, House } from './_imports.js';
+import { Utils, Townsfolk } from './_imports.js';
 import { NpcMemory } from '../npcMemory.js';
 import { Vanishings } from '../vanishings.js';
 
@@ -160,12 +160,8 @@ Object.assign(Relationships, {
             npc.isAlive = false;
             npc.deathDay = p.died;
             npc.deathCause = p.cause;
-            if (player.spouse === npc.id) {
-                player.spouse = null;
-                player.marriageDay = null;
-                // Widowed: the Annals (systems/annals.js) tell it
-                if (player.house) House._chronicle(player.house, world, `${npc.firstName}, ${npc.gender === 'male' ? 'husband' : 'wife'} of ${player.name}, dies${p.cause ? ` of ${p.cause}` : ''}.`, ['widowed']);
-            }
+            // Widowed: the Annals (systems/annals.js) tell it (./family.js widow)
+            if (player.spouse === npc.id) Relationships.widow(player, world, npc, p.cause || null);
         } else if (!npc.isAlive && p.died == null) {
             // Died away on the road with the player, by a way that has not said so itself:
             // the family waits for word (systems/vanishings.js; idempotent)
@@ -175,6 +171,8 @@ Object.assign(Relationships, {
             Townsfolk._die(folk, p, Number.isFinite(npc.deathDay) ? npc.deathDay : day, npc.deathCause || (p.away && p.away.withPlayer ? 'on the road' : 'misfortune'), world);
         }
         if (!npc.isAlive) {
+            // (a spouse who died by a way that did not widow the player itself — on the road at their side)
+            if (player.spouse === npc.id) Relationships.widow(player, world, npc, npc.deathCause || null);
             if (Array.isArray(player.travelParty)) player.travelParty = player.travelParty.filter(id => id !== npc.id);
             return;
         }
@@ -201,6 +199,8 @@ Object.assign(Relationships, {
                 if (!p.away) Townsfolk._log(p, day, withPlayer === 'wed' ? 'wedPlayer' : 'leftWithPlayer', null, name);
                 // A wedding the family will speak of for generations (systems/npcMemory.js)
                 if (withPlayer === 'wed' && player.name) NpcMemory.remember(world, { folk, person: p }, { kind: 'wed', player, kin: true });
+                // (an away one's purse is in no count — systems/coinCensus.js: their heir's or their town's now)
+                if (!p.away) Townsfolk.leavePurse(folk, p, world, day);
                 p.away = { d: day, to, withPlayer };
             }
         } else if (p.away && (p.away.withPlayer === 'wed' || p.away.withPlayer === 'party')) {

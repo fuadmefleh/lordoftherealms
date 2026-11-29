@@ -34,7 +34,6 @@
 // hashes of the town and the day, no shared dice. Data: data/townHousing.json
 // land / redev / suburb / satellite.
 
-import { Utils } from '../core/utils.js';
 import { TownHousing } from '../world/townHousing.js';
 import { TownLand } from '../world/townLand.js';
 import { TownGrowth } from '../world/townGrowth.js';
@@ -44,6 +43,9 @@ import { SettlementMarket } from '../world/settlementMarket.js';
 import { Townsfolk } from './townsfolk.js';
 import { Migration } from './migration.js';
 import { ArrivalCamps } from './arrivalCamps.js';
+// (who holds a suburb lot: an owner record — systems/townOwners.js; read only)
+import { TownOwners } from './townOwners.js';
+import { markHash } from '../world/townMarks.js';
 
 const _num = (v, d = 0) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
 const _obj = v => (v && typeof v === 'object' && !Array.isArray(v) ? v : null);
@@ -51,7 +53,9 @@ const _r2 = v => Math.round(v * 100) / 100;
 const _key = (q, r) => `${q},${r}`;
 const HOUSE = { hovel: 'hovels', cottage: 'cottages', house: 'houses', townhouse: 'townhouses', row: 'row houses', tenement: 'tenements', lodging: 'lodging houses' };
 
-function _h(...parts) { return ((Utils.hashStr(parts.join('|')) >>> 0) % 1000000) / 1000000; }
+// (the towns' own well-mixed hash, as the rest of the town code draws on: names, households' order —
+// Utils.hashStr's low digits barely moved between parts that differ by a letter)
+const _h = markHash;
 
 export const TownSprawl = {
     config() { return TownHousing.config(); },
@@ -338,21 +342,106 @@ export const TownSprawl = {
         if (TownHousing.suburbDwellings(s) < (mine.length + 1) * Math.max(1, _num(S.dwellingsPerStreet, 14))) return null;
         const g = TownGrowth.of(s, true);
         if (g.subNoRoom != null && day - _num(g.subNoRoom) < Math.max(1, _num(TownGrowth.config().noRoomDays, 90))) return null;
-        let st = TownGrowth.addStreet(s, day);
-        st.suburb = 1;
-        const laid = ArrivalCamps.survey(world, s.q, s.r);
-        if (!Array.isArray(laid)) st.unsurveyed = 1;
-        st = TownGrowth.fitStreet(s, st, laid);
+        // (a lane of small plots: the poor build close, data suburb lotsPerStreet and lot)
+        const lay = (hex) => {
+            const st0 = TownGrowth.addStreet(s, day, { lots: Math.max(1, Math.floor(_num(S.lotsPerStreet, 10))) });
+            st0.suburb = 1;
+            if (hex) st0.hex = hex;
+            const lot = _obj(S.lot) || {};
+            if (_num(lot.w) > 0 && _num(lot.h) > 0) { st0.lw = Math.floor(lot.w); st0.lh = Math.floor(lot.h); }
+            const [sq, sr] = hex ? hex.split(',').map(Number) : [s.q, s.r];
+            const laid = ArrivalCamps.survey(world, sq, sr);
+            if (!Array.isArray(laid)) st0.unsurveyed = 1;
+            return TownGrowth.fitStreet(s, st0, laid);
+        };
+        // On the town's own map, beyond its walls — unless its last lane already went to the next hex
+        // (the walls leave the map no room: a capital's) — else on the next hex's map, the faubourg
+        // spilling over the hex's edge along the road out (TownGrowth.layFaubourg; sub.off)
+        const last = mine[mine.length - 1];
+        let st = last && last.hex ? null : lay(null);
+        if (!st) {
+            const off = TownSprawl._faubourgHex(world, s, L);
+            if (off) st = lay(off);
+        }
         if (!st) { g.subNoRoom = day; return null; }
         delete g.subNoRoom;
         const book = LotBook.of(s);
         const who = `${L.sub.name}'s folk`;
+        const owners = TownSprawl._suburbOwners(world, s, st.lots, day);
         for (const id of st.lots) {
+            const owner = owners.get(id) || null;
+            const holder = owner ? TownOwners.key(owner) : `npc:${who}`;
             book.lots[id] = {
-                holder: `npc:${who}`, holderName: who, price: 0, day, granted: true,
-                built: { type: 'house', dwelling: 'cottage', kind: 'suburb', by: `npc:${who}`, housed: 1, start: day, readyDay: day },
+                holder, holderName: owner ? owner.name : who, price: 0, day, granted: true,
+                built: { type: 'house', dwelling: TownSprawl.suburbDwelling(s, id), kind: 'suburb', by: holder, housed: 1, start: day, readyDay: day },
             };
+            if (owner) book.lots[id].owner = owner;
         }
         return st;
+    },
+
+    /**
+     * Who holds the suburb's new plots: real households of the town's roster
+     * (reckoned now if it keeps none: Townsfolk.seed) — those crowded in the
+     * town without a house of their own first (no lotHome, not camping), then
+     * the rest, in a hashed order of the town and the day, one plot each in
+     * turn (a household holds more than one where the plots outnumber them,
+     * letting the rest to their fellows). No roster to be had: none (the
+     * suburb's folk, as before). → Map lotId → owner (TownOwners.folk)
+     */
+    _suburbOwners(world, s, lots, day) {
+        const out = new Map();
+        if (!Array.isArray(lots) || !lots.length) return out;
+        let folk = _obj(s.folk) && Array.isArray(s.folk.people) ? s.folk : null;
+        if (!folk && Townsfolk.config().enabled) {
+            try { folk = Townsfolk.seed(s, world, { q: s.q, r: s.r }); } catch (e) { folk = null; }
+        }
+        if (!folk) return out;
+        const adult = p => Townsfolk.age(p, day) >= 18;
+        const hs = Migration.households(folk, day).filter(g => g.some(adult) && !g.some(p => p.camp))
+            .map(g => {
+                const head = g.filter(adult).sort((a, b) => Townsfolk.age(b, day) - Townsfolk.age(a, day) || a.id - b.id)[0];
+                return { g, head, k: (g.some(p => p.lotHome) ? 1 : 0) + _h(s.foundingName || s.name, 'subOwner', day, head.id) };
+            })
+            .sort((a, b) => a.k - b.k);
+        if (!hs.length) return out;
+        lots.forEach((id, i) => {
+            const x = hs[i % hs.length];
+            out.set(id, TownOwners.folk(s, x.head, x.g.map(p => p.id)));
+        });
+        return out;
+    },
+
+    /**
+     * The neighbouring hex a faubourg spills onto when its town's map has no room beyond the walls
+     * (kept on land.sub.off "q,r" once chosen, while that hex stays free): a free hex of its own
+     * (TownLand.freeHexes: dry, no town, nothing held there, the realm's), the best ground first.
+     * → "q,r" or null.
+     */
+    _faubourgHex(world, s, L) {
+        if (!L || !_obj(L.sub)) return null;
+        const free = TownLand.freeHexes(world, s, { faubourg: true });
+        if (L.sub.off && free.some(h => _key(h.q, h.r) === L.sub.off)) return L.sub.off;
+        // (a hex its own quarter's village took since is no longer free: another)
+        const at = free[0];
+        L.sub.off = at ? _key(at.q, at.r) : null;
+        return L.sub.off;
+    },
+
+    /**
+     * What a suburb's plot is built as (hashed from the town and the lot, by the
+     * suburb's mix: hovels, cottages, a few timber row houses and houses), allowed
+     * by the town's size and era. The street map draws it in a poor design
+     * (world/innerMap/lots.js _standSuburb). → a dwelling type id
+     */
+    suburbDwelling(s, lotId) {
+        const mix = Object.entries(_obj(TownHousing.config().suburb.mix) || { cottage: 1 })
+            .filter(([id, w]) => _num(w) > 0 && TownHousing.allowedOutside(s, id));
+        if (!mix.length) return 'cottage';
+        const sum = mix.reduce((a, [, w]) => a + _num(w), 0);
+        // (a well-mixed hash: lot ids differ by a letter)
+        let x = markHash(s.foundingName || s.name, 'subLot', lotId) * sum;
+        for (const [id, w] of mix) { x -= _num(w); if (x < 0) return id; }
+        return mix[mix.length - 1][0];
     },
 };

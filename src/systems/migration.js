@@ -22,8 +22,9 @@
 //     of named people goes too: marked away in the old town, and written into
 //     the new one's roster (new ids; spouse, children, trade skills,
 //     literacy, purse carried; the trade is found anew). A town with no
-//     roster sends none; one that receives from a town without a roster gets
-//     newcomer families. The roster's usual size follows the population
+//     roster sending to one that keeps a roster has its people reckoned
+//     first (Townsfolk.seed, a few towns a week), so the newcomers are real
+//     people of theirs — never families made up. The roster's usual size follows the population
 //     (folk.mScale), so a town that has doubled has twice the people about.
 //   COLUMNS — a big week's flow walks the roads as a party on the world map
 //     (a world unit of type 'migrants', `daysPerHex` a hex); its households
@@ -93,7 +94,9 @@ const DEFAULTS = {
         borders: { open: { label: 'Open gates' }, refugees: { label: 'Refugees only' }, closed: { label: 'Closed borders' } },
         closedRefusedFame: -1,
     },
-    folk: { minHousehold: 1, maxHouseholdsWeek: 3, scaleMin: 0.5, scaleMax: 2.2 },
+    // (seedWeek: towns keeping no roster whose people are reckoned (Townsfolk.seed) in a week so that
+    // the households a flow takes to a town keeping one are real people of theirs: _moveFolk)
+    folk: { minHousehold: 1, maxHouseholdsWeek: 3, scaleMin: 0.5, scaleMax: 2.2, seedSources: true, seedWeek: 3 },
     columns: { min: 25, max: 14, minDistance: 2, daysPerHex: 2, maxDays: 80, refugeeIcon: '🧳', migrantIcon: '🎒' },
     trend: { sampleDays: 30, keep: 48, logKeep: 14, growing: 0.03, shrinking: -0.03 },
     houses: { lossFree: 0.1, growFree: 0.1, perLoss: 0.8, maxVacant: 0.35, perGrowth: 0.6, maxNew: 0.25, peakDecay: 0.002 },
@@ -111,7 +114,7 @@ const DEFAULTS = {
 // (what they think of the player and remember of them goes too: mem, nm, rnpc)
 const CARRY = ['first', 'last', 'maiden', 'gender', 'born', 'role', 'retired', 'traits', 'practiceSkills', 'literacy',
     'purse', 'devout', 'imm', 'diet', 'youth', 'wedDay', 'culture', 'tongue', 'langs', 'look', 'looks', 'faith',
-    'mem', 'nm', 'nmSaid', 'rnpc'];
+    'mem', 'nm', 'nmSaid', 'rnpc', 'follows', 'followDay'];
 // A household with any of these stays put (the player's people, wards, the court, protégés)
 const STAY = ['wedHouse', 'ward', 'court', 'office', 'steward', 'agent', 'protegeOf'];
 
@@ -408,6 +411,8 @@ export const Migration = {
         const flows = [...week.flows.values()].sort((a, b) => b.n - a.n);
         let cols = (world.units || []).filter(u => u && u.type === MIGRANT_TYPE && !u.destroyed).length;
         const told = { n: 0 };
+        // (the towns keeping no roster that may have their people reckoned this week to send real households)
+        const seeds = { n: Math.max(0, Math.floor(_num(C.folk && C.folk.seedWeek, 3))) };
         for (const f of flows) {
             const { from, to, n } = f;
             const why = Object.entries(f.why).sort((a, b) => b[1] - a[1])[0][0];
@@ -420,7 +425,7 @@ export const Migration = {
                 kin[fk] = Math.round(_num(kin[fk]) + n);
             }
             // The households who go
-            const moved = Migration._moveFolk(world, from, to, n, why, kind, day, player);
+            const moved = Migration._moveFolk(world, from, to, n, why, kind, day, player, seeds);
             if (player) Migration._toldOfKnown(moved, to, why, out, told);
             // A big flow walks the roads
             const far = Hex.wrappingOffsetDistance(from.q, from.r, to.q, to.r, world.width || 1e9);
@@ -575,13 +580,25 @@ export const Migration = {
 
     /**
      * Move the households a flow of `n` takes from `from`'s roster (marked
-     * away), or make newcomer families for `to` when `from` keeps none.
+     * away). When `from` keeps no roster but `to` does, `from`'s people are
+     * reckoned first (Townsfolk.seed — at most `seeds.n` towns a week, folk
+     * seedWeek), so those who come are real people of theirs, their share of
+     * the head count that left; past the week's reckoning, the flow moves only
+     * its head count (no one is made up for `to`'s roster).
      * → [{ people: [clone], from }] to write into `to`'s roster.
      */
-    _moveFolk(world, from, to, n, why, kind, day, player = null) {
+    _moveFolk(world, from, to, n, why, kind, day, player = null, seeds = null) {
         const C = Migration.config().folk;
-        const ff = _obj(from.folk) && Array.isArray(from.folk.people) ? from.folk : null;
+        let ff = _obj(from.folk) && Array.isArray(from.folk.people) ? from.folk : null;
         const tf = _obj(to.folk) && Array.isArray(to.folk.people) ? to.folk : null;
+        if (!ff && tf && C.seedSources !== false) {
+            const budget = seeds || { n: Math.max(0, Math.floor(_num(C.seedWeek, 3))) };
+            if (budget.n > 0 && Townsfolk.config().enabled) {
+                budget.n--;
+                try { Townsfolk.seed(from, world, { q: from.q, r: from.r }); } catch (e) { /* no roster */ }
+                ff = _obj(from.folk) && Array.isArray(from.folk.people) ? from.folk : null;
+            }
+        }
         const out = [];
         const maxH = Math.max(0, Math.floor(_num(C.maxHouseholdsWeek, 3)));
         if (ff) {
@@ -603,18 +620,6 @@ export const Migration = {
             }
             ff.migOut = _r2(_clamp(debt, 0, 6));
             if (out.length) delete ff._index;
-        } else if (tf) {
-            const res = Townsfolk.residents(tf).length;
-            let debt = _num(tf.migIn) + n * res / Math.max(1, _num(to.population));
-            const rng = _rng(world, to.q, to.r, day, 'in', from.q, from.r);
-            let count = 0;
-            while (debt >= 2 && count < maxH) {
-                const fam = Migration._newFamily(world, tf, from, day, rng);
-                debt -= fam.length;
-                count++;
-                out.push({ people: null, made: fam.map(p => p.id), from: { q: from.q, r: from.r, name: from.name } });
-            }
-            tf.migIn = _r2(_clamp(debt, 0, 6));
         }
         return out;
     },
@@ -639,36 +644,6 @@ export const Migration = {
         const h = { people, from: { q: from.q, r: from.r, name: from.name, culture: from.culture || null }, head: head.id, why, kind };
         if (known.length) h.known = known;
         return h;
-    },
-
-    /** Newcomer family for a roster (from a town without one): a couple, perhaps children. */
-    _newFamily(world, tf, from, day, rng) {
-        const age = 19 + Math.floor(rng() * 24);
-        const a = Townsfolk._newcomer(tf, day, rng, { age, from: from.name });
-        const fam = [a];
-        if (rng() < 0.6) {
-            const b = Townsfolk._newcomer(tf, day, rng, {
-                gender: a.gender === 'male' ? 'female' : 'male', age: Math.max(18, age - 3 + Math.floor(rng() * 7)), from: from.name, last: a.last,
-            });
-            Townsfolk._wed(tf, a, b, day, true);
-            fam.push(b);
-            const kids = age >= 24 ? Math.floor(rng() * 3) : 0;
-            const Y = Townsfolk.config().daysPerYear;
-            for (let i = 0; i < kids; i++) {
-                const ka = 1 + Math.floor(rng() * Math.min(14, age - 19));
-                const k = Townsfolk._newcomer(tf, day, rng, { age: ka, from: from.name, last: a.last, role: 'child' });
-                k.born = Math.max(k.born, a.born + 18 * Y, b.born + 18 * Y);
-                const mum = a.gender === 'female' ? a : b, dad = mum === a ? b : a;
-                k.parents = [dad.id, mum.id];
-                mum.kids.push(k.id);
-                dad.kids.push(k.id);
-                fam.push(k);
-            }
-        }
-        for (const p of fam) p.mig = { d: day, from: from.name };
-        delete tf._index;
-        try { Townsfolk._annal(tf, world, day, { k: 'arrived', a: a.id, x: from.name }, []); } catch (e) { /* no annals */ }
-        return fam;
     },
 
     /** Write moved households into the new town's roster (new ids; kin kept within the household). */

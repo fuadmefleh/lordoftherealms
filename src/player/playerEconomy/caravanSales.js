@@ -19,6 +19,7 @@ import { Difficulty } from '../../core/difficulty.js';
 import { DataLoader } from '../../core/dataLoader.js';
 import { Ledger } from '../../systems/ledger.js';
 import { PlayerCoin } from '../playerCoin.js';
+import { GoodsOwed } from '../../systems/goodsOwed.js';
 import { Utils, Hex, WorldUnit, MarketDynamics, Quests, Technology, Infrastructure, WorldEvents, PlayerInventory, Economy, SettlementMarket } from './_imports.js';
 
 const DEFAULTS = {
@@ -441,37 +442,46 @@ Object.assign(PlayerEconomy, {
         }
     },
 
-    /** Back home with what no one bought: into the property's store, else the packs. */
+    /**
+     * Back home with what no one bought. The wagons unload where they are, not
+     * in the player's packs wherever the player is: into the home property's
+     * store (its own product up to its room, the rest held there by good:
+     * property.held); with no property to go to, into the packs only when the
+     * player is home, else sold into the home town's market at its price (the
+     * coin to the player), what no one buys left on the ground there.
+     */
     _caravanHome(player, world, c, completed) {
         const tile = world.getTile(c.fromPos.q, c.fromPos.r);
         const routeRef = c.routeId ? PlayerEconomy._getRouteById(player, c.routeId, c.isSmugglingRoute) : null;
         const back = {};
         for (const [g, n] of Object.entries(c.goods || {})) if (n >= 1) back[g] = Math.floor(n);
-        let stored = 0;
-        if (c.homeProperty && tile) {
-            const prop = PlayerEconomy.findPropertyAt(tile, c.homeProperty.type);
-            if (prop) {
-                for (const g of Object.keys(back)) {
-                    if (prop.produces !== g) continue;
+        let stored = 0, heldN = 0;
+        const prop = c.homeProperty && tile ? PlayerEconomy.findPropertyAt(tile, c.homeProperty.type) : null;
+        if (prop) {
+            for (const g of Object.keys(back)) {
+                if (prop.produces === g) {
                     const room = Math.max(0, PlayerEconomy.getStorageCapacity(player, prop) - (prop.storage || 0));
                     const n = Math.min(room, back[g]);
                     if (n > 0) { prop.storage = (prop.storage || 0) + n; back[g] -= n; stored += n; }
-                    if (back[g] <= 0) delete back[g];
                 }
+                // (more than the store holds, or not its product: kept there all the same, by good)
+                if (back[g] > 0) heldN += PlayerEconomy.holdGoods(prop, g, back[g]);
+                delete back[g];
             }
         }
         let packed = '';
         if (Object.keys(back).length) {
             for (const g of Object.keys(back)) if (c.lots && c.lots[g]) TradePolicy.givePlayerLots(player, g, c.lots[g]);
-            const r = PlayerInventory.addOrSell(player, back, PlayerCoin.payerHere(world, player, c.fromPos));
+            const home = PlayerEconomy.atProperty(player, tile || c.fromPos);
+            const r = GoodsOwed.give(world, player, back, { at: c.fromPos, packs: home });
             const added = (r && r.added) || {};
-            const soldHome = (r && r.sold) || {};
             packed = Object.keys(added).length ? ` ${PlayerEconomy._caravanList(added)} into your packs.` : '';
-            if (Object.keys(soldHome).length) packed += ` No room for ${PlayerEconomy._caravanList(soldHome)}: sold at home for ${Utils.formatGold(Math.floor((r && r.gold) || 0))}g.`;
+            const sold = GoodsOwed.line(r);
+            if (sold) packed += ` ${home ? 'No room in your packs' : 'You were not there to take it'}: ${sold}.`;
         }
         const soldAll = c.sold && Object.keys(c.sold).length ? `It sold ${PlayerEconomy._caravanList(c.sold)} for ${Utils.formatGold(c.earned || 0)}g.` : 'It sold nothing.';
         PlayerEconomy._caravanEvent(completed, c, 'returned',
-            `The caravan is back at ${c.homeName || c.from} with ${PlayerEconomy._caravanList(c.goods)} unsold.${stored > 0 ? ` ${stored} back in the store.` : ''}${packed} ${soldAll}${PlayerEconomy._caravanNetText(c)}`);
+            `The caravan is back at ${c.homeName || c.from} with ${PlayerEconomy._caravanList(c.goods)} unsold.${stored > 0 ? ` ${stored} back in the store.` : ''}${heldN > 0 ? ` ${heldN} kept in the store beside it (collect it there).` : ''}${packed} ${soldAll}${PlayerEconomy._caravanNetText(c)}`);
         c.goods = {};
         c.status = 'completed';
         if (routeRef) PlayerEconomy._recordRouteSuccess(routeRef, Math.floor(c.earned || 0));

@@ -161,17 +161,130 @@ export const TownLand = {
         return { plots, wood, days: Math.round(plots * _num(K.days, 5)), crew: Math.max(1, Math.floor(_num(K.crew, 2))) };
     },
 
+    // ── A quarter on the next hex (systems/townSprawl.js founds it: settlement.suburbOf) ──
+
+    /**
+     * The town a quarter belongs to: the settlement its `suburbOf` names, still
+     * standing on that hex. Null for any other town (a satellite village is its
+     * own place: satelliteOf only remembers where its people came from).
+     */
+    parentOf(world, s) {
+        const p = s && _obj(s.suburbOf);
+        if (!p || !Number.isFinite(p.q) || !Number.isFinite(p.r) || !world || typeof world.getTile !== 'function') return null;
+        const t = world.getTile(p.q, p.r);
+        const ps = t && t.settlement;
+        if (!ps || ps === s || ps.ruined || ps.destroyed) return null;
+        return ps;
+    },
+
+    /** The quarter a town built on the next hex (land.subAt), still its own, or null. */
+    quarterOf(world, s) {
+        const L = TownLand.of(s);
+        if (!L || !L.subAt || !world || typeof world.getTile !== 'function') return null;
+        const [q, r] = String(L.subAt).split(',').map(Number);
+        const t = world.getTile(q, r);
+        const v = t && t.settlement;
+        return v && TownLand.parentOf(world, v) === s ? v : null;
+    },
+
+    /**
+     * Where the player trades in a town: a quarter on the next hex is one market with its town
+     * (its stalls and the market window are the parent's: its stock, its prices, its purse); any
+     * other town its own. → the settlement whose market it is.
+     */
+    marketOf(world, s) {
+        return TownLand.parentOf(world, s) || s;
+    },
+
+    /** The world tile of the market a tile's town trades at (marketOf): the parent's, for a quarter; else the tile itself. */
+    marketTile(world, tile) {
+        const s = tile && tile.settlement;
+        const m = s ? TownLand.marketOf(world, s) : null;
+        if (!m || m === s || !world || typeof world.getTile !== 'function') return tile;
+        const t = world.getTile(m.q, m.r);
+        return t && t.settlement === m ? t : tile;
+    },
+
+    /**
+     * The town and its quarter counted as one (the panels: "X Without, a quarter of X").
+     * → { parent, quarter, people (both), line } where `s` is either, or null.
+     */
+    whole(world, s) {
+        const parent = TownLand.parentOf(world, s) || s;
+        const quarter = TownLand.quarterOf(world, parent);
+        if (!quarter) return null;
+        const people = Math.round(Math.max(0, _num(parent.population)) + Math.max(0, _num(quarter.population)));
+        const line = s === quarter
+            ? `${quarter.name}, a quarter of ${parent.name} — ${people.toLocaleString()} people in all with the town`
+            : `${quarter.name} on the next hex is a quarter of ${parent.name} — ${people.toLocaleString()} people in all with it`;
+        return { parent, quarter, people, line };
+    },
+
+    /**
+     * A host comes against the town: the quarters outside its walls are raided first
+     * — its faubourg on the hex (land.sub) and its quarter on the next hex — unwalled,
+     * in the host's path. Each loses suburb.raid.people of its people, houses of its
+     * dwellings and stores of its market's stock, and its mood. At most once a quarter
+     * in raid.everyDays. Pure: no dice. → { quarter, faubourg, people, houses } or null
+     */
+    raidQuarters(world, s, day, by = null) {
+        if (!world || !s) return null;
+        const R = _obj(TownHousing.config().suburb.raid) || {};
+        const every = Math.max(1, _num(R.everyDays, 30));
+        const fp = _num(R.people, 0.12), fh = _num(R.houses, 0.3), fs = _num(R.stores, 0.35), fm = _num(R.happiness, 8);
+        const out = { quarter: null, faubourg: null, people: 0, houses: 0, by };
+        const L = TownLand.of(s);
+        // Its faubourg on the hex: its houses burnt, its people's share killed or fled
+        if (L && _obj(L.sub) && !(day - _num(L.sub.raided, -1e9) < every)) {
+            const share = TownHousing.suburbShare(s);
+            const n = TownHousing.suburbDwellings(s);
+            if (n > 0) {
+                L.sub.raided = day;
+                const lost = TownHousing.loseOutside(s, fh);
+                const gone = Math.round(Math.max(0, _num(s.population)) * share * fp);
+                s.population = Math.max(1, Math.round(_num(s.population) - gone));
+                out.faubourg = L.sub.name;
+                out.people += gone;
+                out.houses += lost;
+            }
+        }
+        // Its quarter on the next hex
+        const v = TownLand.quarterOf(world, s);
+        if (v && !(day - _num(v.raidedAt, -1e9) < every)) {
+            v.raidedAt = day;
+            const gone = Math.round(Math.max(0, _num(v.population)) * fp);
+            v.population = Math.max(1, Math.round(_num(v.population) - gone));
+            const lost = TownHousing.ensure(v) ? TownHousing.lose(v, fh) : 0;
+            try { if (v.market) SettlementMarket.loot(v, fs); } catch (e) { /* no market yet */ }
+            if (v.economy && Number.isFinite(v.economy.food)) v.economy.food = Math.floor(v.economy.food * (1 - fs));
+            v.happiness = Math.max(0, Math.min(100, _num(v.happiness, 50) - fm));
+            out.quarter = v.name;
+            out.people += gone;
+            out.houses += lost;
+        }
+        if (!out.quarter && !out.faubourg) return null;
+        if (Array.isArray(world.events)) {
+            const where = [out.faubourg, out.quarter].filter(Boolean).join(' and ');
+            world.events.push({ text: `🔥 ${by || 'A host'} falls on ${where} outside ${s.name} before the walls: ${out.people} of its people killed or fled, ${out.houses} houses burnt.`, type: 'military', category: 'MILITARY' });
+        }
+        return out;
+    },
+
     /**
      * Free neighbouring hexes a town's people may build a village on: dry ground
      * (not suburb/satellite `never` terrain), no town, nothing held there, of its
      * realm or no one's. Best ground first. → [{ q, r, t, max }]
      */
-    freeHexes(world, s) {
+    freeHexes(world, s, opts = {}) {
         if (!world || !s || typeof world.getTile !== 'function') return [];
         const never = new Set(Array.isArray(TownHousing.config().satellite.never) ? TownHousing.config().satellite.never : []);
+        // (the hex its faubourg spills onto is not free for a village: unless asked for it, opts.faubourg)
+        const L = TownLand.of(s);
+        const off = L && _obj(L.sub) ? L.sub.off : null;
         const out = [];
         for (const n of TownLand._neighbours(world, s.q, s.r)) {
             const t = n.t;
+            if (off && !opts.faubourg && `${n.q},${n.r}` === off) continue;
             if (!t || !t.terrain || t.terrain.passable === false || t.settlement || TownLand._wet(t) || never.has(t.terrain.id)) continue;
             if (t.kingdom != null && s.kingdom != null && t.kingdom !== s.kingdom) continue;
             if (t.kingdom != null && s.kingdom == null) continue;

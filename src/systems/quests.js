@@ -4,7 +4,6 @@
 
 import { Utils } from '../core/utils.js';
 import { PlayerMilitary } from '../player/playerMilitary.js';
-import { PlayerInventory } from '../core/inventory.js';
 import { Traits } from './traits.js';
 import { Deeds } from './deeds.js';
 import { Ships } from './ships.js';
@@ -13,6 +12,9 @@ import { Economy } from '../world/economy.js';
 import { Barter } from '../world/barter.js';
 import { MoneySupply } from '../world/moneySupply.js';
 import { NpcTasks } from './npcTasks.js';
+import { GoodsOwed } from './goodsOwed.js';
+import { SettlementMarket } from '../world/settlementMarket.js';
+import { PlayerInventory } from '../core/inventory.js';
 
 
 export const Quests = {
@@ -347,7 +349,7 @@ export const Quests = {
         const taskId = NpcTasks.taskFor(hook);
         if (taskId && world && tile) {
             const giver = Quests._giverOf(npc, world, player, who, kingdomId);
-            const built = NpcTasks.build(taskId, { player, world, giver, seed: `${id}|${world.day || 0}` });
+            const built = NpcTasks.build(taskId, { player, world, giver, seed: `${id}|${world.day || 0}`, find: Array.isArray(hook.find) ? hook.find : null });
             if (built) Quests._applyTask(quest, taskId, built, giver, world);
         }
         player.quests.active.push(quest);
@@ -380,6 +382,25 @@ export const Quests = {
     },
 
     /** "200 gold, 3 renown" — rewards as words. */
+    /**
+     * What the giver could not pay of a quest's reward (grantRewards: quest.rewardShort,
+     * quest.rewardItemsShort, quest.rewardInCoin), as a sentence to follow the rewards; '' when paid in full.
+     */
+    shortfallText(quest) {
+        if (!quest) return '';
+        const parts = [];
+        const gold = Number(quest.rewardShort) || 0;
+        if (gold > 0) parts.push(`${Utils.formatGold(gold)} gold short`);
+        const items = quest.rewardItemsShort && typeof quest.rewardItemsShort === 'object' ? Object.entries(quest.rewardItemsShort).filter(([, n]) => n > 0) : [];
+        if (items.length) {
+            const what = items.map(([id, n]) => `${n} ${id.replace(/_/g, ' ')}`).join(', ');
+            const coin = Number(quest.rewardInCoin) || 0;
+            parts.push(coin > 0 ? `no ${what} to be had (${Utils.formatGold(coin)} gold given for them instead)` : `no ${what} to be had, nor the coin for them`);
+        }
+        if (!parts.length) return '';
+        return ` The giver could not pay in full: ${parts.join('; ')}.`;
+    },
+
     describeRewards(rewards) {
         if (!rewards) return '';
         const parts = [];
@@ -874,35 +895,95 @@ export const Quests = {
      * quest was taken in (quest.payer), as much as it holds; a quest taken in
      * the wilds (or before towns kept purses) pays in full.
      */
+    /** A bare world that lists no towns at all (a test's, a fragment's): rewards the old way. */
+    _bareWorld(world) {
+        return !world || typeof world.getSettlementViews !== 'function';
+    },
+
     /**
-     * Goods the player could not carry were sold on the spot (PlayerInventory.addOrSell
-     * pays `gold` into the purse): the buyer is the nearest town to `at`, out of its
-     * purse; what it cannot pay is booked as found.
+     * The town that pays a quest's reward: the one it was taken in
+     * (quest.payer), else (taken in the wilds, or that town keeps no purse)
+     * the nearest town that keeps coin; null when there is none.
      */
-    _soldHere(player, world, at, gold) {
-        if (!world || !(gold > 0)) return;
-        const town = at && Number.isFinite(at.q) ? Economy.nearestPurse(world, at.q, at.r) : null;
-        const got = town ? Economy.drawTown(town, gold) : 0;
-        if (got < gold) MoneySupply.leak(world, Math.round((gold - got) * 100) / 100, 'questRewards');
+    _payerTown(player, quest, world) {
+        if (!world) return null;
+        const t = quest && quest.payer && typeof world.getTile === 'function' ? world.getTile(quest.payer.q, quest.payer.r) : null;
+        const here = (t && t.settlement) || null;
+        if (here && (here.inKind || Economy.townPurse(here) != null)) return here;
+        const at = (quest && quest.payer) || player;
+        return (at ? Economy.nearestPurse(world, at.q, at.r) : null) || here;
+    },
+
+    /**
+     * Reward goods out of real stock: the paying town's stalls (the giver buys
+     * them there, the town's own goods), else the nearest town within reach
+     * whose market holds them (the paying town buys them there, its purse to
+     * that town's, as far as it holds). What no stall holds is paid as its
+     * worth in coin out of the paying town's purse when `coinFor` (as far as
+     * it holds), else not at all. Without a world, the old way (handed over).
+     * → { items, gold, short }
+     */
+    _stockedGoods(world, town, items, coinFor = true) {
+        const out = { items: {}, gold: 0, short: {} };
+        if (Quests._bareWorld(world) && !(town && town.market)) { out.items = { ...(items || {}) }; return out; }
+        for (const [id, want0] of Object.entries(items || {})) {
+            let left = Math.max(0, Math.floor(Number(want0) || 0));
+            if (!left) continue;
+            const add = (n) => { out.items[id] = (out.items[id] || 0) + n; left -= n; };
+            // Off the paying town's own stalls
+            if (town && town.market && SettlementMarket.tracks(id)) {
+                const n = Math.min(left, SettlementMarket.available(town, id));
+                if (n > 0) add(SettlementMarket.take(town, id, n));
+            }
+            // Bought in the nearest town that holds them, the paying town's coin
+            for (let i = 0; left > 0 && i < 4 && town && Number.isFinite(town.q); i++) {
+                const e = GoodsOwed.nearestWhere(world, town.q, town.r, (s) => !!s.market && !s.inKind && SettlementMarket.available(s, id) >= 1, { except: town });
+                if (!e) break;
+                const q = GoodsOwed.buyCost(world, e.s, id, left);
+                if (!q || !(q.n > 0)) break;
+                const purse = Economy.townPurse(town);
+                if (purse == null || town.inKind) break; // (no coin of its own to buy with)
+                let n = q.n, cost = q.cost;
+                if (cost > purse) {
+                    n = Math.floor(q.n * purse / Math.max(1, cost));
+                    cost = n > 0 ? GoodsOwed.buyCost(world, e.s, id, n).cost : 0;
+                }
+                if (!(n > 0)) break;
+                const paid = Economy.drawTown(town, cost);
+                Economy.payTown(e.s, paid);
+                add(SettlementMarket.take(e.s, id, n));
+            }
+            if (left > 0) out.short[id] = left;
+        }
+        // What no stall held: its worth in the paying town's coin, as far as it holds
+        if (coinFor && town && !town.inKind) {
+            let worth = 0;
+            for (const [id, n] of Object.entries(out.short)) worth += n * (PlayerInventory.goodValue(id) || 0);
+            const purse = Economy.townPurse(town);
+            const pay = Math.floor(purse == null ? 0 : Math.min(worth, purse));
+            if (pay > 0) out.gold = Economy.drawTown(town, pay);
+        }
+        return out;
     },
 
     grantRewards(player, quest, world = null) {
         const rewards = quest.rewards;
+        const town = Quests._payerTown(player, quest, world);
 
         if (rewards.gold) {
-            const t = quest.payer && world && typeof world.getTile === 'function' ? world.getTile(quest.payer.q, quest.payer.r) : null;
-            // (a quest taken in the wilds: the nearest town that keeps coin pays it)
-            const at = quest.payer || player;
-            const town = (t && t.settlement) || (world && at ? Economy.nearestPurse(world, at.q, at.r) : null);
             if (Barter.paysInKind(player, town)) {
                 // A barter town pays in goods out of its stores (world/barter.js)
                 const pay = Math.floor(Barter.townPays(player, town, rewards.gold));
                 if (pay < rewards.gold) quest.rewardShort = rewards.gold - pay;
             } else {
+                // (out of the paying town's purse, as far as it holds; in a world of towns
+                // none of which keeps coin: no coin — it is not made from nothing. A bare
+                // world that lists no towns at all, the old way: paid in full, booked)
                 const purse = Economy.townPurse(town);
-                const pay = purse == null ? rewards.gold : Math.min(rewards.gold, Math.floor(purse));
+                const bare = Quests._bareWorld(world) && purse == null;
+                const pay = bare ? rewards.gold : purse == null ? 0 : Math.min(rewards.gold, Math.floor(purse));
                 if (purse != null) Economy.drawTown(town, pay);
-                else if (world) MoneySupply.leak(world, pay, 'questRewards'); // (no town keeps coin: found, booked)
+                else if (bare && world) MoneySupply.leak(world, pay, 'questRewards');
                 if (pay < rewards.gold) quest.rewardShort = rewards.gold - pay;
                 player.gold += pay;
             }
@@ -934,11 +1015,17 @@ export const Quests = {
         }
 
         if (rewards.items) {
-            // Goods that won't fit in full packs are sold on the spot
-            const res = PlayerInventory.addOrSell(player, rewards.items);
-            if (res.gold > 0) {
-                quest.overflowSold = { items: res.sold, gold: res.gold };
-                Quests._soldHere(player, world, quest.payer || player, res.gold);
+            // The goods are real: off the paying town's stalls (or bought where they
+            // are kept), else their worth in its coin, else nothing (Quests._stockedGoods)
+            const got = Quests._stockedGoods(world, town, rewards.items, true);
+            if (got.gold > 0) { player.gold += got.gold; quest.rewardInCoin = got.gold; }
+            if (Object.keys(got.short).length) quest.rewardItemsShort = got.short;
+            // Goods that won't fit in full packs are sold on the spot, into the market
+            // where the player is (goods into its stock, its purse paying as far as it
+            // holds: systems/goodsOwed.js); what no one buys is left on the ground there
+            const res = Object.keys(got.items).length ? GoodsOwed.give(world, player, got.items) : null;
+            if (res && (res.gold > 0 || (res.ground && Object.keys(res.ground).length))) {
+                quest.overflowSold = { items: res.sold, gold: res.gold, ground: res.ground || {}, where: res.where || null };
             }
         }
 
@@ -1210,17 +1297,22 @@ export const Quests = {
         const got = {};
         if (alt.gold) {
             // (the buyer of the locket, the sword: the nearest town's purse, as much as it holds)
+            // (no town that keeps coin: no buyer, no coin — not made from nothing; without a world, the old way)
             const town = world ? Economy.nearestPurse(world, player.q, player.r) : null;
             const purse = town ? Economy.townPurse(town) : null;
-            const pay = purse == null ? alt.gold : Math.min(alt.gold, Math.floor(purse));
+            const bare = Quests._bareWorld(world) && purse == null;
+            const pay = bare ? alt.gold : purse == null ? 0 : Math.min(alt.gold, Math.floor(purse));
             if (town && purse != null) Economy.drawTown(town, pay);
-            else if (world) MoneySupply.leak(world, pay, 'questRewards');
+            else if (bare && world) MoneySupply.leak(world, pay, 'questRewards');
             player.gold = (player.gold || 0) + pay;
             got.gold = pay;
         }
         if (alt.items) {
-            got.items = PlayerInventory.addOrSell(player, alt.items);
-            if (got.items && got.items.gold > 0) Quests._soldHere(player, world, player, got.items.gold);
+            // (the thing kept is real: the giver's town's goods — the knight's sword
+            // is one of the forge's blades — off its stalls, or none if it holds none)
+            const st = Quests._stockedGoods(world, Quests._payerTown(player, quest, world), alt.items, false);
+            if (Object.keys(st.short).length) got.short = st.short;
+            got.items = Object.keys(st.items).length ? GoodsOwed.give(world, player, st.items) : null;
         }
         if (alt.karma) player.karma = (player.karma || 0) + alt.karma;
         if (alt.keepRenown && quest.rewards && quest.rewards.renown) { player.renown = (player.renown || 0) + quest.rewards.renown; got.renown = quest.rewards.renown; }

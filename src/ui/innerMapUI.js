@@ -1303,6 +1303,13 @@ Object.assign(InnerMapRenderer, {
                 }
                 break;
             }
+            case 'give_alms': {
+                // The almshouse: its poor box and how the town's poor get by (the People panel's poor card, ui/actionMenu/townPoor.js)
+                const worldTile = game.world.getTile(game.player.q, game.player.r);
+                if (!worldTile || !worldTile.settlement || typeof ActionMenu.showTownPeople !== 'function') break;
+                ActionMenu.showTownPeople(game, worldTile, game.player.q, game.player.r);
+                break;
+            }
             case 'donate': {
                 // Alms by recipient: temple, the poor, a guild, someone in need (systems/devotion.js)
                 const worldTile = game.world.getTile(game.player.q, game.player.r);
@@ -1377,6 +1384,12 @@ Object.assign(InnerMapRenderer, {
                 const cs = game.player.clothesState();
                 game.ui.showNotification('🧺 Laundry', `Your clothes come back scrubbed and dry: ${cs.label.toLowerCase()} (${cs.freshness}%) for ${Utils.formatGold(cost)} gold.`, 'success');
                 game.ui.updateStats(game.player, game.world);
+                break;
+            }
+            case 'manage_temple': {
+                // Your temple: its keeper and its coffer (ui/actionMenu/temple.js)
+                const worldTile = game.world.getTile(game.player.q, game.player.r);
+                if (worldTile && typeof ActionMenu !== 'undefined') ActionMenu.handleAction(game, worldTile, 'manage_temple');
                 break;
             }
             case 'store_goods': case 'collect_goods': {

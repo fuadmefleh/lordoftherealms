@@ -134,6 +134,11 @@ Object.assign(InnerMap, {
         if (!tiles || !tiles.length || !worldTile || worldTile.settlement) return [];
         const props = [...(worldTile.playerProperties || [])].filter(Boolean);
         if (worldTile.playerProperty && !props.includes(worldTile.playerProperty)) props.push(worldTile.playerProperty);
+        // (an ended House's, standing for its new holder: player/heldProperties.js)
+        for (const p of worldTile.heldProperties || []) if (p && !props.includes(p)) props.push(p);
+        // ...and the player's shrine or temple out here (world/innerMap/lots.js _playerTemple)
+        const temple = this._playerTemple ? this._playerTemple(worldTile) : null;
+        if (temple && !props.includes(temple)) props.push(temple);
         if (!props.length) return [];
         if (typeof CustomBuildings === 'undefined' || !CustomBuildings.isLoaded || !CustomBuildings.isLoaded()) return opts.phase === 'land' ? [] : props;
         const phase = opts.phase || 'all';

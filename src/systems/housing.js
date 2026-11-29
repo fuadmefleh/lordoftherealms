@@ -2,6 +2,8 @@
 import { DataLoader } from '../core/dataLoader.js';
 import { Utils } from '../core/utils.js';
 import { Economy } from '../world/economy.js';
+import { MoneySupply } from '../world/moneySupply.js';
+import { Ledger } from './ledger.js';
 
 /**
  * Housing System
@@ -236,9 +238,12 @@ export const Housing = {
         }, 0);
         const penalty = this._getSellPenalty();
         let salePrice = Math.floor((baseValue + upgradeValue) * penalty * (house.condition / 100));
-        // (with the world: the buyers pay out of the town's purse, what it holds)
+        // The buyers pay out of a town's purse, what it holds: the town the house stands in,
+        // else (a house out in the country) the nearest town that keeps coin. No town, no buyer.
         const sTile = world && typeof world.getTile === 'function' ? world.getTile(q, r) : null;
-        if (sTile && sTile.settlement) salePrice = Utils.cents(Economy.drawTown(sTile.settlement, salePrice));
+        const buyers = (sTile && sTile.settlement) || (world ? Economy.nearestPurse(world, q, r) : null);
+        if (!buyers) return { success: false, message: 'There is no one about with the coin to buy it.' };
+        salePrice = Utils.cents(Economy.drawTown(buyers, salePrice));
 
         player.gold += salePrice;
         player.houses.splice(idx, 1);
@@ -421,7 +426,9 @@ export const Housing = {
      */
     processDaily(player, world) {
         const houses = player.houses || [];
-        if (houses.length === 0) return;
+        // (the houses whose upkeep went short today, for the day's notices: ui/game/endDay.js)
+        const unpaid = [];
+        if (houses.length === 0) return { unpaid };
 
         let totalMaintenance = 0;
         const bonuses = this.getTotalBonuses(player);
@@ -450,8 +457,11 @@ export const Housing = {
                 totalMaintenance += paid;
             }
             const tile = world && typeof world.getTile === 'function' ? world.getTile(house.q, house.r) : null;
-            if (paid > 0 && tile && tile.settlement) Economy.payTown(tile.settlement, paid);
+            // (a house out in the country, or in a town that takes no coin: the nearest town's people)
+            if (paid > 0 && !(tile && tile.settlement && Economy.payTown(tile.settlement, paid) > 0)
+                && !Economy.payNearest(world, house.q, house.r, paid)) MoneySupply.leak(world, -paid, 'housing');
 
+            if (paid < maint) unpaid.push({ house, name: house.name || ht.name, owed: Math.round((maint - paid) * 100) / 100, condition: house.condition, keeper: !!keeper });
             // Condition degrades slowly (1% every 30 days, approx); faster unkept
             if (Utils.random() < (paid < maint ? 0.2 : 0.033)) {
                 house.condition = Math.max(10, house.condition - 1);
@@ -461,9 +471,7 @@ export const Housing = {
         // Deduct maintenance
         if (totalMaintenance > 0) {
             player.gold -= totalMaintenance;
-            if (player.financeToday) {
-                player.financeToday.expenses.housing = (player.financeToday.expenses.housing || 0) + totalMaintenance;
-            }
+            Ledger.record(player, 'housing', -totalMaintenance);
         }
 
         // Karma from chapel
@@ -477,6 +485,7 @@ export const Housing = {
             player.health = Math.min(player.maxHealth, player.health + bonuses.healthRegen);
             // Extra stamina applied at rest-time via getHomeStaminaBonus
         }
+        return { unpaid };
     },
 
     /**

@@ -31,6 +31,9 @@ import { Hex } from '../core/hex.js';
 import { Utils } from '../core/utils.js';
 import { SettlementMarket } from './settlementMarket.js';
 import { TownLabour } from './townLabour.js';
+// (an estate gone with its town: its tenants' purses are spent at the nearest town — systems/estateTenants.js)
+import { Economy } from './economy.js';
+import { MoneySupply } from './moneySupply.js';
 import { Names } from '../core/names.js';
 
 const _num = (v, d = 0) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
@@ -276,6 +279,7 @@ export const Estates = {
                 // this rule): take them back, unless the player holds one
                 const rec = st.towns[key];
                 if (!ready && !(rec.ests || []).some(id => st.estates[id] && Estates.kindOf(st.estates[id].holder) === 'player')) {
+                    Estates._tenantsGo(world, rec);
                     for (const id of rec.ests || []) delete st.estates[id];
                     st.hv = _num(st.hv) + 1;
                     st.sales = st.sales.filter(x => (rec.ests || []).indexOf(x.id) < 0);
@@ -306,6 +310,7 @@ export const Estates = {
         // Towns gone: their estates go with them
         for (const [key, rec] of Object.entries(st.towns)) {
             if (seen.has(key)) continue;
+            Estates._tenantsGo(world, rec);
             for (const id of rec.ests || []) delete st.estates[id];
             st.hv = _num(st.hv) + 1;
             st.sales = st.sales.filter(x => rec.ests.indexOf(x.id) < 0);
@@ -313,6 +318,19 @@ export const Estates = {
         }
         st.syncAt = day;
         return added;
+    },
+
+    /** A town's estates gone: their tenant households' purses (estate.ten) go with them, spent at the nearest town. */
+    _tenantsGo(world, rec) {
+        const st = world && world.estates;
+        if (!st || !rec) return;
+        let coin = 0;
+        for (const id of rec.ests || []) {
+            const e = st.estates[id];
+            for (const h of (e && Array.isArray(e.ten) ? e.ten : [])) if (h && _num(h.purse) > 0) { coin += h.purse; h.purse = 0; }
+        }
+        coin = Utils.cents(coin);
+        if (coin > 0 && !Economy.payNearest(world, rec.q, rec.r, coin)) MoneySupply.leak(world, -coin, 'tenants');
     },
 
     // ── Reading ───────────────────────────────────────────

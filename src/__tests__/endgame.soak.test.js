@@ -8,6 +8,9 @@
 //   EG_SEEDS=101,202     seeds (default 101)
 //   EG_YEARS=100         years per run (default 100)
 //   EG_MAP=default       default (80×60, 10 realms) | small (80×55, 4) | medium (120×80, 6)
+//   EG_GEN=modern        the world's generator: legacy (default: the harness's old world, no town
+//                        eras or walls) | modern (the New Game sheet's, terrainGen 17: eras, walls,
+//                        so suburbs, quarters and satellites happen; playtest/harness.js genParams)
 //   EG_ORIGIN=monarch    the start (player/scenarios.js; default monarch)
 //   EG_MODE=grow         grow: the playtest bot plus a conqueror's habits (wars on
 //                        weaker realms, crowns dictated and accepted, viceroys, the
@@ -46,7 +49,7 @@
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
-import { loadData, newGame, endDay, carryOn } from './playtest/harness.js';
+import { loadData, newGame, endDay, carryOn, genParams } from './playtest/harness.js';
 import { botDay } from './playtest/bot.js';
 import { Scenarios } from '../player/scenarios.js';
 import { Throne } from '../systems/throne.js';
@@ -605,7 +608,7 @@ function milTraceYear(game, seed, year) {
 }
 
 function runOne(seed) {
-    const gen = MAPS[MAP] || {};
+    const gen = { ...genParams(ENV.EG_GEN), ...(MAPS[MAP] || {}) };
     let game = newGame(seed, gen);
     _maimGame = game;
     game.endgame = true;
@@ -831,9 +834,13 @@ function runOne(seed) {
             // When the ground runs out (world/townLand.js, systems/townSprawl.js): towns whose ground is
             // all built on, walls filled, old houses rebuilt denser, suburbs, satellite villages
             row.land = (() => {
-                let full = 0, wallFull = 0, rd = 0, rdNow = 0, sub = 0, subAt = 0, sats = 0, wood = 0, cleared = 0;
+                let full = 0, wallFull = 0, rd = 0, rdNow = 0, sub = 0, subAt = 0, sats = 0, wood = 0, cleared = 0, walled = 0, subSt = 0, subLots = 0, unsurveyed = 0, streets = 0, quarters = 0;
                 const names = [];
                 for (const v of w.getSettlementViews()) {
+                    // (its walls, its streets laid since — a suburb's among them, any kept unsurveyed — and whether it is a quarter of another town)
+                    if (v.townEra && v.townEra.walls) walled++;
+                    if (v.suburbOf) quarters++;
+                    for (const st of (v.growth && v.growth.streets) || []) { streets++; if (st.suburb) { subSt++; subLots += (st.lots || []).length; } if (st.unsurveyed) unsurveyed++; }
                     const h = v.housing;
                     const L = h && h.land;
                     if (!L) continue;
@@ -847,7 +854,7 @@ function runOne(seed) {
                     wood += L.wood || 0;
                     cleared += L.cleared || 0;
                 }
-                return { full, wallFull, rd, rdNow, sub, subAt, sats, wood: Math.round(wood), cleared, names };
+                return { full, wallFull, rd, rdNow, sub, subAt, quarters, sats, walled, streets, subSt, subLots, unsurveyed, wood: Math.round(wood), cleared, names };
             })();
             out(`  [${seed}] land y${year} ${JSON.stringify(row.land)}`);
             rows.push(row);

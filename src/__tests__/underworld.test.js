@@ -435,7 +435,7 @@ describe('existing crimes feed heat', () => {
         const fs = await import('fs');
         const path = await import('path');
         const src = rel => fs.readFileSync(path.resolve(__dirname, '..', rel), 'utf8');
-        expect(src('player/playerEconomy/caravans.js')).toMatch(/Underworld\.recordCrime\(player, world, 'smuggling_route'/);
+        expect(src('player/playerEconomy/caravanSales.js')).toMatch(/Underworld\.recordCrime\(player, world, 'smuggling_route'/);
         expect(src('systems/ships.js')).toMatch(/Underworld\.recordPiracy\(/);
         expect(src('player/playerMilitary/combat.js')).toMatch(/Underworld\.record(Crime|Piracy)\(/);
         expect(src('ui/actionMenu/skills.js')).toMatch(/Underworld\.recordCrime\(player, game\.world, 'smuggling'/);

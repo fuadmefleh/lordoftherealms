@@ -6,11 +6,14 @@ import { Harvests } from '../../world/harvests.js';
 import { Ledger } from '../../systems/ledger.js';
 import { PlayerCoin } from '../playerCoin.js';
 import { Hospitality } from '../../systems/hospitality.js';
+import { StableTrade } from '../../systems/stableTrade.js';
 import { Livestock } from '../../systems/livestock.js';
 import { BackRooms } from '../../systems/backRooms.js';
 import { Lots } from '../../systems/lots.js';
 import { PenalLabour } from '../../systems/penalLabour.js';
-import { Utils, Hex, WorldUnit, MarketDynamics, Quests, Technology, Infrastructure, WorldEvents, PlayerEffects, PlayerInventory, WEATHER_EFFECTS, Economy, Seasons, SettlementSize, SettlementMarket } from './_imports.js';
+import { Utils, Hex, WorldUnit, MarketDynamics, Quests, Technology, Infrastructure, WorldEvents, PlayerEffects, PlayerInventory, WEATHER_EFFECTS, Economy, Seasons, SettlementSize, SettlementMarket, BuildStores } from './_imports.js';
+
+const _num = (v, d = 0) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
 
 Object.assign(PlayerEconomy, {
     /**
@@ -34,6 +37,20 @@ Object.assign(PlayerEconomy, {
         const reduction = (typeof Technology !== 'undefined') ? Technology.getBuildingCostReduction(player) : 0;
         const local = tile && world ? Economy.constructionModifiers(world, tile.q, tile.r).cost : 1;
         return Math.round(def.cost * (1 - reduction) * local);
+    },
+
+    /**
+     * The coin a property costs to build here once the player's own store-room in
+     * this town has given its share of the timber and stone (systems/buildStores.js).
+     * → { full, cost, cover: { goodId: n }, saved }
+     */
+    getBuildPayment(player, def, tile = null, world = null) {
+        const full = PlayerEconomy.getBuildCost(player, def, tile, world);
+        // (in town its store-room and yard; out in the country the build yard on the hex)
+        const s = tile ? (tile.settlement || tile) : null;
+        if (!s) return { full, cost: full, cover: {}, saved: 0 };
+        const pb = BuildStores.pricedBuild(player, s, full);
+        return { full, cost: pb.cost, cover: pb.cover, saved: pb.saved };
     },
 
     /** Days to build `def` here: stone and timber nearby speed the work. */
@@ -67,8 +84,8 @@ Object.assign(PlayerEconomy, {
         const prop = PlayerEconomy.PROPERTY_TYPES[propertyType.toUpperCase()];
         if (!prop) return { canBuild: false, reason: 'Invalid property type' };
 
-        // Check gold
-        const cost = PlayerEconomy.getBuildCost(player, prop, tile, world);
+        // Check gold (what the player's store-room in the town gives stands in for its coin)
+        const cost = PlayerEconomy.getBuildPayment(player, prop, tile, world).cost;
         if (player.gold < cost) {
             return { canBuild: false, reason: `Need ${Utils.formatGold(cost)} gold (have ${Math.floor(player.gold)})` };
         }
@@ -175,16 +192,20 @@ Object.assign(PlayerEconomy, {
         const prop = check.property;
 
         // Deduct cost (kept on the property: its book value in the ledger's net worth)
-        const buildCost = PlayerEconomy.getBuildCost(player, prop, tile, world);
+        const pay = PlayerEconomy.getBuildPayment(player, prop, tile, world);
+        const buildCost = pay.full;
         // In town it stands on a building lot: one of the player's (opts.lotId, chosen on the
         // town map), else a bare lot they hold, else a free one bought now (systems/lots.js)
         const lot = tile && tile.settlement ? Lots.lotForProperty(player, tile.settlement, { lotId: opts.lotId }) : null;
         if (lot && !lot.ok) return { success: false, reason: lot.reason };
-        if (lot && lot.price > 0 && (player.gold || 0) < buildCost + lot.price) {
-            return { success: false, reason: `Needs ${Utils.formatGold(buildCost)}g to build and ${Utils.formatGold(lot.price)}g for a building lot in ${tile.settlement.name || 'town'}` };
+        if (lot && lot.price > 0 && (player.gold || 0) < pay.cost + lot.price) {
+            return { success: false, reason: `Needs ${Utils.formatGold(pay.cost)}g to build and ${Utils.formatGold(lot.price)}g for a building lot in ${tile.settlement.name || 'town'}` };
         }
         // (the builders and the timber merchants are the nearest town's: its purse is paid)
-        PlayerCoin.pay(world, player, buildCost, PlayerEconomy.propertyTown(world, tile, { hire: PlayerEconomy._nearTown(world, tile) }) || { q: tile.q, r: tile.r }, 'propertyBought');
+        // (the timber and stone of the player's own store-room in the town go into it at no coin: systems/buildStores.js)
+        const place = tile.settlement || tile;
+        const fromStore = BuildStores.draw(player, place, pay.cover);
+        if (pay.cost > 0) PlayerCoin.pay(world, player, pay.cost, PlayerEconomy.propertyTown(world, tile, { hire: PlayerEconomy._nearTown(world, tile) }) || { q: tile.q, r: tile.r }, 'propertyBought');
 
         // Determine what this property produces
         let produces = prop.produces;
@@ -254,7 +275,7 @@ Object.assign(PlayerEconomy, {
         //     InnerMap.placePropertyOnInnerMap(tile, newProperty, tile.q, tile.r);
         // }
 
-        return { success: true, property: newProperty, underConstruction: constructionDays > 0, constructionDays, lotId, lotPrice };
+        return { success: true, property: newProperty, underConstruction: constructionDays > 0, constructionDays, lotId, lotPrice, paid: pay.cost, fromStore, storeText: Object.keys(fromStore).length ? `${BuildStores.describe(fromStore)} from ${BuildStores.where(player, place)}` : '' };
     },
 
     /** Properties you can run before administrative overhead sets in. */
@@ -293,6 +314,49 @@ Object.assign(PlayerEconomy, {
      * town it hires its hands from (property.hire, systems/labour.js). Its
      * purse pays the property's takings and gets the goods it sells.
      */
+    /**
+     * The market a property's auto-sell sells into: its own town (propertyTown),
+     * else the nearest town that keeps a purse. → a settlement or null.
+     */
+    autoSellTown(world, tile, property) {
+        return PlayerEconomy.propertyTown(world, tile, property) || PlayerCoin.nearestTown(world, null, tile) || null;
+    },
+
+    /**
+     * Is the player at this property (standing on its hex)? Goods only move
+     * between the packs and a property's stores by hand, there: from afar the
+     * orders that need no carrying (what it makes, auto-sell, distribution,
+     * caravans out of its store) still work.
+     */
+    atProperty(player, tile) {
+        return !!(player && tile && Number.isFinite(player.q) && player.q === tile.q && player.r === tile.r);
+    },
+
+    /** Why a goods-moving order can't be given from here (null when the player is there). */
+    notHereReason(player, tile, prop = null) {
+        if (PlayerEconomy.atProperty(player, tile)) return null;
+        return `You must be at the ${prop && prop.name ? prop.name : 'property'} to move goods in or out by hand${tile ? ` (${tile.q}, ${tile.r})` : ''}; send a caravan or set a distribution plan from afar.`;
+    },
+
+    /**
+     * Goods a property keeps that are not its current output (property.held,
+     * by good): a former product left after a retooling, a workshop's old
+     * inputs, a caravan's unsold load come home to a full store. Waits there
+     * for the player to collect, or goes with the property when it is sold.
+     */
+    holdGoods(property, goodId, n) {
+        const k = Math.floor(Number(n) || 0);
+        if (!property || !goodId || !(k > 0)) return 0;
+        if (!property.held || typeof property.held !== 'object') property.held = {};
+        property.held[goodId] = (property.held[goodId] || 0) + k;
+        return k;
+    },
+
+    /** Units held (property.held) of all goods. */
+    heldCount(property) {
+        return Object.values((property && property.held) || {}).reduce((a, v) => a + (v > 0 ? v : 0), 0);
+    },
+
     propertyTown(world, tile, property) {
         if (tile && tile.settlement) return tile.settlement;
         const h = property && property.hire;
@@ -335,8 +399,13 @@ Object.assign(PlayerEconomy, {
      * → { amount (before the season), season (today's multiplier, 1 when the
      *    property has no seasonal curve), seasonal, perDay (today's estimate),
      *    resBonus, factors: [{ label, mult }] (each factor ≠ 1, in order) }
+     * `owner` (a held building's holder, player/heldProperties.js holderBonuses):
+     * { livestock, skill, skillLabel, tech, techLabel, steward, stewardLabel,
+     * granary, farm } stand in for the player's herds, commerce, technology,
+     * granaries, steward and blessings; the land, weather, events, the season,
+     * the harvest and the town's hands are the world's, the same for anyone.
      */
-    outputFactors(world, player, tile, property) {
+    outputFactors(world, player, tile, property, owner = null) {
         const def = PlayerEconomy.getPropertyDef(property.type);
         const factors = [];
         const note = (label, mult) => { if (Number.isFinite(mult) && Math.abs(mult - 1) > 1e-6) factors.push({ label, mult }); return mult; };
@@ -357,16 +426,19 @@ Object.assign(PlayerEconomy, {
         // The beasts kept there (systems/livestock.js): a Pasture's flock, a
         // Dairy's milkers, a Ranch's cattle, a Horse Ranch's mares make its
         // output (1 at its target head); a farm's horses and pigs lift its harvest
-        amount *= note('Livestock', Livestock.workFactor(world, player, tile, property) * Livestock.draftFactor(world, player, tile, property));
+        amount *= note('Livestock', owner ? _num(owner.livestock, 1) : Livestock.workFactor(world, player, tile, property) * Livestock.draftFactor(world, player, tile, property));
 
         // Level bonus (10% per level)
         amount *= note(`Level ${property.level || 1}`, 1 + ((property.level || 1) - 1) * 0.1);
 
         // Commerce skill bonus (5% per level)
-        amount *= note('Commerce skill', 1 + ((player.skills && player.skills.commerce) || 0) * 0.05);
+        if (owner) amount *= note(owner.skillLabel || 'Skill', _num(owner.skill, 1));
+        else amount *= note('Commerce skill', 1 + ((player.skills && player.skills.commerce) || 0) * 0.05);
 
         // Technology production bonus
-        if (typeof Technology !== 'undefined') {
+        if (owner) {
+            if (_num(owner.tech) > 0) amount *= note(owner.techLabel || 'Technology', 1 + _num(owner.tech));
+        } else if (typeof Technology !== 'undefined') {
             const techBonus = Technology.getProductionBonus(player, property.type);
             if (techBonus > 0) amount *= note('Technology', 1 + techBonus);
         }
@@ -380,7 +452,7 @@ Object.assign(PlayerEconomy, {
         // Timed world events: droughts/harvests hit farms, gold rushes boost mines.
         // A Granary within a hex adds +20% and halves bad-harvest losses.
         if (def && def.category === 'farming') {
-            const granary = Technology.hasBuildingNear(player, world, 'granary', tile.q, tile.r, 1);
+            const granary = owner ? !!owner.granary : Technology.hasBuildingNear(player, world, 'granary', tile.q, tile.r, 1);
             let farmMod = WorldEvents.getModifier(world, 'farmProduction', tile);
             // Today's weather: rain waters the fields, snow and heat wither them
             // (irrigation shields crops from heat waves)
@@ -398,12 +470,13 @@ Object.assign(PlayerEconomy, {
         if (def && def.riverBonus && tile.hasRiver) amount *= note('Water-wheel', 1 + def.riverBonus);
 
         // Prosperity miracle and a House Steward
-        amount *= note('Steward and blessings', PlayerEffects.propertyIncomeMultiplier(player));
+        if (owner) amount *= note(owner.stewardLabel || 'Steward', _num(owner.steward, 1));
+        else amount *= note('Steward and blessings', PlayerEffects.propertyIncomeMultiplier(player));
         // Only as many hands as the nearest town can spare (world/townLabour.js),
         // and a mine's or quarry's convict gang on top (systems/penalLabour.js)
         amount *= note('Hands the town can spare', PenalLabour.mineStaffing(property, TownLabour.staffing(property.hire)));
         // Bountiful Harvest miracle
-        if (def && def.category === 'farming') amount *= note('Bountiful Harvest', PlayerEffects.farmProductionMultiplier(player));
+        if (def && def.category === 'farming') amount *= note('Bountiful Harvest', owner ? _num(owner.farm, 1) : PlayerEffects.farmProductionMultiplier(player));
 
         // The year's harvest in its region, its soil and rotation (world/harvests.js),
         // and the agricultural year's curve (world/seasons.js: yearly mean 1)
@@ -443,7 +516,21 @@ Object.assign(PlayerEconomy, {
      * Produce goods from all properties
      */
     produceGoods(player, world) {
+        // (the day's auto-sales, for one notice saying which market has them: ui/game/endDay.js)
+        player._autoSalesToday = [];
+        // (the day's upkeep, property by property — what was owed and what was really paid,
+        // and which stood idle for want of it — and the output lost to full stores:
+        // for the day-end's books and notices, ui/game/endDay.js)
+        player._upkeepToday = [];
+        player._stableSalesToday = null;
+        player._wastedToday = [];
         if (!player.properties || player.properties.length === 0) return {};
+        const _upkeepRow = (property, prop, owed, paid, idle = null) => {
+            property.paidUpkeepToday = paid;
+            if (idle === 'unpaid') property.unpaid = { day: world.day, owed };
+            else if (paid > 0 || idle == null) delete property.unpaid;
+            player._upkeepToday.push({ property: property.name || property.type, type: property.type, q: prop.q, r: prop.r, owed, paid, idle });
+        };
 
         const production = {};
 
@@ -458,8 +545,12 @@ Object.assign(PlayerEconomy, {
             const property = PlayerEconomy.findPropertyAt(tile, prop.type);
             if (!property) continue;
             if (property.underConstruction) continue; // Still building
+            // What it keeps besides its output (property.held: a former product, old inputs, a
+            // caravan's load come home) is sold with it when auto-sell is on
+            if (property.autoSell && !property.distPlan && property.held) PlayerEconomy._autoSellHeld(world, player, tile, property);
             // Sabotaged or raided by a rival House (systems/schemes.js)
             if (property.sabotagedDays > 0) {
+                _upkeepRow(property, prop, 0, 0, 'sabotaged');
                 property.sabotagedDays--;
                 property.daysOwned = (property.daysOwned || 0) + 1;
                 continue;
@@ -468,6 +559,8 @@ Object.assign(PlayerEconomy, {
 
             // Handle retooling countdown (workshop/brewery recipe change)
             if (property.retooling) {
+                // (the hands are laid off while the tools are changed: no wages, no output)
+                _upkeepRow(property, prop, 0, 0, 'retooling');
                 property.retoolingDaysLeft = (property.retoolingDaysLeft || 0) - 1;
                 if (property.retoolingDaysLeft <= 0) {
                     property.retooling = false;
@@ -480,7 +573,12 @@ Object.assign(PlayerEconomy, {
             // Tavern earns gold directly — handled separately
             if (property.type === 'tavern') {
                 const upkeepCost = PlayerEconomy.getPropertyUpkeep(player, property);
-                if (player.gold >= upkeepCost) {
+                if (player.gold < upkeepCost) {
+                    // (no wages, no open door: it stands idle today)
+                    property.todayIncome = 0;
+                    _upkeepRow(property, prop, upkeepCost, 0, 'unpaid');
+                } else {
+                    _upkeepRow(property, prop, upkeepCost, upkeepCost);
                     PlayerCoin.pay(world, player, upkeepCost, PlayerEconomy.propertyTown(world, tile, property) || { q: tile.q, r: tile.r }); // (the staff's wages)
                     // Calculate tavern income based on settlement size
                     let baseIncome = 14;
@@ -540,7 +638,29 @@ Object.assign(PlayerEconomy, {
                 const mult = TownLabour.staffing(property.hire) * PlayerEffects.propertyIncomeMultiplier(player)
                     * (1 + Technology.getEffectTotal(player, 'propertyIncomeBonus')) * (1 + player.skills.commerce * 0.03);
                 const day = Hospitality.runProperty(world, player, tile, property, upkeepCost, mult);
+                // (its upkeep is paid inside the house's day, out of the takings and the purse)
+                _upkeepRow(property, prop, upkeepCost, day && day.upkeepPaid != null ? day.upkeepPaid : upkeepCost);
                 if (day.takings > 0) production['hospitality_income'] = (production['hospitality_income'] || 0) + day.takings;
+                property.daysOwned = (property.daysOwned || 0) + 1;
+                continue;
+            }
+
+            // A stable sells its horses to the town's people who can pay (systems/stableTrade.js)
+            if (StableTrade.isKind(property.type)) {
+                const upkeepCost = PlayerEconomy.getPropertyUpkeep(player, property);
+                if (player.gold < upkeepCost) {
+                    // (no hands, no open gate: it stands shut today)
+                    property.todayIncome = 0;
+                    _upkeepRow(property, prop, upkeepCost, 0, 'unpaid');
+                } else {
+                    _upkeepRow(property, prop, upkeepCost, upkeepCost);
+                    PlayerCoin.pay(world, player, upkeepCost, PlayerEconomy.propertyTown(world, tile, property) || { q: tile.q, r: tile.r }); // (the grooms' wages)
+                    const mult = TownLabour.staffing(property.hire) * PlayerEffects.propertyIncomeMultiplier(player)
+                        * (1 + Technology.getEffectTotal(player, 'propertyIncomeBonus'));
+                    const day = StableTrade.runProperty(world, player, tile, property, upkeepCost, mult);
+                    // (told once at the day's end: ui/game/endDay.js)
+                    if (day.notices.length) player._stableSalesToday = (player._stableSalesToday || []).concat(day.notices);
+                }
                 property.daysOwned = (property.daysOwned || 0) + 1;
                 continue;
             }
@@ -567,9 +687,11 @@ Object.assign(PlayerEconomy, {
             // Pay upkeep first — an unpaid property idles and keeps its inputs
             const upkeepCost = PlayerEconomy.getPropertyUpkeep(player, property);
             if (player.gold < upkeepCost) {
+                _upkeepRow(property, prop, upkeepCost, 0, 'unpaid');
                 property.daysOwned++;
                 continue;
             }
+            _upkeepRow(property, prop, upkeepCost, upkeepCost);
             // (the hands' wages and the repairs go to the town they come from)
             PlayerCoin.pay(world, player, upkeepCost, PlayerEconomy.propertyTown(world, tile, property) || { q: tile.q, r: tile.r });
 
@@ -636,6 +758,7 @@ Object.assign(PlayerEconomy, {
                 const stored = Math.min(producedAmount, room);
                 property.wastedToday = producedAmount - stored;
                 producedAmount = stored;
+                if (property.wastedToday > 0) player._wastedToday.push({ property: property.name || property.type, type: property.type, q: prop.q, r: prop.r, good: producedGood, n: property.wastedToday });
             }
             // (what was actually put by today, for the panels and the day's
             // distribution plan: player/distribution.js)
@@ -653,30 +776,69 @@ Object.assign(PlayerEconomy, {
             // Auto sell if enabled (simple logic)
             // (a distribution plan says where the output goes instead: player/distribution.js)
             if (property.autoSell && !property.distPlan && property.storage > 0 && producedAmount > 0) {
-                const sellAmount = property.storage;
-                // ... same as before
-                const goodType = producedGood.toUpperCase();
-                const good = PlayerEconomy.GOODS[goodType];
-                if (good) {
-                    // Auto-selling into the harvest glut fetches harvest prices; the
-                    // goods go to the town's market and its purse pays (as far as it can)
-                    const town = PlayerEconomy.propertyTown(world, tile, property) || PlayerCoin.nearestTown(world, null, tile);
-                    const unit = good.basePrice * 0.5 * Seasons.priceMultiplier(good.id, Seasons.today(world));
-                    const can = town ? Economy.townPurse(town) : 0;
-                    const n = can == null || !(unit > 0) ? sellAmount : Math.min(sellAmount, Math.floor(can / unit));
-                    const income = Math.floor(n * unit);
-                    if (n > 0) {
-                        Economy.drawTown(town, income);
-                        if (town && SettlementMarket.tracks(good.id)) SettlementMarket.add(town, good.id, n);
-                        player.gold += income;
-                        Ledger.record(player, 'properties', income);
-                        property.storage = Math.max(0, property.storage - n);
-                    }
-                }
+                const sold = PlayerEconomy._autoSellLot(world, player, tile, property, producedGood, property.storage);
+                if (sold > 0) property.storage = Math.max(0, property.storage - sold);
             }
         }
 
         return production;
+    },
+
+    /**
+     * Auto-sell `n` of `goodId` out of a property's store into the market of
+     * its town (autoSellTown): at half its worth in the season, the goods into
+     * the town's stock and its purse paying, only as many as it can pay for.
+     * A good no market trades stays (property.autoSellBlocked says why).
+     * → units sold (the caller takes them out of the store)
+     */
+    _autoSellLot(world, player, tile, property, goodId, n) {
+        const good = goodId ? PlayerEconomy.GOODS[String(goodId).toUpperCase()] : null;
+        const sellAmount = Math.floor(Number(n) || 0);
+        if (!good || !(sellAmount > 0)) return 0;
+        if (!SettlementMarket.tracks(good.id)) {
+            // (no market trades it: it stays in store to be collected, not paid for and lost)
+            property.autoSellBlocked = `No market buys ${String(good.name || good.id).toLowerCase()}: it stays in store for you to collect.`;
+            return 0;
+        }
+        // Auto-selling into the harvest glut fetches harvest prices; the
+        // goods go to the town's market and its purse pays (as far as it can)
+        property.autoSellBlocked = null;
+        const town = PlayerEconomy.autoSellTown(world, tile, property);
+        if (!town) return 0;
+        const unit = good.basePrice * 0.5 * Seasons.priceMultiplier(good.id, Seasons.today(world));
+        const can = Economy.townPurse(town);
+        const k = can == null || !(unit > 0) ? sellAmount : Math.min(sellAmount, Math.floor(can / unit));
+        if (!(k > 0)) return 0;
+        const income = Math.floor(k * unit);
+        Economy.drawTown(town, income);
+        SettlementMarket.add(town, good.id, k);
+        player.gold += income;
+        Ledger.record(player, 'properties', income);
+        // (where it went, for the property's panel and the day's notice: the market
+        // that has it may not be the town you are standing in)
+        property.lastSale = { day: world.day, good: good.id, n: k, income, town: town.name, q: town.q, r: town.r };
+        if (Array.isArray(player._autoSalesToday)) player._autoSalesToday.push({ ...property.lastSale, property: property.name || property.type });
+        return k;
+    },
+
+    /**
+     * Auto-sell what a property keeps besides its output (property.held, by
+     * good), each good as _autoSellLot finds buyers for it; what no market
+     * takes, or its purse cannot pay for, stays held. → units sold
+     */
+    _autoSellHeld(world, player, tile, property) {
+        const held = property && property.held;
+        if (!held || typeof held !== 'object') return 0;
+        let sold = 0;
+        for (const g of Object.keys(held).sort()) {
+            const have = Math.floor(Number(held[g]) || 0);
+            if (!(have > 0)) { delete held[g]; continue; }
+            const k = PlayerEconomy._autoSellLot(world, player, tile, property, g, have);
+            if (k > 0) { held[g] = have - k; sold += k; }
+            if (!(held[g] > 0)) delete held[g];
+        }
+        if (!Object.keys(held).length) delete property.held;
+        return sold;
     },
 
     /**

@@ -379,7 +379,7 @@ export const NpcTasks = {
 
     /**
      * The objectives of an NPC task, made concrete from where the giver lives.
-     * @param {object} ctx { player, world, giver, quest id (seed) }
+     * @param {object} ctx { player, world, giver, quest id (seed), find? (the hook's own find list, over the task's) }
      * @returns {{ objectives, carrying?, person?, alt?, findKind }|null} null when nothing concrete fits
      */
     build(taskId, ctx) {
@@ -413,7 +413,9 @@ export const NpcTasks = {
                 text: _fill(def.deliver ? def.deliverText : def.fetchText, vars),
             };
         } else {
-            for (const opt of def.find || []) {
+            // (a hook built from the town's real trouble names its own target: a good the market is out of — NpcKnowledge.worldHooks)
+            const finds = Array.isArray(ctx.find) && ctx.find.length ? ctx.find : def.find || [];
+            for (const opt of finds) {
                 const [kind, arg] = String(opt).split(':');
                 const args = arg ? arg.split(',') : null;
                 if (kind === 'site' || kind === 'newsite') {
@@ -692,6 +694,8 @@ export const NpcTasks = {
             kid.away = null;
             Townsfolk._log(kid, day, 'rescued', null, null);
         } else {
+            // (an away one's purse is in no count — systems/coinCensus.js: their heir's or their town's now)
+            Townsfolk.leavePurse(at.folk, kid, world, day);
             kid.away = { d: day, to: toTown || 'the wider world' };
             Townsfolk._log(kid, day, 'left', null, kid.away.to);
             for (const pid of kid.parents || []) Townsfolk._log(Townsfolk.get(at.folk, pid), day, 'kidLeft', kid.id, kid.away.to);
@@ -702,6 +706,7 @@ export const NpcTasks = {
     hideKid(world, person, where) {
         if (!person || !person.uid) return;
         const at = NpcTasks.personByUid(world, person.uid);
+        if (at && !at.person.away) Townsfolk.leavePurse(at.folk, at.person, world, _day(world) || 1);
         if (at && !at.person.away) at.person.away = { d: _day(world) || 1, to: where || 'the wilds', missing: true };
     },
 };

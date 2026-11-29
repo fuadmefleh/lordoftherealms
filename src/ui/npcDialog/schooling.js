@@ -3,9 +3,7 @@
 import { TownSchool } from '../../systems/townSchool.js';
 import { Townsfolk } from '../../systems/townsfolk.js';
 import { TownJobs } from '../../systems/townJobs.js';
-import { dialogState } from './shared.js';
-import { _render } from './render.js';
-import { _animateDispositionChange } from './choices.js';
+import { dialogState, _say as _sayShared } from './shared.js';
 import { Utils } from '../../core/utils.js';
 
 function _ctx() {
@@ -21,16 +19,10 @@ function _ctx() {
 
 const _asked = a => dialogState._lines.some(l => l._action === a);
 
-function _say(action, said, text, change = 0, note = null) {
-    const c = _ctx();
-    if (!c) return;
-    dialogState._lines.push({ speaker: 'You', text: said, isNpc: false, _action: action });
-    dialogState._lines.push({ speaker: c.npc.name, icon: c.npc.icon, text, isNpc: true, _action: action });
-    dialogState._lineIndex = dialogState._lines.length - 1;
-    if (change) _animateDispositionChange(change);
-    if (note && c.game.ui && c.game.ui.showNotification) setTimeout(() => c.game.ui.showNotification(note[0], note[1], 'success'), 900);
-    if (c.game.ui && c.game.ui.updateStats) c.game.ui.updateStats(c.game.player, c.game.world);
-    _render();
+/** (`shown`: goodwill the school's systems already gave — shown, not given again) */
+function _say(action, said, text, shown = 0, note = null) {
+    if (!_ctx()) return;
+    _sayShared(action, said, () => ({ text, shown, note: note ? [note[0], note[1], 'success'] : null, stats: true }));
 }
 
 /** Who teaches: the priest, or the schoolmaster on the book. */

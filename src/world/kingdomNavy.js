@@ -33,6 +33,18 @@ import { Utils } from '../core/utils.js';
 import { Hex } from '../core/hex.js';
 import { Terrain } from './terrain.js';
 import { CrownBooks } from './crownBooks.js';
+import { Economy } from './economy.js';
+
+/**
+ * The shipwrights are paid: the coin goes into the capital's purse (CrownBooks.spendAtCapital),
+ * else the nearest town that keeps one. → what was paid (0: no purse anywhere — nothing built).
+ */
+function _payShipwrights(world, kingdom, cost) {
+    let paid = CrownBooks.spendAtCapital(world, kingdom, cost);
+    const cap = kingdom && kingdom.capital;
+    if (paid < cost && cap && Number.isFinite(cap.q) && world && typeof world.getTile === 'function' && Economy.payNearest(world, cap.q, cap.r, cost - paid)) paid = cost;
+    return paid;
+}
 import { Shipcraft } from './shipcraft.js';
 
 /** Tuning; overridden from data/military.json → kingdomNavy. */
@@ -77,6 +89,20 @@ const CONFIG = {
         warCargoSeized: 0.5,   // ...and by a realm at war with you
         renown: 2,
         warScore: 10,          // war score against a realm the player is fighting
+    },
+    // The fleet's hands (systems/navyHands.js): every point of strength wants
+    // sailorsPerStrength men, drawn from the realm's ports' pools of sailors;
+    // strength without the men to sail it lies unmanned (navy.unmanned, not
+    // counted in effectiveStrength). Strength lost in battle loses its men:
+    // survivorShare of them come home to the realm's ports, the rest die.
+    // A captured ship's hands are held prisonerDays, then let go into the
+    // captor's nearest port; her hull joins the captor's fleet at
+    // hullShare × her fighting strength.
+    hands: {
+        sailorsPerStrength: 1,
+        survivorShare: 0.35,
+        prisonerDays: 40,
+        hullShare: 1,
     },
     liegeService: {
         share: 0.5,            // share of the player's squadron strength that counts in the liege's fleet
@@ -206,7 +232,18 @@ export const KingdomNavy = {
         n.cap = Math.min(KingdomNavy.portCap(kingdom, ports), treasuryCap);
 
         if (!n._init) {
-            n.strength = Math.floor(n.cap * CONFIG.startShare);
+            // (the first fleet is built from the realm's wealth: its hulls paid for out of the
+            // treasury to the shipwrights at buildCost a point, as far as it holds; its men are
+            // signed on out of its ports' pools by systems/navyHands.js, the rest lies unmanned)
+            const want = Math.floor(n.cap * CONFIG.startShare);
+            const afford = CONFIG.buildCost > 0 ? Math.floor(Math.max(0, kingdom.treasury || 0) / CONFIG.buildCost) : want;
+            n.strength = Math.max(0, Math.min(want, afford));
+            const cost = n.strength * CONFIG.buildCost;
+            if (cost > 0) {
+                const paid = _payShipwrights(world, kingdom, cost);
+                kingdom.treasury -= paid;
+                if (paid < cost) n.strength = 0;
+            }
             n._init = true;
         }
 
@@ -217,7 +254,7 @@ export const KingdomNavy = {
         const oars = Math.min(n.strength * CONFIG.upkeep * 0.5, (Number(n.convictOars) || 0) * CONFIG.convictOarSave);
         const upkeep = Math.ceil(n.strength * CONFIG.upkeep - oars);
         if (upkeep > 0) {
-            if ((kingdom.treasury || 0) >= upkeep) { kingdom.treasury -= upkeep; CrownBooks.note(kingdom, 'army', upkeep); CrownBooks.spendAtCapital(world, kingdom, upkeep); }
+            if ((kingdom.treasury || 0) >= upkeep) { const paid = _payShipwrights(world, kingdom, upkeep); kingdom.treasury -= paid; CrownBooks.note(kingdom, 'army', paid); }
             else n.strength = Math.floor(n.strength * (1 - CONFIG.unpaidDecay));
         }
 
@@ -228,9 +265,10 @@ export const KingdomNavy = {
             const want = Math.min(n.cap - n.strength, Math.max(1, Math.ceil((n.cap - n.strength) * CONFIG.buildRate)));
             const cost = want * CONFIG.buildCost;
             if ((kingdom.treasury || 0) >= cost) {
-                kingdom.treasury -= cost;
-                CrownBooks.spendAtCapital(world, kingdom, cost); // (the shipwrights are paid)
-                n.strength += want;
+                // (the shipwrights are paid: no purse to pay, nothing built)
+                const paid = _payShipwrights(world, kingdom, cost);
+                kingdom.treasury -= paid;
+                if (paid >= cost) n.strength += want;
             }
         }
         }
@@ -246,7 +284,8 @@ export const KingdomNavy = {
     effectiveStrength(kingdom) {
         const n = kingdom && kingdom.navy;
         if (!n) return 0;
-        return Math.max(0, (n.strength || 0) + (n.auxiliary || 0));
+        // (strength with no hands to sail it stays in harbour — systems/navyHands.js)
+        return Math.max(0, (n.strength || 0) - Math.max(0, Number(n.unmanned) || 0) + (n.auxiliary || 0));
     },
 
     isBlockaded(kingdom) {
@@ -296,8 +335,12 @@ export const KingdomNavy = {
         const wn = KingdomNavy.ensure(winner);
         const ln = KingdomNavy.ensure(loser);
         // Only the royal fleets bleed; lent galleys are wounded by the player side
+        // (the strength sunk takes its men with it: navy.sunk, read by systems/navyHands.js)
+        const l0 = ln.strength, w0 = wn.strength;
         ln.strength = Math.floor(ln.strength * (1 - B.loserLoss));
         wn.strength = Math.floor(wn.strength * (1 - B.winnerLoss));
+        ln.sunk = (Number(ln.sunk) || 0) + (l0 - ln.strength);
+        wn.sunk = (Number(wn.sunk) || 0) + (w0 - wn.strength);
         // Battles the sworn player's galleys fought in (RealmPolitics.processFleetService reads them)
         if (wn.auxiliary > 0) KingdomNavy._auxResult(wn, loser.id).won += 1;
         if (ln.auxiliary > 0) KingdomNavy._auxResult(ln, winner.id).lost += 1;

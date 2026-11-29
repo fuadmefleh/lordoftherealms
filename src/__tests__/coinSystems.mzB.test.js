@@ -13,6 +13,7 @@ import { coinGame, measure, coinTowns, standIn } from './playtest/coinCheck.js';
 import { Patronage } from '../systems/patronage.js';
 import { Petitions } from '../systems/petitions.js';
 import { Pirates } from '../systems/pirates.js';
+import { SeaWrecks } from '../systems/seaWrecks.js';
 import { PublicWorks } from '../systems/publicWorks.js';
 import { Transport } from '../world/transport.js';
 import { OutlawLairs } from '../systems/outlawLairs.js';
@@ -93,9 +94,18 @@ describe('systems o–r move real coin', () => {
         const hang = measure(g.world, g.player, () => Pirates._crewFate(g.player, g.world, st, { cargo: {} }, 'hang', (phase) => ({ phase }), () => ({ done: true })));
         expect(g.player.gold).toBeGreaterThan(gold0);
         expect(Math.abs(hang.unbooked)).toBeLessThan(TOL);
-        // A strongbox in a derelict: coin from the sea, booked as found
+        // A strongbox in a derelict: coin that went down in these waters (systems/seaWrecks.js),
+        // counted where it lies — brought up, it moves into the player's purse; none sunk, none found
+        const none = measure(g.world, g.player, () => Pirates._applyOutcome(g.player, g.world, null, { gold: [30, 30] }));
+        expect(none.delta).toBeCloseTo(0, 6);
+        expect(Math.abs(none.unbooked)).toBeLessThan(TOL);
+        const lying = 500;
+        SeaWrecks.sinkCoin(g.world, g.player.q, g.player.r, lying);
+        const purse0 = g.player.gold;
         const sea = measure(g.world, g.player, () => Pirates._applyOutcome(g.player, g.world, null, { gold: [30, 30] }));
-        expect(sea.delta).toBeGreaterThan(0);
+        expect(g.player.gold).toBeGreaterThan(purse0);
+        expect(SeaWrecks.coinNear(g.world, g.player.q, g.player.r)).toBeCloseTo(lying - (g.player.gold - purse0), 6);
+        expect(sea.delta).toBeCloseTo(0, 6);
         expect(Math.abs(sea.unbooked)).toBeLessThan(TOL);
         // A prize sold to a broker: out of the port's purse
         const sell = measure(g.world, g.player, () => Pirates._shipFate(g.player, g.world, st, { cargo: {} }, 'sell', () => ({ done: true })));

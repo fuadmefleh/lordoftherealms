@@ -4,9 +4,11 @@
 // Every chest, crate, barrel, shelf and sack on an inner map holds something.
 // What the place wants in it is rolled from the world seed, the place (world
 // tile, the building, the furniture's spot) and the restock period.
-//   - Unclaimed containers (the wilds, ruins, lairs) hold that roll: finds
-//     from nature. What the player removed is stored on player.containerLoot
-//     [key] = { period, taken: { goodId: qty } } (saved with the player).
+//   - Unclaimed containers (the wilds, ruins, caves) hold that roll at the
+//     first look and are never restocked from nothing: what is left of it is
+//     player.containerLoot[key].once (saved with the player). The chests and
+//     crates at a standing outlaw lair hold the lair's own hoard
+//     (systems/outlawLairs.js): what is taken from them leaves the hoard.
 //   - Someone else's (a town's houses, shops and streets) hold what the owner
 //     has really got (larder()): each period the household or business tops
 //     it up to the roll out of the town's market stock (bought from the town's
@@ -41,6 +43,7 @@ import { Underworld } from './underworld.js';
 import { Laws } from './laws.js';
 import { Ledger } from './ledger.js';
 import { Economy } from '../world/economy.js';
+import { MoneySupply } from '../world/moneySupply.js';
 import { SocialSkills } from './socialSkills.js';
 import { SettlementMarket } from '../world/settlementMarket.js';
 import { Seasons } from '../world/seasons.js';
@@ -72,6 +75,8 @@ const DEFAULTS = {
     outdoors: {},
     pools: {},
     publicBuildings: ['ruin', 'abandoned', 'camp', 'cave', 'lair'],
+    // (the boxes at an outlaw lair that hold its hoard: systems/outlawLairs.js)
+    hoardTypes: ['chest', 'crate', 'barrel', 'sack', 'sack_pile', 'crate_stack', 'barrel_rack'],
     theft: {
         base: 0.18, perWitness: 0.16, witnessRange: 6, ownerInside: 0.12, guardWitness: 0.2,
         night: -0.1, nightFrom: 22, nightTo: 5, perStealth: -0.04, perValue: 0.0015, outdoorsTown: 0.06,
@@ -207,7 +212,11 @@ export const Containers = {
         let rec = player.containerLoot[k];
         if (!rec || rec.period !== period) {
             // (an out-of-town owner's store outlives the period: nothing restocks it)
-            rec = rec && rec.larder ? { period, taken: {}, larder: rec.larder } : { period, taken: {} };
+            // (nor is an unclaimed box's first look: rec.once)
+            const keep = {};
+            if (rec && rec.larder) keep.larder = rec.larder;
+            if (rec && rec.once) keep.once = rec.once;
+            rec = { period, taken: {}, ...keep };
             player.containerLoot[k] = rec;
         }
         return rec;
@@ -276,6 +285,28 @@ export const Containers = {
         return rec;
     },
 
+    /** The standing outlaw lair on this container's world tile, or null. */
+    _lairAt(player, world, ctx) {
+        const st = player && player.outlawLairs;
+        if (!st || !Array.isArray(st.lairs) || !ctx || ctx.inSettlement) return null;
+        return st.lairs.find(l => l && l.status === 'active' && l.q === _num(ctx.worldQ) && l.r === _num(ctx.worldR) && l.hoard) || null;
+    },
+
+    /** An unclaimed box's one stocking (the first look's roll), what is left of it. */
+    _once(player, world, ctx) {
+        const rec = Containers._record(player, world, ctx);
+        if (!rec.once) {
+            // (an older save's taking this period comes off the first look)
+            const once = Containers.stocked(world, ctx);
+            for (const [id, n] of Object.entries(rec.taken || {})) {
+                once[id] = Math.max(0, _num(once[id]) - _num(n));
+                if (!once[id]) delete once[id];
+            }
+            rec.once = once;
+        }
+        return rec.once;
+    },
+
     /** What's in it now: { goodId: qty }. */
     contents(player, world, ctx) {
         if (Containers.access(ctx) === 'steal') {
@@ -284,6 +315,25 @@ export const Containers = {
             const out = {};
             for (const [id, n] of Object.entries(rec.stock)) if (_num(n) >= 1) out[id] = Math.floor(n);
             return out;
+        }
+        if (Containers.access(ctx) !== 'steal') {
+            // An outlaw lair's chests hold the lair's own hoard (systems/outlawLairs.js)
+            const lair = Containers.access(ctx) === 'free' ? Containers._lairAt(player, world, ctx) : null;
+            if (lair) {
+                const out = {};
+                if (!Containers.cfg('hoardTypes').includes(ctx.furnitureType)) return out;
+                for (const [id, n] of Object.entries(lair.hoard.goods || {})) if (_num(n) >= 1) out[id] = Math.floor(n);
+                return out;
+            }
+            // A ruin's, a cave's, the wilds' boxes, and those in the player's own buildings
+            // (what came with the place): what lies there at the first look,
+            // never restocked from nothing (rec.once, kept with the player's record)
+            if (player) {
+                const once = Containers._once(player, world, ctx);
+                const out = {};
+                for (const [id, n] of Object.entries(once)) if (_num(n) >= 1) out[id] = Math.floor(n);
+                return out;
+            }
         }
         const stock = Containers.stocked(world, ctx);
         const k = Containers.key(ctx);
@@ -371,6 +421,13 @@ export const Containers = {
         if (n <= 0) return { ok: false, text: 'There is none left.' };
         const rec = Containers._record(player, world, ctx);
         rec.taken[goodId] = _num(rec.taken[goodId]) + n;
+        if (Containers.access(ctx) !== 'steal') {
+            const lair = Containers.access(ctx) === 'free' ? Containers._lairAt(player, world, ctx) : null;
+            // (out of the lair's hoard, or off what lay in the box: gone from there for good)
+            const from = lair ? lair.hoard.goods : Containers._once(player, world, ctx);
+            from[goodId] = Math.max(0, _num(from[goodId]) - n);
+            if (!(from[goodId] > 0)) delete from[goodId];
+        }
         Containers._give(player, goodId, n);
         const g = Containers.good(goodId);
         return { ok: true, qty: n, text: `You take ${n} ${g.name}.` };
@@ -441,7 +498,8 @@ export const Containers = {
             const law = Laws.punishment(world, kingdom);
             const fine = Math.min(_num(player.gold), Math.max(_num(T.fineMin), Math.round(value * _num(T.fineMult) * law.fine)));
             player.gold = _num(player.gold) - fine;
-            Economy.payNearest(world, ctx.worldQ != null ? ctx.worldQ : player.q, ctx.worldR != null ? ctx.worldR : player.r, fine); // (the magistrate's: the town's)
+            // (the magistrate's: the town's; with no town keeping coin anywhere, it leaves the world, booked)
+            if (fine > 0 && !Economy.payNearest(world, ctx.worldQ != null ? ctx.worldQ : player.q, ctx.worldR != null ? ctx.worldR : player.r, fine)) MoneySupply.leak(world, -fine, 'fines');
             Ledger.record(player, 'fines', -fine);
             if (kingdom && player.reputation) player.reputation[kingdom] = _num(player.reputation[kingdom]) - _num(T.reputation);
             if (!player.criminalRecord) player.criminalRecord = { pickpocket: 0, smuggling: 0 };

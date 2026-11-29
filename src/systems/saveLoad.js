@@ -68,6 +68,9 @@ import { LastCrisis } from './lastCrisis.js';
 import { Executions } from './executions.js';
 import { Gibbets } from './gibbets.js';
 import { PenalLabour } from './penalLabour.js';
+import { SeaWrecks } from './seaWrecks.js';
+import { LostHoards } from '../world/lostHoards.js';
+import { NavyHands } from './navyHands.js';
 import { TownPoor } from './townPoor.js';
 import { Flaying } from './flaying.js';
 import { Immurement } from './immurement.js';
@@ -449,6 +452,8 @@ export const SaveLoad = {
             // A world begun before coin: how far coin has come (world/barter.js; null
             // for worlds begun with coin). Each town's own coinSince travels with it
             barter: world.barter ? JSON.parse(JSON.stringify(world.barter)) : null,
+            // The map units' crews' books: the fallen, the returned, the settled (world/unitCrews.js)
+            unitCrews: world.unitCrews && typeof world.unitCrews === 'object' ? { ...world.unitCrews } : null,
             // Settlement markets travel with their tiles (settlement.market);
             // the old regional table is kept empty for older readers
             markets: {},
@@ -508,6 +513,8 @@ export const SaveLoad = {
             burials: world.burials ? JSON.parse(JSON.stringify(world.burials)) : null,
             // Things the player buried in the ground with no one: caches (world/burials.js)
             caches: world.caches ? JSON.parse(JSON.stringify(world.caches)) : null,
+            // The world's ledger of buried and lost goods, the old world's seeding, its relics found (world/lostHoards.js)
+            lostHoards: LostHoards.serialize(world),
             // The battles remembered on the open field: their cairns and mounds (world/townMarks.js;
             // a town's own history travels with it: settlement.memory)
             fieldMarks: world.fieldMarks ? JSON.parse(JSON.stringify(world.fieldMarks)) : null,
@@ -553,6 +560,9 @@ export const SaveLoad = {
             prisonerFates: world.prisonerFates ? JSON.parse(JSON.stringify(world.prisonerFates)) : null,
             // The crown's convict gangs at its mines and oars, and the courts' tally (systems/penalLabour.js)
             penal: PenalLabour.serialize(world),
+            // What lies in the sea, and the men adrift; the realms' sea prisoners (systems/seaWrecks.js, navyHands.js)
+            seaWrecks: SeaWrecks.serialize(world),
+            seaPrisoners: NavyHands.serialize(world),
             // The realms' flayings (systems/flaying.js; the skins travel with their towns)
             flaying: Flaying.serialize(world),
             // The haunted towns, the realms' walled-up dead (systems/immurement.js; the ghosts travel with their towns)
@@ -608,6 +618,11 @@ export const SaveLoad = {
                     ...(tile.infrastructure ? { infrastructure: tile.infrastructure } : {}),
                     ...(props ? { playerProperties: props } : {}),
                     ...(tile.playerProperty && tile.playerProperty !== (props && props[0]) ? { playerProperty: tile.playerProperty } : {}),
+                    // An ended House's buildings, standing and working for their new holders (player/heldProperties.js)
+                    ...(Array.isArray(tile.heldProperties) && tile.heldProperties.length ? { heldProperties: tile.heldProperties } : {}),
+                    ...(tile.heldRuin ? { heldRuin: tile.heldRuin } : {}),
+                    // A treasure map's cache, dug or not (systems/treasureDigs.js: the world's hoards are finite)
+                    ...(tile.buried ? { buried: tile.buried } : {}),
                     ...(tile.indigenous ? { indigenous: tile.indigenous } : {}),
                     // Who holds a holy site, its pilgrims and level change in play
                     ...(tile.holySite ? { holySite: tile.holySite } : {}),
@@ -729,6 +744,12 @@ export const SaveLoad = {
      */
     EXTRA_PLAYER_FIELDS: [
         'charisma', 'intelligence', 'faith', 'maxInventory',
+        // How the player travels overland: 'walk' | 'ride' | 'cart' (core/travelModes.js; unset: on foot, the cart when the load needs it)
+        'travelMode',
+        // The week's Banking Systems interest, for its weekly line (systems/technology/queries.js)
+        'bankInterest',
+        // Office pay news not yet told: short pay, arrears paid (systems/titles.js takePayNotices)
+        'titlePayNews',
         // What the player did in the age's crises (systems/crises.js)
         'crises',
         // Match offers, the record of promises made, kept and broken (systems/betrothals.js)
@@ -815,6 +836,8 @@ export const SaveLoad = {
         'interregnum', 'origin',
         // An heirless House's money settled once: creditors paid, the rest to the crown (player/estateSettlement.js)
         'estateSettled',
+        // Where an heirless estate is to go: shares to the crown, a town, the church, a guild, a friend (player/estateSettlement.js)
+        'lastWill',
         // The book of the line that ended for this new life (systems/annals.js archive)
         'annalsPast',
         // Origin, difficulty and victory goal (player/scenarios.js, core/difficulty.js)
@@ -872,10 +895,25 @@ export const SaveLoad = {
         'guestAt', 'guestStays',
         // What the day's spare hours go on, and what they went on last (player/standingOrders.js)
         'standingOrder',
+        // Who the evenings go on, and who they went on last (player/eveningCompany.js)
+        'eveningCompany',
+        // What a time skip stops for besides danger (ui/timeSkip.js stopsFor: letters, court business)
+        'skipStops',
+        'farCalls',
+        'faithClergy',
+        // Your plots against rival Houses and the agents planted in their households (systems/playerSchemes.js)
+        'playerSchemes',
+        // Small state that reset on load: the lit torch or lantern, the rod's wear, ledger marks,
+        // the week's mercenary market and back room (re-rolled by reloading), worship, the last ferry,
+        // lifetime climbs/dives/strokes, what was taken while knocked out
+        'carriedLight', 'rodWear', 'ledgerMarks', '_mercenaryMarkets', '_mercHomebound', '_backRoom', 'worship', 'lastFerry',
+        'climbs', 'dives', 'diveTreasures', 'swimStrokes', 'lootedWhileOut',
         // The street map's hotbar: which goods sit in which slot, and whether the player laid it out (player/hotbarLayout.js)
         'hotbar',
         // Your river boat (its hold, where it lies) and the days your raw fish were caught (systems/riverBoats.js, systems/riverLife.js)
         'riverBoat', 'fishLots',
+        // A passage booked or under way on someone else's barge or ship, and the last one made (systems/passage.js)
+        'passage', 'passageLast',
         // Your rowboats on the street maps' water, where each is tied up (player/rowboats.js)
         'rowboats', 'rowboatSeq',
         // Your dogs, cats and hawks (the horse rides on player.mount), and who walks the streets with you
@@ -952,6 +990,8 @@ export const SaveLoad = {
             langTalk: player.langTalk || null,
             // Work left with a town's tradesmen (systems/commissions.js)
             commissions: player.commissions || [],
+            commissionRefundsOwed: player.commissionRefundsOwed || null, // refunds a short town still owes
+            titlePayOwed: player.titlePayOwed || null, // office pay a crown still owes (systems/titles.js)
             sanctuary: player.sanctuary || null,
             fallenUnits: player.fallenUnits || [],
             mount: player.mount || null,
@@ -1081,6 +1121,9 @@ export const SaveLoad = {
             tradeLines: player.tradeLines ? JSON.parse(JSON.stringify(player.tradeLines)) : null,
             // Distribution plans per property, goods on the road with the carters (player/distribution.js)
             distribution: player.distribution ? JSON.parse(JSON.stringify(player.distribution)) : null,
+            // Build yards (systems/buildStores.js) and building goods on the road to them (player/buildCarts.js)
+            buildYards: player.buildYards ? JSON.parse(JSON.stringify(player.buildYards)) : null,
+            buildCarts: player.buildCarts ? JSON.parse(JSON.stringify(player.buildCarts)) : null,
             // Rival adventurers: the cast, their attitude/memory, news, partner, race (systems/rivals.js)
             rivals: Rivals.serialize(player),
             // Court scandals and whisper campaigns: live tales, what the player knows of them, the record (systems/whispers.js)
@@ -1225,6 +1268,10 @@ export const SaveLoad = {
                 tile.playerProperty = (tile.playerProperties && tile.playerProperties[0])
                     || savedTile.playerProperty || null;
                 tile.indigenous = savedTile.indigenous || null;
+                if (Array.isArray(savedTile.heldProperties) && savedTile.heldProperties.length) tile.heldProperties = savedTile.heldProperties;
+                else delete tile.heldProperties;
+                if (savedTile.heldRuin) tile.heldRuin = savedTile.heldRuin; else delete tile.heldRuin;
+                if (savedTile.buried) tile.buried = savedTile.buried; else delete tile.buried;
                 if (savedTile.holySite) tile.holySite = savedTile.holySite;
                 if (savedTile.religiousBuilding) tile.religiousBuilding = savedTile.religiousBuilding;
                 if (savedTile.culturalBuilding) tile.culturalBuilding = savedTile.culturalBuilding;
@@ -1281,6 +1328,8 @@ export const SaveLoad = {
         Hospitality.restore(saveData.hospitality, world);
         Dawn.restore(saveData.dawn, world);
         world.barter = saveData.barter && typeof saveData.barter === 'object' ? saveData.barter : null;
+        // The map units' crews' books (older saves: none — counted afresh from here)
+        world.unitCrews = saveData.unitCrews && typeof saveData.unitCrews === 'object' ? { fallen: 0, returned: 0, settled: 0, ...saveData.unitCrews } : undefined;
         // An older save of a world begun at the dawn: barter brought in, once (world/barter.js)
         if (!world.barter) Barter.migrate(world, saveData.generationParams || world.generationParams);
         // The labour news (older saves: none)
@@ -1327,6 +1376,8 @@ export const SaveLoad = {
         world.burials = saveData.burials && typeof saveData.burials === 'object' ? saveData.burials : {};
         // The player's caches (older saves: none)
         world.caches = saveData.caches && typeof saveData.caches === 'object' ? saveData.caches : {};
+        // The lost goods' ledger (older saves: none — the old world's seeding is counted afresh on first use)
+        LostHoards.restore(saveData.lostHoards, world);
         // The open field's cairns (older saves: none)
         world.fieldMarks = saveData.fieldMarks && typeof saveData.fieldMarks === 'object' ? saveData.fieldMarks : {};
         // Things adrift on the rivers (older saves: none)
@@ -1375,6 +1426,8 @@ export const SaveLoad = {
         Immurement.restore(saveData.immurement, world);
         // The crown's convict gangs (older saves: none)
         PenalLabour.restore(saveData.penal, world);
+        SeaWrecks.restore(saveData.seaWrecks, world);
+        NavyHands.restore(saveData.seaPrisoners, world);
         // The commons' grievances and risings (older saves: none — grievance gathers from the next week)
         PeasantRevolts.restore(saveData.peasantRevolts, world);
         // The climate's eras (older saves: none recorded — the curve is the seed's, so it runs on the same)

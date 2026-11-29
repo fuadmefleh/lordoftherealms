@@ -5,6 +5,8 @@ import { Hex } from '../../core/hex.js';
 import { Utils } from '../../core/utils.js';
 import { WorldEvents } from '../../world/worldEvents.js';
 import { Religion } from '../religion.js';
+import { Economy } from '../../world/economy.js';
+import { Ledger } from '../ledger.js';
 
 Object.assign(Technology, {
     /** Sum of one effect key across the player's implemented techs. */
@@ -84,15 +86,40 @@ Object.assign(Technology, {
 
     /**
      * Daily effects that aren't tied to a single action: bank interest on
-     * gold (banking systems) and healing near a Hospital you own.
+     * gold (banking systems: paid by the nearest town's borrowers, out of its
+     * purse) and healing near a Hospital you own.
      * Returns { interest, healed }.
      */
     applyDailyEffects(player, world) {
         const out = { interest: 0, healed: 0 };
         const rate = Technology.getEffectTotal(player, 'dailyInterestIncome');
         if (rate > 0 && player.gold > 0) {
-            out.interest = Math.min(250, Math.floor(player.gold * rate));
-            player.gold += out.interest;
+            // The bankers lend your deposit to the nearest town's traders; the interest is what
+            // those borrowers pay out of that town's purse (at most 1% of it a day). No town
+            // that keeps coin, no borrowers: no interest.
+            const town = Economy.nearestPurse(world, player.q, player.r);
+            const have = town ? Economy.townPurse(town) : 0;
+            const want = Math.min(250, Math.floor(player.gold * rate), Math.floor((have || 0) * 0.01));
+            if (want > 0) {
+                out.interest = Economy.drawTown(town, want);
+                out.interestFrom = town.name || null;
+                player.gold = Utils.cents(player.gold + out.interest);
+                // (in the Merchant's Ledger as deposit interest)
+                if (out.interest > 0) Ledger.record(player, 'depositInterest', out.interest);
+            }
+        }
+        // A week's interest told in one line (player.bankInterest: { since, gold, from })
+        if (out.interest > 0 || player.bankInterest) {
+            const day = world && Number.isFinite(world.day) ? world.day : 0;
+            const bi = player.bankInterest && typeof player.bankInterest === 'object' ? player.bankInterest : (player.bankInterest = { since: day, gold: 0, from: null });
+            if (out.interest > 0) {
+                bi.gold = Utils.cents((Number(bi.gold) || 0) + out.interest);
+                if (out.interestFrom) bi.from = out.interestFrom;
+            }
+            if (day - (Number(bi.since) || 0) >= 7) {
+                if (bi.gold > 0) out.interestWeek = { gold: bi.gold, from: bi.from || null };
+                player.bankInterest = null;
+            }
         }
         if (Technology.hasBuildingNear(player, world, 'hospital_building', player.q, player.r, 2)) {
             const before = player.health;

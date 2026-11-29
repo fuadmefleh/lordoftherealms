@@ -72,6 +72,8 @@ import { PlayerCoin } from './playerCoin.js';
 import { Water } from '../systems/water.js';
 import { EatingTheDead } from '../systems/eatingTheDead.js';
 import { Decimation } from './decimation.js';
+import { Townsfolk } from '../systems/townsfolk.js';
+import { FarHire } from '../systems/farHire.js';
 
 const _num = (v, d = 0) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
 // A rival at court may be a lady: the texts written of 'him' read of 'her'
@@ -212,7 +214,7 @@ export const Generalship = {
         if (player.reputation[k.id] == null) player.reputation[k.id] = 0;
         c.men = Generalship.targetMen(c, k);
         const slots = _num(Generalship.rankDef(c).lieutenants, 1);
-        for (let i = 0; i < Math.min(slots, Math.max(1, Math.floor(_num(opts.lieutenants, 1)))); i++) c.lieutenants.push(Generalship._makeLieutenant(c, k));
+        for (let i = 0; i < Math.min(slots, Math.max(1, Math.floor(_num(opts.lieutenants, 1)))); i++) c.lieutenants.push(Generalship._makeLieutenant(c, k, world, player));
         c.rival = Generalship._makeRival(k, _num(opts.rivalInfluence, 25), world);
         Generalship._title(player, c, k);
         Generalship._log(c, world, `Commissioned ${Generalship.rankDef(c).name} in the army of ${Names.realm(k.name)}.`);
@@ -230,7 +232,7 @@ export const Generalship = {
         return pool || { male: ['Aldric', 'Bram', 'Cedric'], female: ['Alys', 'Bryn', 'Cora'] };
     },
 
-    _makeLieutenant(c, k) {
+    _makeLieutenant(c, k, world = null, player = null) {
         const L = Generalship.config().lieutenants || {};
         const names = Generalship._names(k);
         const female = Utils.random() < 0.2;
@@ -241,10 +243,67 @@ export const Generalship = {
         const [s0, s1] = L.skill || [2, 7];
         const [l0, l1] = L.loyalty || [45, 80];
         c.ltSeq = _num(c.ltSeq) + 1;
-        return {
+        const lt = {
             id: `lt${c.ltSeq}`, name: Utils.randPick(list), female, trait,
             skill: Utils.randInt(s0, s1), loyalty: Utils.clamp(Utils.randInt(l0, l1) + _num(t.loyalty), 0, 100),
         };
+        // A real man (or woman) of the realm's towns, raised from the ranks: a guard
+        // first, else a grown townsperson of fighting age (systems/townsfolk.js)
+        const real = world ? Generalship._ltPerson(world, k, c, player) : null;
+        if (real) {
+            const day = _day(world);
+            lt.name = Townsfolk.name(real.p);
+            lt.female = real.p.gender === 'female';
+            lt.folk = { q: real.folk.q, r: real.folk.r, id: real.p.id, town: real.s.name };
+            // (an away one's purse is in no count — systems/coinCensus.js: their heir's or their town's now)
+            Townsfolk.leavePurse(real.folk, real.p, world, day);
+            real.p.away = { d: day, to: `the army of ${Names.realm(k ? k.name : 'the realm')}`, withPlayer: 'army', lt: lt.id };
+            Townsfolk.note(real.p, day, 'enlisted', null, 'a lieutenant');
+            delete real.folk._index;
+        }
+        return lt;
+    },
+
+    /** A townsperson of the realm fit to be a lieutenant → { p, folk, s } or null (no dice: a hash picks). */
+    _ltPerson(world, k, c, player = null) {
+        if (!k) return null;
+        const day = _day(world);
+        // (none already in another of the player's posts: a spy, a factor, a servant…)
+        const busy = player ? FarHire.serving(world, player, 'lieutenant') : null;
+        const cand = [];
+        for (const t of _towns(world, k)) {
+            const f = t.settlement && t.settlement.folk;
+            if (!f || !Array.isArray(f.people)) continue;
+            for (const p of Townsfolk.residents(f)) {
+                const a = Townsfolk.age(p, day);
+                if (a < 20 || a > 50 || p.rnpc != null || p.wedHouse || p.office || p.court || p.steward || p.ward || p.farCall) continue;
+                if (p.role === 'noble' || p.role === 'priest' || p.role === 'child') continue;
+                if (p.job && (p.job.employer === 'player' || p.job.hired)) continue;
+                if (busy && busy(p, t)) continue;
+                const rank = p.role === 'guard' ? 0 : (p.gender === 'female' ? 2 : 1);
+                cand.push({ p, folk: f, s: t.settlement, rank });
+            }
+        }
+        if (!cand.length) return null;
+        const best = Math.min(...cand.map(x => x.rank));
+        const pool = cand.filter(x => x.rank === best);
+        const h = Utils.hashStr(`${k.id}|lt|${_num(c && c.ltSeq)}|${day}`) >>> 0;
+        return pool[h % pool.length];
+    },
+
+    /** A lieutenant leaves the host: 'home' (sent back, the commission ended) or 'died'. */
+    _ltRelease(world, lt, fate = 'home', cause = 'killed in battle') {
+        const ref = lt && lt.folk;
+        if (!ref || !world || typeof world.getTile !== 'function') return;
+        const t = world.getTile(ref.q, ref.r);
+        const f = t && t.settlement && t.settlement.folk;
+        const p = f && Array.isArray(f.people) ? Townsfolk.get(f, ref.id) : null;
+        if (!p || p.died != null || !p.away || p.away.lt !== lt.id) return;
+        const day = _day(world);
+        p.away = null;
+        if (fate === 'died') Townsfolk._die(f, p, day, cause, world);
+        else Townsfolk.note(p, day, 'cameHome', null, 'the army');
+        delete f._index;
     },
 
     /**
@@ -610,6 +669,7 @@ export const Generalship = {
             if (c.lieutenants.length && Utils.random() < _num(B.lieutenantDeath, 0.25)) {
                 fallen = Utils.randPick(c.lieutenants);
                 c.lieutenants = c.lieutenants.filter(lt => lt !== fallen);
+                Generalship._ltRelease(world, fallen, 'died', `killed fighting ${spec.enemy.kingdomName}`);
             }
             res.message = `Defeat. ${spec.enemy.kingdomName} throws back the host: ${hostLost} of your men fall${retinueLost ? `, and ${retinueLost} of your own retinue` : ''}.${fallen ? ` Your lieutenant ${fallen.name} is among the dead.` : ''}`;
             // The companies that ran wait on your word: decimate them? (player/decimation.js)
@@ -955,7 +1015,7 @@ export const Generalship = {
         const slots = _num(Generalship.rankDef(c).lieutenants, 1);
         if (c.lieutenants.length >= slots) return { success: false, reason: `A ${Generalship.rankDef(c).name} keeps ${slots} lieutenant${slots > 1 ? 's' : ''}.` };
         if (_num(c.men) < 20) return { success: false, reason: 'There is no one in the ranks fit to raise.' };
-        const lt = Generalship._makeLieutenant(c, _kingdom(world, c.kingdomId));
+        const lt = Generalship._makeLieutenant(c, _kingdom(world, c.kingdomId), world, player);
         c.lieutenants.push(lt);
         const T = ((Generalship.config().lieutenants || {}).traits || {})[lt.trait] || {};
         return { success: true, message: `You raise ${lt.name} from the ranks: skill ${lt.skill}, ${T.label || lt.trait}.` };
@@ -967,6 +1027,7 @@ export const Generalship = {
         const lt = c.lieutenants.find(x => x.id === id);
         if (!lt) return { success: false, reason: 'No such officer.' };
         c.lieutenants = c.lieutenants.filter(x => x !== lt);
+        Generalship._ltRelease(world, lt, 'home');
         for (const o of c.lieutenants) o.loyalty = Utils.clamp(o.loyalty - 2, 0, 100);
         return { success: true, message: `${lt.name} is sent back to the ranks.` };
     },
@@ -1325,6 +1386,8 @@ export const Generalship = {
             since: c.since, ended: _day(world), how, record: { ...c.record },
         });
         if (player.commissionPast.length > 10) player.commissionPast.length = 10;
+        // (the lieutenants raised from the realm's towns go home: Generalship._makeLieutenant)
+        for (const lt of c.lieutenants || []) Generalship._ltRelease(world, lt, 'home');
         player.commission = null;
         if (player.title && /^(Captain|Commander|General|Marshal of the Realm) of /.test(player.title)) player.title = null;
         if (player.house && how !== 'lapsed') {

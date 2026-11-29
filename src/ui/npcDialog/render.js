@@ -26,12 +26,12 @@ import { _darkChoices } from './darkDeeds.js';
 import { _feudChoices } from './bloodFeud.js';
 import { _schoolChoices } from './schooling.js';
 import { _waresChoices, _pedlarEmptyChoice } from './wares.js';
-import { GREETINGS, RETURNING_GREETINGS, RESPECTFUL_GREETINGS, HOSTILE_GREETINGS, RUMORS, FAREWELLS, THREAT_RESPONSES, THREAT_SUCCESS, FLATTER_RESPONSES, FLATTER_SUCCESS, TIME_COMMENTS, WEATHER_COMMENTS, NPC_QUEST_HOOKS, LOCATION_INFO, KINGDOM_INFO } from '../npcDialog.data.js';
+import { dialogData } from '../npcDialog.data.js';
 import { dialogState } from './shared.js';
 import { renderChoiceGrid, formatSpokenLine } from '../conversationScene.js';
 import { NpcDialog } from './index.js'; // call-time facade ref (ESM cycle-safe)
-import { _mem, _dispositionLabel, _pick, _getTimeOfDay, _getWeather, _getSettlement, _getKingdom, _skillCheck, _getAttributeBonus, _getSkillTotal, _getPlayerTitle, _isPlayerRenowned, _getGreeting, _getRumor, _getFarewell, _worldContext, _memoryLines } from './helpers.js';
-import { _handleChoice, _showGiftSubmenu, _giveGoldGift, _giveItemGift, _showAskAboutSubmenu, _showSkillCheckResult, _animateDispositionChange, _updateDispositionBar, _createOverlay, _taskChoice, _startFreeTalk, _renderFreeTalk } from './choices.js';
+import { _mem, _dispositionLabel, _getSettlement, _getKingdom, _getSkillTotal, _getPlayerTitle, _getGreeting, _worldContext, _memoryLines, _newsLeft, _stateOf, _identity } from './helpers.js';
+import { _handleChoice, _updateDispositionBar, _taskChoice, _startFreeTalk, _renderFreeTalk, _questHooksFor } from './choices.js';
 import { NpcChat } from '../../systems/npcChat.js';
 import { IllnessPlayer } from '../../systems/illnessPlayer.js';
 import { Hearsay } from '../../systems/hearsay.js';
@@ -62,8 +62,27 @@ function _tongueOf(npc) {
     return { lang, name: Cultures.languageName(lang), ...c, share, translator: c.via === 'translator' && p.translator ? p.translator.name : null };
 }
 
+/** The tongue between you as the free-talk persona hears of it (systems/npcChat.js tongueLine), or null. */
+export function _tongueGap() {
+    const t = dialogState._tongue;
+    if (!t) return null;
+    return { language: t.name, level: t.level && t.level.id, translator: t.via === 'translator' ? (t.translator || 'An interpreter') : null };
+}
+
+/**
+ * Text as the player hears it from `line`'s speaker (a streamed line as it
+ * grows, before it is the line's text): garbled where they lack the tongue.
+ */
+function _heardText(text, line) {
+    if (!line || !line.isNpc) return text;
+    if (dialogState._mute && line !== dialogState._lines[0]) return `${Maiming.line('muteAside') || '*By signs:*'} ${text}`;
+    const t = dialogState._tongue;
+    if (!t || t.via === 'translator') return text;
+    return Cultures.hear(text, t.lang, t.share);
+}
+
 /** A line as the player hears it: the words they don't know in the foreign tongue */
-function _heard(line) {
+export function _heard(line) {
     // (a tongueless speaker answers by signs: you make out the gist)
     if (dialogState._mute && line && line.isNpc && line !== dialogState._lines[0]) return `${Maiming.line('muteAside') || '*By signs:*'} ${line.text}`;
     const t = dialogState._tongue;
@@ -80,6 +99,8 @@ export function _buildConversation(npc) {
     // First impressions: the player's name here, and a rival House's feud (systems/fame.js)
     const g0 = dialogState._game;
     if (g0 && g0.player) NpcDisposition.seedFromStanding(npc, g0.player, Fame._kingdomAt(g0.world, g0.player.q, g0.player.r), g0.world);
+    // Time apart: their feeling settles back toward 50 (systems/npcDisposition.js drift)
+    NpcDisposition.drift(npc, (g0 && g0.world && g0.world.day) || 0);
     const mem = _mem(npc);
     // A newly titled player is congratulated (and liked a little more)
     const titleNews = NpcDisposition.notePlayerTitle(npc, _getPlayerTitle());
@@ -92,14 +113,22 @@ export function _buildConversation(npc) {
         : null;
     const street = dialogState._street;
 
+    // The greeting, and what comes before it: thanks, a grievance, a debt, a
+    // title, a memory… Each is worked out (and its effects applied) here; only
+    // the strongest two are said (data/npcDialog.json greeting.weights), so a
+    // greeting is never a wall of news.
     let greeting = _getGreeting(npc);
+    const G = dialogData().greeting || {};
+    const W = G.weights || {};
+    const prefixes = [];
+    const add = (kind, text) => { if (text) prefixes.push({ kind, text, w: W[kind] != null ? W[kind] : 10, at: prefixes.length }); };
     // A task done for this NPC (systems/quests.js) is remembered warmly
     const player = dialogState._game && dialogState._game.player;
     const thanks = player ? Quests.collectThanks(player, npc) : null;
     if (thanks) {
         NpcDisposition.adjustDisposition(npc, NpcTasks.config().thanksDisposition, player);
         mem.questAccepted = false;
-        greeting = 'You kept your word — I won\'t forget what you did for me! ' + greeting;
+        add('thanks', 'You kept your word — I won\'t forget what you did for me!');
     }
     // A task left undone, or a betrayal heard of (systems/quests.js grievances)
     const grievance = player ? Quests.collectGrievance(player, npc) : null;
@@ -107,35 +136,35 @@ export function _buildConversation(npc) {
         if (grievance.delta) NpcDisposition.adjustDisposition(npc, grievance.delta, player);
         if (grievance.kind === 'wronged') mem.wronged = true;
         mem.questAccepted = false;
-        greeting = `${grievance.text} ` + greeting;
+        add('grievance', grievance.text);
     } else if (player) {
         // The giver asks after a task still under way
         const pending = NpcTasks.pendingFor(player, npc);
-        if (pending && pending.objectives[0]) greeting = `Any word yet? (${pending.objectives[0].text}.) ` + greeting;
+        if (pending && pending.objectives[0]) add('pending', `Any word yet? (${pending.objectives[0].text}.)`);
     }
     // A favour's coin long overdue (systems/npcKnowledge.js → mem.owed)
-    const dun = NpcKnowledge.dunning(mem, (dialogState._game && dialogState._game.world && dialogState._game.world.day) || 0);
-    if (dun) greeting = `${dun} ` + greeting;
+    add('dun', NpcKnowledge.dunning(mem, (dialogState._game && dialogState._game.world && dialogState._game.world.day) || 0));
     if (titleNews.changed && !mem.grudge && !mem.threatened && !street) {
-        greeting = `I hear you're ${titleNews.title} now — congratulations! ` + greeting;
+        add('title', `I hear you're ${titleNews.title} now — congratulations!`);
     }
     // Townsfolk remember the player across the years (systems/townsfolk.js)
     const world = dialogState._game && dialogState._game.world;
     if (world && !mem.threatened) {
-        const reunion = street && street.kind === 'witness' ? null : Townsfolk.reunionLine(npc, world);
-        if (reunion) greeting = reunion + ' ' + greeting;
+        add('reunion', street && street.kind === 'witness' ? null : Townsfolk.reunionLine(npc, world));
         // What they remember of your House, years on: "Your grandfather hanged my father." (systems/npcMemory.js)
         // ...or, when it is open business of the House's (systems/houseQuests.js), the matter itself
-        const remembered = street || !player ? null : (HouseQuests.dialogLine(world, player, npc) || NpcMemory.greetLine(world, npc, player));
-        if (remembered) greeting = remembered + ' ' + greeting;
+        add('remembered', street || !player ? null : (HouseQuests.dialogLine(world, player, npc) || NpcMemory.greetLine(world, npc, player)));
         // What they remember you told them, or have heard said of you (systems/hearsay.js)
         const wt = InnerMap.currentWorldTile || player || {};
-        const heard = street || !player ? null : Hearsay.greetLine(player, world, npc, wt.q != null ? `${wt.q},${wt.r}` : null);
-        if (heard) greeting = heard + ' ' + greeting;
+        add('heard', street || !player ? null : Hearsay.greetLine(player, world, npc, wt.q != null ? `${wt.q},${wt.r}` : null));
         // Sick, or sick kin at home (systems/illnessPlayer.js)
-        const sick = street ? null : IllnessPlayer.greetLine(npc, world);
-        if (sick) greeting = sick + ' ' + greeting;
+        add('sick', street ? null : IllnessPlayer.greetLine(npc, world));
         Townsfolk.noteSeen(npc, world.day || 1);
+    }
+    // Their own day shows: mourning, hunger, a new baby, a fight, a feast, their work (helpers.js _stateOf)
+    if (!street && !mem.threatened) {
+        const st = _stateOf(npc)[0];
+        if (st && st.line) add('state', st.line.trim());
     }
     // The tongue between you (systems/languages.js): the gap, what's lost in it, and a word learned
     const tongue = _tongueOf(npc);
@@ -154,10 +183,17 @@ export function _buildConversation(npc) {
     // The maimed speak as they can: no tongue, no words; no eyes, a face turned to your voice. And what they see of yours
     const maimBody = npc._person || npc;
     dialogState._mute = MaimMarks.mute(maimBody);
+    const looked = player && !dialogState._mute ? Maiming.lookLine(player, npc) : null;
+    add('looked', looked);
+    // The strongest two (in the order they arose), then the greeting
+    const max = G.maxPrefixes != null ? G.maxPrefixes : 2;
+    const said = prefixes.slice().sort((a, b) => b.w - a.w || a.at - b.at).slice(0, max).sort((a, b) => a.at - b.at);
+    // (a state line is how they are, said before the rest: "*eyes red* …")
+    const lead = said.filter(p => p.kind === 'state' || p.kind === 'looked');
+    const rest = said.filter(p => p.kind !== 'state' && p.kind !== 'looked');
+    greeting = [...lead, ...rest].map(p => p.text).concat(greeting).join(' ').replace(/\s+/g, ' ').trim();
     if (dialogState._mute) greeting = Maiming.line('muteGreeting', { name: npc.name || 'They' }, npc.uid || npc.id) || '*They have no tongue, and make signs at you.*';
     else if (MaimMarks.blind(maimBody)) greeting = `${Maiming.line('blindGreeting', { name: npc.name || 'They' }, npc.uid || npc.id)} ${greeting}`;
-    const looked = player && !dialogState._mute ? Maiming.lookLine(player, npc) : null;
-    if (looked) greeting = `${looked} ${greeting}`;
     dialogState._lines = [{
         speaker: npc.name,
         icon: npc.icon,
@@ -171,11 +207,13 @@ export function _buildConversation(npc) {
     if (aside) dialogState._lines[0].aside = aside;
     dialogState._lineIndex = 0;
 
-    // LLM voice (Spec 2): when the brain is enabled, a bespoke greeting is asked
-    // for and swapped in as it streams. The template shows at once and stays if
-    // the model is off, slow, or offline.
+    // LLM voice (Spec 2): when the brain is enabled, the greeting is said in
+    // their own words as it streams — the built line is the gist, so the thanks,
+    // the debt, the title and the hearsay in it are all said (and a fresh line
+    // every visit, never last time's from the cache). The written line shows at
+    // once and stays if the model is off, slow, or offline.
     if (typeof NpcBrain !== 'undefined' && NpcBrain.isEnabled() && !dialogState._mute) {
-        _voiceLine(dialogState._lines[0], npc, { topic: 'a fitting greeting' });
+        _voiceLine(dialogState._lines[0], npc, { topic: 'a fitting greeting', says: greeting });
     }
 }
 
@@ -207,7 +245,7 @@ export function _voiceLine(line, npc, opts = {}) {
         topic: opts.topic, asked: opts.asked, says: opts.says, fresh: !!opts.says, role: _roleFor(npc),
         history: (dialogState._lines || []).filter(l => l !== line).slice(-6).map(l => ({ npc: !!l.isNpc, text: l.text })),
         disposition: _dispositionLabel(mem.disposition || 0), fallback: written,
-        worldContext: _worldContext(npc), memories: _memoryLines(npc),
+        worldContext: _worldContext(npc), memories: _memoryLines(npc), identity: _identity(npc),
         onPartial: (soFar) => {
             if (opts.pending && opts.pending()) { line.text = soFar.replace(/\*/g, ''); if (opts.onFirst) opts.onFirst(); }
             if (!isCurrent()) return;
@@ -220,7 +258,8 @@ export function _voiceLine(line, npc, opts = {}) {
                 dialogState._typewriteComplete = false; // the choices wait for the line to finish
                 _setSpeaking(true);
             }
-            el.textContent = soFar.replace(/\*/g, '');
+            // (in a tongue the player lacks, the streamed words are garbled as the written ones are)
+            el.textContent = _heardText(soFar.replace(/\*/g, ''), line);
             _scrollLog();
         },
     })
@@ -232,17 +271,17 @@ export function _voiceLine(line, npc, opts = {}) {
             if (text === written) {
                 // The stream broke down to the written line: show it whole again
                 line.text = written;
-                if (streamed && el) _skipTypewrite(el, written);
+                if (streamed && el) _skipTypewrite(el, _heard(line));
                 return;
             }
             line.text = text;
             if (!el) return;
             if (streamed) {
-                _skipTypewrite(el, text);
+                _skipTypewrite(el, _heard(line));
             } else {
                 el.textContent = '';
                 dialogState._typewriteComplete = false;
-                _typewrite(el, text, 0);
+                _typewrite(el, _heard(line), 0);
             }
         })
         .catch(() => {
@@ -401,7 +440,6 @@ export function _renderChoices(box) {
     // Talking freely: a box to type in instead of the choices (choices.js _renderFreeTalk)
     if (dialogState._freeTalk) { _renderFreeTalk(box, choicesEl); return; }
 
-    const npcType = dialogState._npc.type || 'villager';
     const mem = _mem(dialogState._npc);
     const choices = [];
 
@@ -438,45 +476,70 @@ export function _renderChoices(box) {
     const game = dialogState._game;
     if (game && game.player) {
         const present = new Set((InnerMap.npcs || []).map(n => n && n.uid).filter(Boolean));
+        // (each choice says what it takes of a shared tongue — `needs`: 'gesture', 'simple' or 'words' — for the language gate below)
+        const from = (list, needs) => { for (const c of list) choices.push({ needs, ...c }); };
         for (const opt of NpcTasks.talkOptions(game.player, dialogState._npc, { q: game.player.q, r: game.player.r }, present)) {
-            for (const c of _taskChoices(opt)) choices.push(c);
+            from(_taskChoices(opt), opt.kind === 'return' || opt.kind === 'deliver' ? 'gesture' : 'simple');
         }
         // A townsperson named in a rival House's plot (systems/schemes.js)
-        for (const c of _suspectChoices()) choices.push(c);
+        from(_suspectChoices(), 'words');
         // Cry witch on a healer or an old woman (systems/profaneCrimes.js)
-        for (const c of _witchChoices()) choices.push(c);
+        from(_witchChoices(), 'words');
         // Sweethearts: who is sweet on whom, a love letter, a good word, a tale (systems/romance.js)
-        for (const c of _heartChoices()) choices.push(c);
+        from(_heartChoices(), 'words');
         // Their work; work in your service; the church (ui/npcDialog/work.js)
-        for (const c of _workChoices()) choices.push(c);
+        from(_workChoices(), 'words');
         // The harbourmaster at his post: dues, berths, ships in, hands, the ferry (ui/npcDialog/harbour.js)
-        for (const c of _harbourChoices()) choices.push(c);
+        from(_harbourChoices(), 'simple');
         // Calling on them at home: a visit, their table, a bed for the night (ui/npcDialog/guests.js)
-        for (const c of _guestChoices()) choices.push(c);
+        from(_guestChoices(), 'simple');
         // The town's school: how it fares, a gift to it, a poor child's schooling paid (systems/townSchool.js)
-        for (const c of _schoolChoices()) choices.push(c);
+        from(_schoolChoices(), 'simple');
         // Buying from their own stock, or a pedlar's pack (ui/npcDialog/wares.js)
-        for (const c of _waresChoices()) choices.push(c);
+        from(_waresChoices(), 'gesture');
         // A tip to the watch about goods you hid; a mark of yours on them (ui/npcDialog/darkDeeds.js)
-        for (const c of _darkChoices()) choices.push(c);
+        from(_darkChoices(), 'words');
         // Blood owed between your House and theirs; a feud of two families to judge (ui/npcDialog/bloodFeud.js)
-        for (const c of _feudChoices()) choices.push(c);
+        from(_feudChoices(), 'words');
+    }
+
+    // ── What was just said opens new questions (the line's followUps: "Where exactly?", "Who told you?") ──
+    const cur = dialogState._lines[dialogState._lineIndex];
+    if (cur && Array.isArray(cur.followUps)) {
+        for (const f of cur.followUps) {
+            if (f.done) continue;
+            choices.push({
+                group: 'talk', needs: 'simple', cls: 'npc-dialog-choice-follow', ...f,
+                onPick: () => {
+                    f.done = true;
+                    f.onPick();
+                    // (the questions not yet asked stay open after the answer)
+                    const now = dialogState._lines[dialogState._lineIndex];
+                    const rest = cur.followUps.filter(x => !x.done);
+                    if (now && now !== cur && rest.length && !now.followUps) {
+                        now.followUps = rest;
+                        if (dialogState._overlay) _renderChoices(dialogState._overlay.querySelector('.npc-dialog-box'));
+                    }
+                },
+            });
+        }
     }
 
     // ── Say whatever you like, with the AI brain on (systems/npcChat.js) ──
     if (NpcChat.available() && game && game.player) {
         const ap = NpcChat.config().apCost || 0;
         choices.push({
-            icon: '🗣️', label: 'Talk freely…', onPick: () => _startFreeTalk(),
+            icon: '🗣️', label: 'Talk freely…', needs: 'words', onPick: () => _startFreeTalk(),
             tooltip: `Say whatever you like to ${dialogState._npc.name || 'them'}, in your own words${ap ? ` (${ap} AP)` : ''}. How it goes is up to them.`,
         });
     }
 
-    // ── Ask for rumors (can ask multiple unique ones) ──
-    if (mem.rumorsTold < 3) {
+    // ── Ask for news: a few pieces a day, and a new day brings more (helpers.js _newsLeft) ──
+    const news = _newsLeft(dialogState._npc);
+    if (news.left > 0) {
         choices.push({
-            icon: '💬', label: 'What news do you have?', action: 'ask_rumor',
-            tooltip: `News and rumour — they have told you ${mem.rumorsTold} of 3.`,
+            icon: '💬', label: news.told ? 'What else have you heard?' : 'What news do you have?', action: 'ask_rumor',
+            tooltip: `News and rumour — ${news.told ? `${news.left} more they might tell you today` : `they'll tell you up to ${news.perDay} things a day`}. Ask where, or who said it, after.`,
         });
     }
 
@@ -489,10 +552,13 @@ export function _renderChoices(box) {
     // ── Ask about kingdom ──
     const kingdom = _getKingdom();
     const askedKingdom = dialogState._lines.some(l => l._action === 'ask_kingdom');
-    if (kingdom && !askedKingdom && (npcType === 'noble' || npcType === 'guard' || npcType === 'merchant' || npcType === 'traveler' || npcType === 'priest')) {
+    // (anyone may be asked: who knows little says so, and hedges — systems/npcKnowledge.js aboutKingdom)
+    if (kingdom && !askedKingdom) {
+        const ex = NpcKnowledge.expertise(dialogState._npc.type || 'villager', dialogState._npc.job);
+        const sure = (ex.sure || 0) >= 2;
         choices.push({
             icon: '👑', label: `What do you know about ${kingdom.name}?`, action: 'ask_kingdom',
-            tooltip: `Adds to what you know of ${Names.realm(kingdom.name)}.`,
+            tooltip: sure ? `Adds to what you know of ${Names.realm(kingdom.name)}.` : `What they've heard of ${Names.realm(kingdom.name)} — they're no courtier, and may have it wrong.`,
         });
     }
 
@@ -505,7 +571,7 @@ export function _renderChoices(box) {
     // ── What has become of the townsfolk since the player was last here ──
     const askedFolk = dialogState._lines.some(l => l._action === 'ask_folk_news');
     const world = dialogState._game && dialogState._game.world;
-    if (!askedFolk && dialogState._npc._folk && npcType !== 'child' && Townsfolk.townNews(dialogState._npc._folk, world, 1, dialogState._npc._person).length) {
+    if (!askedFolk && dialogState._npc._folk && dialogState._npc.type !== 'child' && Townsfolk.townNews(dialogState._npc._folk, world, 1, dialogState._npc._person).length) {
         const folk = dialogState._npc._folk;
         choices.push({
             icon: '🕯️', label: folk.prevVisit != null ? 'What\'s become of folk here since I was last through?' : 'What\'s happened among the folk here?',
@@ -536,7 +602,7 @@ export function _renderChoices(box) {
         && (Relationships.npcForPerson(folkOf, person) || (_mem(dialogState._npc).disposition >= 45 && _mem(dialogState._npc).timesSpoken >= 2))) {
         const linked = Relationships.npcForPerson(folkOf, person);
         choices.push({
-            icon: '🤝', label: linked ? 'Let\'s spend some time together.' : 'I\'d like to know you better.',
+            icon: '🤝', label: linked ? 'Let\'s spend some time together.' : 'I\'d like to know you better.', needs: 'words',
             tooltip: 'Friendship, courtship, an invitation to the road.',
             onPick: () => _knowBetter(),
         });
@@ -547,6 +613,7 @@ export function _renderChoices(box) {
     // (a pedlar sells from the pack — its goods listed above — not the town's market: sold out, they say so)
     const soldOut = dialogState._npc._pedlar ? _pedlarEmptyChoice() : null;
     if (soldOut) choices.push(soldOut);
+    const npcType = dialogState._npc.type || 'villager';
     if (!dialogState._npc._pedlar && (npcType === 'merchant' || npcType === 'blacksmith_npc' || npcType === 'traveler' || keepsStall)) {
         const g0 = dialogState._game;
         const pm = NpcDisposition.getPriceModifiers(dialogState._npc, g0 && g0.player ? { player: g0.player, world: g0.world, kingdomId: Fame._kingdomAt(g0.world, g0.player.q, g0.player.r) } : null);
@@ -560,7 +627,7 @@ export function _renderChoices(box) {
             // A stall's keeper will haggle, face to face (player/haggling.js, ui/actionMenu/haggle.js)
             if (keepsStall && typeof ActionMenu.showHaggle === 'function') {
                 choices.push({
-                    icon: '⚖️', label: 'Let\'s haggle.', tooltip: 'Name your price for their wares, or for yours. Push too hard and they won\'t deal with you today.',
+                    icon: '⚖️', label: 'Let\'s haggle.', needs: 'simple', tooltip: 'Name your price for their wares, or for yours. Push too hard and they won\'t deal with you today.',
                     onPick: () => {
                         const g = dialogState._game;
                         const stall = InnerMap.stallOfKeeper(dialogState._npc);
@@ -572,8 +639,8 @@ export function _renderChoices(box) {
         }
     }
 
-    // ── Quest hook (once per NPC, disposition >= 40) ──
-    if (!mem.questOffered && !mem.wronged && mem.disposition >= 40 && NPC_QUEST_HOOKS[npcType]) {
+    // ── Quest hook (once per NPC, disposition >= 40): their type's, their trade's, or the town's own troubles ──
+    if (!mem.questOffered && !mem.wronged && mem.disposition >= 40 && _questHooksFor(dialogState._npc).length) {
         choices.push({
             icon: '📜', label: 'Do you need any help?', action: 'ask_quest',
             tooltip: 'Ask if they have a task for you.',
@@ -672,9 +739,8 @@ export function _renderChoices(box) {
 
     // Without the words, only what can be done by gesture (systems/languages.js)
     const tongue = dialogState._tongue;
-    const allowed = tongue && tongue.via !== 'translator' ? Languages.dialogChoices(tongue.level.id) : null;
-    if (allowed) {
-        const keep = choices.filter(c => !c.action || allowed.includes(c.action));
+    const keep = _gateByTongue(choices, tongue);
+    if (keep) {
         const hint = tongue.level.id === 'none'
             ? `You share no tongue with them (${tongue.name}): you can only point and gesture. Learn it, or hire an interpreter in town.`
             : `Your ${tongue.name} is broken: simple questions only.`;
@@ -683,6 +749,21 @@ export function _renderChoices(box) {
     }
 
     _renderChoiceList(choicesEl, _foldQuestions(box, choicesEl, choices));
+}
+
+/**
+ * The choices left when the player lacks the NPC's tongue (null: no gap, or
+ * an interpreter). A choice with an `action` is kept by the language's own
+ * list (data/cultures.json effects.dialog); one without — talk freely, their
+ * work, their wares, a haggle, a follow-up — by what it `needs`: with no
+ * words only what is done by gesture, broken only gesture and simple things.
+ * A choice that does not say needs words.
+ */
+export function _gateByTongue(choices, tongue) {
+    const allowed = tongue && tongue.via !== 'translator' && tongue.level ? Languages.dialogChoices(tongue.level.id) : null;
+    if (!allowed) return null;
+    const ok = tongue.level.id === 'none' ? ['gesture'] : ['gesture', 'simple'];
+    return choices.filter(c => (c.action ? allowed.includes(c.action) : ok.includes(c.needs || 'words')));
 }
 
 // The questions about the place, the realm, the folk and the family: folded

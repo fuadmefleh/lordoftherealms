@@ -35,9 +35,13 @@ import './houseShips.js';
 import './tradeLines.js';
 // Distribution plans: where a property's output goes (player/distribution.js)
 import './distribution.js';
+// Building goods carted from a store-room to a build site (player/buildCarts.js)
+import './buildCarts.js';
 import './riverLife.js';
 // The harbour: harbourmaster, dues, the slip, careening, the fishing fleet, ferries (systems/ports.js)
 import './harbour.js';
+// Book passage on a barge between river towns or a merchant ship between ports (systems/passage.js)
+import './passage.js';
 import './landings.js';
 import './titlesEspionage.js';
 import './services.js';
@@ -91,7 +95,11 @@ import './wanted.js';
 // Courts & Lawsuits: your trial, your own court, lawsuits between Houses (player/trials.js)
 import './trials.js';
 import './lodging.js';
+// Your stable: a horse dealer's yard (systems/stableTrade.js)
+import './stable.js';
 import './townLots.js';
+// Once your House's: an ended House's buildings and the town's bequests; the last will (player/heldProperties.js, systems/bequests.js)
+import './formerHoldings.js';
 import './peopleCrimes.js';
 import './graveyards.js';
 import './townCrimes.js';
@@ -145,6 +153,8 @@ import './tradePolicy.js';
 import './laws.js';
 // Schools & Letters: the town's literacy, its schools, your lessons, endowing a school (systems/literacy.js)
 import './school.js';
+// Your Temple: its keeper and its coffer (player/templeKeeping.js)
+import './temple.js';
 import './harvests.js';
 import './underwriting.js';
 import './bourse.js';

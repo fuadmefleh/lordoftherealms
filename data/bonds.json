@@ -42,7 +42,7 @@
         "visit": { "minStrength": 50, "chance": 0.018 }
     },
     "mentor": { "minStrength": 40, "minAge": 28, "dailyXp": 7, "gapBonus": 0.15 },
-    "protege": { "minAge": 10, "maxAge": 17, "cost": 30, "dailyXp": 9, "daysToGrow": 240, "maxActive": 2, "grownStrength": 70, "grownLoyalty": 90, "grownScore": 65 },
+    "protege": { "minAge": 10, "maxAge": 17, "cost": 30, "dailyXp": 9, "daysToGrow": 240, "maxActive": 2, "grownStrength": 70, "grownLoyalty": 90, "grownScore": 65, "releaseMemory": "abandoned", "releaseRep": 3 },
     "betrayal": {
         "bribeBase": 0.025,
         "bribeTraits": { "greedy": 2, "fickle": 1.8, "cunning": 1.5, "loyal": 0.3, "honest": 0.4 },
@@ -66,6 +66,7 @@
         "priest": "persuasion", "spymaster": "stealth", "artisan": "smithing", "weaver": "tanning", "vagrant": "stealth"
     },
     "lines": {
+        "protegeReleased": "You tell {name} the lessons are over. They take it quietly, but their family in {town} will not forget that you took them up and let them fall.",
         "formed": "{name} counts you a friend now — not a passing acquaintance, but someone they would stand beside.",
         "rivalFriend": "Once you and {name} could hardly share a room. Somewhere along the way the quarrel turned into something else: they call you friend now, and mean it.",
         "drinkKind": "{name} has become your drinking companion — the one who saves you a seat at the inn.",

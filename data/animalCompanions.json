@@ -110,6 +110,8 @@
         "strayJoins": "The stray wolfs the last of it, licks your hand — and won't leave your heel. You name it {name}.",
         "strayWary": "The stray snatches the food and backs off, watching you. It wants more before it trusts you.",
         "growl": "{name} growls low: {what} is stalking you.",
-        "warnedThief": "{name} barks at a hand near your purse."
+        "warnedThief": "{name} barks at a hand near your purse.",
+        "rehomed": "With that house no longer yours, {name} is taken to your nearest home still standing.",
+        "cameBack": "With that house no longer yours, {name} is brought back to you and travels at your side again."
     }
 }

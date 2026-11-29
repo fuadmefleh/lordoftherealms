@@ -116,16 +116,18 @@
         "player": {
             "priceSteps": [0.6, 0.8, 1, 1.25, 1.5, 2],
             "staff": {
-                "cook": { "name": "Cook", "icon": "👨‍🍳", "wage": 4, "stars": 0.4, "spend": 0.3, "max": 3 },
-                "maid": { "name": "Chambermaid", "icon": "🧹", "wage": 3, "clean": 14, "max": 4 },
-                "porter": { "name": "Porter & watchman", "icon": "💂", "wage": 4, "stars": 0.2, "theftCut": 0.5, "max": 2 },
-                "groom": { "name": "Groom", "icon": "🐴", "wage": 3, "spend": 0.15, "max": 2 }
+                "cook": { "name": "Cook", "icon": "👨‍🍳", "wage": 4, "stars": 0.4, "spend": 0.3, "max": 3, "job": "server", "from": ["server", "servant"] },
+                "maid": { "name": "Chambermaid", "icon": "🧹", "wage": 3, "clean": 14, "max": 4, "job": "washer", "from": ["washer", "servant"] },
+                "porter": { "name": "Porter & watchman", "icon": "💂", "wage": 4, "stars": 0.2, "theftCut": 0.5, "max": 2, "job": "servant", "from": ["labourer", "unemployed"] },
+                "groom": { "name": "Groom", "icon": "🐴", "wage": 3, "spend": 0.15, "max": 2, "job": "servant", "from": ["labourer", "servant"] }
             },
+            "staffFrom": { "_doc": "Each post is filled by a named townsperson of the house's town (a roadhouse: the nearest town) free to take it (staffFrom), their job the player's (job: the occupation they hold meanwhile; from: the trades sought first); their wage a day goes into their own purse. None free: one of a nearby town may be sent for (systems/farHire.js). Who may take a post at the player's house: a grown resident of minAge..maxAge, not a child, noble or priest, in no one's service and at no commission, whose work is one of free (or none).", "minAge": 16, "maxAge": 60, "free": ["unemployed", "beggar", "labourer", "washer", "servant", "server"] },
             "dirtPerGuest": 1.6,
             "cleanStars": 0.8,
             "levelStars": 0.3,
             "repDaily": 0.04,
             "ownerStaysFree": true,
+            "unpaidLeaveDays": 3,
             "events": {
                 "chance": 0.35,
                 "theft": { "weight": 3, "rep": -6, "text": "A guest's purse was lifted in the night at {house}. Word gets round." },

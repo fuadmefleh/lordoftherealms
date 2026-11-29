@@ -3,11 +3,8 @@
 // pack. What they sell is their real stock: it leaves their wares (or the
 // pack) for your packs, and the coin goes into their purse.
 import { TownTrade } from '../../systems/townTrade.js';
-import { NpcDisposition } from '../../systems/npcDisposition.js';
 import { InnerMap } from '../../world/innerMap.js';
-import { dialogState } from './shared.js';
-import { _render } from './render.js';
-import { _animateDispositionChange } from './choices.js';
+import { dialogState, _say as _sayShared } from './shared.js';
 import { Utils } from '../../core/utils.js';
 
 function _ctx() {
@@ -28,13 +25,7 @@ function _asked(action) {
 function _say(action, said, fn) {
     const c = _ctx();
     if (!c) return;
-    dialogState._lines.push({ speaker: 'You', text: said, isNpc: false, _action: action });
-    const res = fn(c) || { text: '…' };
-    dialogState._lines.push({ speaker: c.npc.name, icon: c.npc.icon, text: res.text || '…', isNpc: true, _action: action });
-    dialogState._lineIndex = dialogState._lines.length - 1;
-    if (res.change) _animateDispositionChange(NpcDisposition.adjustDisposition(c.npc, res.change, c.player));
-    if (res.ok && c.game.ui && c.game.ui.updateStats) c.game.ui.updateStats(c.player, c.world);
-    _render();
+    _sayShared(action, said, () => { const res = fn(c) || { text: '…' }; return { ...res, stats: !!res.ok }; }, { social: 0 });
 }
 
 /** The buying choices for this conversation: up to three of their goods. */

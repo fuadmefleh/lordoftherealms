@@ -200,6 +200,8 @@ describe('progression and ignored resolution', () => {
 describe('branching on the player\'s part', () => {
     it('slaying the wyrm ends The Wyrm Wakes in triumph, with scales and renown', () => {
         const { w, p } = fresh();
+        // (light packs, so the scales fit: 100 food is over the back's load and they'd be left on the ground)
+        p.inventory.food = 10;
         Utils.setSeed(12);
         const saga = Sagas.start(p, w, 'wyrm_wakes');
         expect(saga).toBeTruthy();

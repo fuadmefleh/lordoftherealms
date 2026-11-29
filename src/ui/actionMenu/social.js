@@ -23,6 +23,7 @@ import { Names } from '../../core/names.js';
 import { ConversationScene } from '../conversationScene.js';
 import { NpcPortrait } from '../npcPortrait.js';
 import { openPersonScene, personSprite } from './peopleScene.js';
+import { EstateSettlement } from '../../player/estateSettlement.js';
 import { rulerEducationHtml } from './heirPaths.js';
 import { BTN_GOLD, BTN_PLAIN, BTN_DARK, BTN_OFF, BTN_RED, sectionHead, lede, chips, kv, card, actRow, rowList, price, esc } from './uiKit.js';
 import { PlayerActions, PlayerEconomy, PlayerEffects, Trading, PlayerMilitary, Hex, Utils, Banking, MarketDynamics, Taxation, Technology, Titles, Quests, Terrain, Kingdom, NPCLords, Peoples, LegendaryArtifacts, BountyHunting, Religion, Espionage, Infrastructure, Tavern, Ships, Housing, House, Schemes, RealmWars, Cartography, Colonization, Relationships, Councils, SaveLoad, Economy, DataLoader, InnerMapRenderer } from './_imports.js';
@@ -982,6 +983,8 @@ Object.assign(ActionMenu, {
         // Stewards, bailiffs and governors over the House's seats (systems/stewards.js)
         html += rowList([
             { icon: '🏛️', name: 'Stewards & Governors', desc: 'Who runs your holdings, estates, company and demesne towns, by what order; audit, reward, recall, punish', act: 'showStewards', side: 'Open ›', tone: 'gold' },
+            // Where the estate goes if the line ends with no heir (player/estateSettlement.js; ui/actionMenu/formerHoldings.js)
+            { icon: '📜', name: 'The Last Will', desc: `If the line ends: ${esc(EstateSettlement.willLine(player))}`, act: 'showLastWill', side: 'Open ›' },
         ]);
         // Stepping down while alive; the rulers who did, living on (systems/abdication.js, ui/actionMenu/abdication.js)
         const abd = player.abdication || null;
@@ -1197,7 +1200,7 @@ Object.assign(ActionMenu, {
         };
         window._houseNobleMatch = () => {
             const res = Relationships.arrangeNobleMatch(player, here, game.world);
-            afterSink('💍 A Noble Match', res, res.npc ? `${res.npc.firstName} ${res.npc.dynasty} awaits your courtship in ${here.settlement.name}.` : '');
+            afterSink('💍 A Noble Match', res, res.npc ? `${res.npc.firstName} ${res.npc.dynasty} awaits your courtship${res.from && res.from !== here.settlement.name ? ` (of ${res.from})` : ` in ${here.settlement.name}`}.` : '');
         };
         window._houseFavor = (kind) => {
             const res = House.callInFavor(player, game.world, { kind, kingdomId: swayKingdomId,
@@ -1321,7 +1324,7 @@ Object.assign(ActionMenu, {
             const office = c.office ? roleDefs[c.office].label : null;
             let body = `<div style="color:#cbbf9f;">${esc(c.occupation)}, age ${c.age}${c.npc.settlementName ? ` · of ${esc(c.npc.settlementName)}` : ''} · at court since day ${c.since}</div>`;
             body += `<div style="margin-top:6px; color:#ece2c8;">${skillLine(c.skills)}</div>`;
-            body += `<div style="margin-top:6px;">Loyalty <b>${c.loyalty}</b>${c.owed ? ` · <span style="color:#e0846a;">owed ${Utils.formatGold(c.owed)}g</span>` : ''} · their purse ${Utils.formatGold(c.purse)}g</div>`;
+            body += `<div style="margin-top:6px;">Loyalty <b>${c.loyalty}</b>${c.owed ? ` · <span style="color:#e0846a;">owed ${Utils.formatGold(c.owed)}g${c.leavesIn != null ? ` — leaves in ${c.leavesIn} day${c.leavesIn === 1 ? '' : 's'} if unpaid` : ''}</span>` : ''} · their purse ${Utils.formatGold(c.purse)}g</div>`;
             html += card(body, { icon: '👥', title: esc(c.name), side: office ? `🏰 ${office}` : (c.regentDesignate ? '👑 Regent-designate' : ''), tone: loyaltyTone(c.loyalty) });
             const pay = c.stipend;
             const canRaise = (player.gold || 0) >= pay + 1;
@@ -1415,7 +1418,7 @@ Object.assign(ActionMenu, {
                 icon: c.office ? '🏰' : c.regentDesignate ? '👑' : '👥',
                 name: `${esc(c.name)}${c.office ? ` <span style="color:#d8c27a; font-size:11px;">${roleDefs[c.office].label}</span>` : ''}`,
                 desc: `${esc(c.occupation)}, age ${c.age} · ${skillLine(c.skills)}`,
-                note: `<span style="color:${c.loyalty < 30 ? '#e0846a' : c.loyalty < 50 ? '#f0b35a' : '#8fd18a'};">Loyalty ${c.loyalty}</span>${c.owed ? ` <span style="color:#e0846a;">· owed ${Utils.formatGold(c.owed)}g</span>` : ''}${c.regentDesignate ? ' <span style="color:#d8c27a;">· regent-designate</span>' : ''}`,
+                note: `<span style="color:${c.loyalty < 30 ? '#e0846a' : c.loyalty < 50 ? '#f0b35a' : '#8fd18a'};">Loyalty ${c.loyalty}</span>${c.owed ? ` <span style="color:#e0846a;">· owed ${Utils.formatGold(c.owed)}g${c.leavesIn != null ? `, leaves in ${c.leavesIn}d` : ''}</span>` : ''}${c.regentDesignate ? ' <span style="color:#d8c27a;">· regent-designate</span>' : ''}`,
                 act: 'showHouseCourt', args: ['member', c.id],
                 side: `${Utils.formatGold(c.stipend)}g/day ›`, tone: loyaltyTone(c.loyalty),
             })), 'Members');

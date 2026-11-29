@@ -42,7 +42,8 @@ describe('NPC requests name a real target', () => {
     it('every hook is a defined task, and each becomes concrete in a real world', () => {
         const g = townGame();
         const hooks = Object.values(NPC_QUEST_HOOKS).flat();
-        expect(hooks.length).toBe(16);
+        // (the child's and the beggar's asks joined the sixteen: data/npcDialog.json byType.questHooks)
+        expect(hooks.length).toBeGreaterThanOrEqual(19);
         for (const h of hooks) {
             expect(NpcTasks.task(h.task), h.task).toBeTruthy();
             g.player.quests.active = [];
@@ -56,7 +57,8 @@ describe('NPC requests name a real target', () => {
             // A townsperson must be gone back to
             const ret = q.objectives.find(o => o.type === 'return_to');
             expect(ret && ret.uid, h.task).toBe(g.npcFor(g.person('Brom')).uid);
-            expect(Quests.whereLine(find, g.player, g.world)).not.toBe('');
+            // (goods to bring point nowhere: they are brought to the giver)
+            if (find.type !== 'deliver_item') expect(Quests.whereLine(find, g.player, g.world)).not.toBe('');
         }
     });
 

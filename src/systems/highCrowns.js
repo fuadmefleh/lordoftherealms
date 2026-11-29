@@ -1041,10 +1041,15 @@ export const HighCrowns = {
             data.children = data.children.filter(c => c !== royal);
             return royal;
         }
-        return Utils.withRng(_rng(world, `heir:${k.id}:${_day(world)}`), () => Characters.generateCharacter({
-            culture: k.culture, age: Utils.randInt(25, 45),
-            dynasty: data && data.dynasty ? data.dynasty.name : undefined, isRuler: true,
-        }));
+        // Else a kinsman the world really keeps: one of the blood raised at another
+        // court, a townsperson of the old name, else the realm's best-standing
+        // townsperson (a noble first) who takes the crown; invented only when
+        // there is no one at all (Characters.inventGentry logs it)
+        const dyn = data && data.dynasty ? data.dynasty.name : undefined;
+        const got = Characters.gentry(world, k, { purpose: 'oldLineHeir', minAge: 16, maxAge: 70, near: 35, dynasty: dyn, sources: ['bloodAbroad', 'folk'] });
+        if (got) return got;
+        const r = _rng(world, `heir:${k.id}:${_day(world)}`)();
+        return Characters.inventGentry(world, k, { age: 25 + Math.floor(r * 21), dynasty: dyn, isRuler: true }, 'oldLineHeir');
     },
 
     /** The player's stand-in leaves the throne; `heir` (a character) takes it. */

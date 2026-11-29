@@ -42,6 +42,9 @@ import { Duels } from './duels.js';
 import { Names } from '../core/names.js';
 import { Economy } from '../world/economy.js';
 import { MoneySupply } from '../world/moneySupply.js';
+import { Townsfolk } from './townsfolk.js';
+import { FarHire } from './farHire.js';
+import { Manpower } from './manpower.js';
 
 const DEFAULT_CONFIG = {
     minRivals: 6,
@@ -341,8 +344,17 @@ export const Rivals = {
         let home = null;
         if (opts.home) home = opts.home;
         else if (settlements.length) home = Utils.randPick(settlements);
-        const { first, name } = Rivals._makeName(st);
+        let { first, name } = Rivals._makeName(st);
         const day = _day(world);
+        // A townsman or -woman who takes up the trade: one of the home town's people
+        // (or the nearest town's that keeps a roster), with their own savings
+        const real = home ? Rivals._recruit(world, home, st) : null;
+        if (opts.needPerson && !real) return null;
+        if (real) {
+            first = real.p.first;
+            name = Rivals._usedNames(st).has(`${real.p.first} ${real.p.last}`) ? name : `${real.p.first} ${real.p.last}`;
+            home = real.home;
+        }
         const r = Rivals._backfillRival({
             id: `rival_${st.nextId++}`,
             name,
@@ -360,10 +372,48 @@ export const Rivals = {
             joinedDay: day,
             restUntil: day + Utils.randInt(0, 3),
         });
-        // (an adventurer's savings are their home town's coin, not struck from nothing)
-        r.gold = home ? Economy.drawNearest(world, r.q, r.r, r.gold) : 0;
+        if (real) {
+            // (their savings are their own purse, taken on the road; they leave the roster for adventure)
+            Townsfolk.purse(real.folk, real.p, world);
+            r.gold = Math.round(_num(real.p.purse) * 100) / 100;
+            real.p.purse = 0;
+            real.p.away = { d: day, to: 'adventuring', band: r.id };
+            Townsfolk.note(real.p, day, 'left', null, 'adventuring');
+            delete real.folk._index;
+            r.person = { q: real.home.q, r: real.home.r, pid: real.p.id };
+        } else {
+            // (an adventurer's savings are their home town's coin, not struck from nothing)
+            r.gold = home ? Economy.drawNearest(world, r.q, r.r, r.gold) : 0;
+        }
         st.list.push(r);
         return r;
+    },
+
+    /**
+     * A real person to take up the adventurer's trade: of age, unwed or
+     * childless, not a priest, not already gone off with a band — from the
+     * home town's roster, else the nearest towns' (FarHire). → { p, folk, home } or null
+     */
+    _recruit(world, home, st) {
+        if (!world || !home || !Number.isFinite(home.q)) return null;
+        const day = _day(world);
+        const used = Rivals._usedNames(st);
+        const fit = (p) => p && !p.band && !p.clergy && !p.camp && !p.farCall && !p.templeCall
+            && !(p.job && p.job.employer === 'player')
+            && (p.spouse == null || !(p.kids && p.kids.length))
+            && !used.has(`${p.first} ${p.last}`);
+        const at = FarHire.folkAt(world, home.q, home.r);
+        if (at) {
+            const pool = Townsfolk.residents(at.folk).filter(p => {
+                const a = Townsfolk.age(p, day);
+                return a >= 18 && a <= 40 && fit(p);
+            }).sort((a, b) => (a.spouse != null ? 1 : 0) - (b.spouse != null ? 1 : 0) || a.id - b.id);
+            if (pool.length) return { p: pool[0], folk: at.folk, home: { q: at.tile.q, r: at.tile.r, name: at.s.name || home.name } };
+        }
+        let far = [];
+        try { far = FarHire.find(world, home.q, home.r, fit, { candidates: 1, maxAge: 40, seedTowns: 1 }); } catch (e) { far = []; }
+        const c = far[0];
+        return c ? { p: c.p, folk: c.at.folk, home: { q: c.q, r: c.r, name: c.town } } : null;
     },
 
     /**
@@ -505,8 +555,10 @@ export const Rivals = {
         if (alive < cfg.minRivals) {
             if (st.nextArrivalDay == null) st.nextArrivalDay = day + _roll(cfg.replaceAfterDays);
             else if (day >= st.nextArrivalDay) {
-                const r = Rivals._makeRival(player, world);
+                // (a real townsman takes up the trade; none to be found, none comes — ask again later)
+                const r = Rivals._makeRival(player, world, null, { needPerson: true });
                 st.nextArrivalDay = null;
+                if (!r) return out;
                 const where = r.home ? r.home.name : 'the realm';
                 Rivals._news(player, world, r, r.icon, `${r.name}, a ${Rivals.archetype(r.archetype).label.toLowerCase()}, arrives in ${where} seeking fortune.`, r.q, r.r);
                 if (Rivals._nearPlayer(player, world, r.q, r.r)) notify(r.icon, 'A New Adventurer', `${r.name} has arrived in ${where}, hungry for renown.`, 'info');
@@ -528,6 +580,7 @@ export const Rivals = {
         const day = _day(world);
         if (rival.retainers > 0 && day >= _num(rival.retainersUntil)) {
             rival.retainers = 0;
+            Rivals._retainersHome(world, rival);
         }
         const purse = _num(rival.gold) - cfg.keep;
         const gearCost = cfg.gearBase + rival.stats.prowess * cfg.gearPerProwess;
@@ -541,6 +594,16 @@ export const Rivals = {
             return 'gear';
         }
         if (rival.retainers < cfg.maxRetainers && purse >= cfg.retainerCost) {
+            // (a sword of the town here, or about it: none to be had, none hired)
+            const part = Manpower.draw(world, rival.q, rival.r, 1, {
+                radius: 3, share: 0.03, minPop: 60, mode: 'away', tag: `ret:${rival.id}`,
+                to: `${rival.name}'s company`, gender: 'male', day, minAge: 18, maxAge: 45,
+            });
+            if (!(part.n > 0)) return null;
+            if (!Array.isArray(rival.retainerMen)) rival.retainerMen = Manpower.unknown(rival.retainers);
+            Manpower.add(rival.retainerMen, part);
+            // (his savings stay at home: his town's purse)
+            if (part.carried > 0) Economy.payNearest(world, part.from[0].q, part.from[0].r, part.carried);
             rival.gold -= cfg.retainerCost;
             Rivals._spendIn(world, rival, cfg.retainerCost);
             rival.retainers += 1;
@@ -552,6 +615,13 @@ export const Rivals = {
             return 'retainer';
         }
         return null;
+    },
+
+    /** The rival's hired swords go back to the towns they came from. */
+    _retainersHome(world, rival) {
+        if (!Array.isArray(rival.retainerMen) || !rival.retainerMen.length) return;
+        Manpower.home(world, rival.retainerMen, { near: rival.home || { q: rival.q, r: rival.r }, from: `${rival.name}'s company` });
+        rival.retainerMen = [];
     },
 
     _whereName(world, rival) {
@@ -776,6 +846,14 @@ export const Rivals = {
 
     _kill(player, world, rival, cause, notify, q = null, r = null) {
         rival.dead = { day: _day(world), cause };
+        // (the hired swords, their master dead, go home)
+        rival.retainers = 0;
+        Rivals._retainersHome(world, rival);
+        // (a real person: they die on their town's roster too)
+        if (rival.person && !rival.person.dead) {
+            rival.person.dead = true;
+            Manpower.bury(world, [{ q: rival.person.q, r: rival.person.r, n: 1, pids: [rival.person.pid] }], cause);
+        }
         // (what they carried is found on them, or by their heirs, and spent in the nearest town)
         if (_num(rival.gold) > 0) { Rivals._spendIn(world, rival, rival.gold, q, r); rival.gold = 0; }
         rival.task = null;
@@ -819,19 +897,23 @@ export const Rivals = {
             || (poi.rivalLooted && _num(poi.rivalLooted.share) >= 0.5);
         const gain = _roll(cfg.renown) + (full ? 3 : 0);
         rival.renown += gain;
-        // (old coin out of a ruin or a tomb: found, not made — booked as treasure found)
-        const loot = Utils.randInt(30, 120);
-        rival.gold += loot;
-        MoneySupply.leak(world, loot, 'delveTreasure');
+        // (no coin is struck in the dark: what a rival brings back is the site's own
+        // finite stock — systems/delves.js stockOf — the same you would delve, taken
+        // below. The draw is kept so the seed's later dice fall as they did.)
+        Utils.randInt(30, 120);
         rival.deeds.delves++;
         if (full) {
             poi.explored = true;
             poi.delved = { day: _day(world), depth: 0, of: 0, reason: 'rival', by: rival.name };
             poi.lootedBy = rival.name;
             delete poi.rivalLooted;
+            Delves.rivalTake(world, tile, 1, rival);
             Rivals._news(player, world, rival, '🏛️', `${rival.name} cleared ${name}.`, task.q, task.r);
         } else {
-            const share = Math.min(0.9, _num(poi.rivalLooted && poi.rivalLooted.share) + _rollF(cfg.shareRange));
+            const was = _num(poi.rivalLooted && poi.rivalLooted.share);
+            const share = Math.min(0.9, was + _rollF(cfg.shareRange));
+            // (their part of what was left: out of the site's stock, into their purse and the town's stalls)
+            if (share > was) Delves.rivalTake(world, tile, (share - was) / Math.max(0.1, 1 - was), rival);
             poi.rivalLooted = {
                 by: rival.name,
                 share: Math.round(share * 100) / 100,

@@ -364,6 +364,7 @@ describe('the realms protect their roads', () => {
         tune(d => { d.patrols.chance = 1; d.patrols.every = 1; });
         const g = strip({ oneRealm: true });
         g.kingdoms[0].treasury = 5000;
+        g.kingdoms[0].military = 200;
         g.kingdoms[1].isAlive = false;
         g.a.market.links = [[13, 5, 10, 0, 1, 2]];
         const st = MerchantCaravans.state(g.world);
@@ -371,6 +372,9 @@ describe('the realms protect their roads', () => {
         const p = g.world.units.find(u => u.type === 'road_patrol');
         expect(p).toBeTruthy();
         expect(p.kingdom).toBe('k1');
+        // (its men are the realm's soldiers, out of its standing army)
+        expect(p.population).toBeGreaterThan(0);
+        expect(g.kingdoms[0].military).toBe(200 - p.population);
         expect(g.kingdoms[0].treasury).toBe(5000 - MerchantCaravans.config().patrols.cost);
         // A weak band in its way is broken
         g.world.units.push({ type: 'raider', name: 'Footpads', q: 5, r: 5, strength: 2, inventory: {}, destroyed: false });

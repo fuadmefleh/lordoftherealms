@@ -58,10 +58,19 @@ describe('Crises', () => {
             player.q = member.capital.q;
             player.r = member.capital.r;
             const t0 = member.treasury;
+            const m0 = member.military || 0;
+            const towns = world.getSettlementViews().filter(s => s.kingdom === member.id);
+            const purse = () => towns.reduce((n, s) => n + ((s.economy && s.economy.gold) || 0), 0);
+            const heads = () => towns.reduce((n, s) => n + (s.population || 0), 0);
+            const g0 = purse(), p0 = heads();
             const res = Crises.act(player, world, 'fund', 100);
             expect(res.success).toBe(true);
             expect(player.gold).toBe(900);
-            expect(member.treasury).toBe(t0 + 100);
+            // (the men come out of the realm's towns, their bounty into those towns' purses; the rest to the war chest)
+            const men = (member.military || 0) - m0;
+            expect(men).toBeGreaterThan(0);
+            expect(p0 - heads()).toBe(men);
+            expect(member.treasury - t0 + purse() - g0).toBeCloseTo(100, 2);
         }
     }, 120000);
 

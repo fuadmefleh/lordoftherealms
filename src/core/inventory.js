@@ -17,10 +17,12 @@
 //
 // All gain paths that hand the player new goods go through addItem(); paths
 // where the goods are already owed (quest rewards, returned stock) use
-// addOrSell(), which sells what doesn't fit at its base price instead of
-// silently overfilling the packs. Lives in core/ so systems can use it too.
+// addOrSell(), which sells what doesn't fit into a real market (through a
+// sink: systems/goodsOwed.js GoodsOwed.give) instead of silently overfilling
+// the packs. Lives in core/ so systems can use it too.
 
 import { DataLoader } from './dataLoader.js';
+import { TravelModes } from './travelModes.js';
 
 export const BASE_INVENTORY_SLOTS = 20;
 export const MOUNT_SLOTS = 5;
@@ -139,6 +141,11 @@ export const PlayerInventory = {
         const load = Math.round(PlayerInventory.getLoad(player));
         const max = Math.round(PlayerInventory.getMaxLoad(player));
         const have = new Set(PlayerInventory.carriers(player).map(c => c.id));
+        // A cart of your own left standing while you walk or ride: take to it (core/travelModes.js)
+        const carry = TravelModes.carryFor(player);
+        if (carry && !carry.includes('handcart') && TravelModes.can(player, 'cart').ok) {
+            return `That is more than you can carry ${TravelModes.label(player)} (load ${load}/${max} ${u}). Go by cart (the travel chip, or V) and it will carry more.`;
+        }
         const tips = [];
         if (!have.has('mount')) tips.push('a horse');
         if (!have.has('handcart')) tips.push('a handcart');
@@ -235,8 +242,12 @@ export const PlayerInventory = {
         if (!C || !player) return [];
         const out = [];
         const inv = player.inventory || {};
+        // The way you travel decides what carries: riding, the saddlebags; on foot, the horse led
+        // with its packs; the cart, the cart (core/travelModes.js; none chosen: all of them)
+        const carry = TravelModes.carryFor(player);
         for (const [id, c] of Object.entries(C.carriers || {})) {
             if (!c || !(c.load > 0)) continue;
+            if (carry && !carry.includes(id)) continue;
             if (id === 'mount') { if (!player.mount) continue; }
             else if (c.good && !(inv[c.good] > 0)) continue;
             if (c.needsHorse && !player.mount) continue;
@@ -305,6 +316,9 @@ export const PlayerInventory = {
         // A cheap numeric fingerprint of the packs (a string stamp costs too much here)
         const inv = player.inventory;
         let key = (player.mount ? 7 : 3) + (player.strength || 0) * 131;
+        // (the way you travel decides what carries: core/travelModes.js)
+        const tm = player.travelMode;
+        if (tm) key += (tm === 'ride' ? 0.11 : tm === 'cart' ? 0.23 : 0.37) + (player.mount && player.mount.lame > 0 ? 0.013 : 0);
         for (const id in inv) {
             const q = inv[id];
             if (q > 0) key += q * (id.length * 977 + id.charCodeAt(0) * 31 + id.charCodeAt(id.length - 1)) + 0.5;
@@ -375,15 +389,20 @@ export const PlayerInventory = {
     },
 
     /**
-     * Give the player goods they're owed. What fits goes in the packs; any
-     * new kind of good that doesn't fit is sold on the spot at base price.
-     * `payer` (optional): fn(gold) → the coin the buyer could pay (the nearest
-     * town's purse, capped by what it holds — callers in world/ and above pass
-     * one, as core/ cannot reach the towns); the player gets only that. Without
-     * a payer the caller settles the coin itself (quests, sagas).
-     * @returns {{ added: Object, sold: Object, gold: number }}
+     * Give the player goods they're owed. What fits goes in the packs; the rest
+     * is sold. `payer` (optional) is one of:
+     *   a sink { sell(id, qty) → { n, gold }, leave?(id, qty) → n, where? } —
+     *     systems/goodsOwed.js builds one: each good not carried is sold into a
+     *     real market (the goods into its stock, the coin out of its purse, only
+     *     what it can pay for), what it won't take left where it lies (leave);
+     *     the rest comes back in `left`. opts.packs === false: none goes in the
+     *     packs (the player is not where the goods are).
+     *   fn(gold) → the coin the buyer could pay (the old way: the goods are
+     *     not stocked anywhere — callers use GoodsOwed.give instead).
+     *   null: sold at base price, coin unbooked (headless tests only).
+     * @returns {{ added: Object, sold: Object, gold: number, left?: Object, ground?: Object, where?: string }}
      */
-    addOrSell(player, items, payer = null) {
+    addOrSell(player, items, payer = null, opts = {}) {
         // In a world still bartering (world/barter.js puts `player._inKind` on) there's
         // nobody to sell to for coin: what's owed goes in the packs regardless
         if (player && player._inKind) return { added: PlayerInventory.addItems(player, items, { force: true }).added, sold: {}, gold: 0 };
@@ -391,10 +410,29 @@ export const PlayerInventory = {
         const res = { added: {}, dropped: {} };
         for (const [id, qty] of Object.entries(items || {})) {
             if (!(qty > 0)) continue;
-            const r = PlayerInventory.addItem(player, id, qty, { partial: true });
-            const got = r.success ? r.added : 0;
+            const r = opts.packs === false ? null : PlayerInventory.addItem(player, id, qty, { partial: true });
+            const got = r && r.success ? r.added : 0;
             if (got > 0) res.added[id] = got;
             if (qty - got > 0) res.dropped[id] = qty - got;
+        }
+        if (payer && typeof payer === 'object' && typeof payer.sell === 'function') {
+            const sold = {}, left = {}, ground = {};
+            let gold = 0;
+            for (const [id, qty] of Object.entries(res.dropped)) {
+                const r = payer.sell(id, qty) || {};
+                const n = Math.max(0, Math.min(qty, Math.floor(Number(r.n) || 0)));
+                if (n > 0) { sold[id] = n; gold += Number(r.gold) || 0; }
+                if (qty - n > 0) left[id] = qty - n;
+            }
+            if (typeof payer.leave === 'function') {
+                for (const [id, qty] of Object.entries(left)) {
+                    const n = Math.max(0, Math.min(qty, Math.floor(Number(payer.leave(id, qty)) || 0)));
+                    if (n > 0) ground[id] = n;
+                }
+            }
+            gold = Math.round(gold * 100) / 100;
+            if (gold > 0) player.gold = Math.round(((player.gold || 0) + gold) * 100) / 100;
+            return { added: res.added, sold, gold, left, ground, where: payer.where || null };
         }
         let gold = 0;
         for (const [id, qty] of Object.entries(res.dropped)) {

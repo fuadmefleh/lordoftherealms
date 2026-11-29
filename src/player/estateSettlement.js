@@ -32,12 +32,18 @@
 //      goods in the packs and in store-rooms, sold to the town where they lie
 //        at a forced-sale discount (`goodsShare` of the base price), paid from
 //        its purse; what the purse cannot buy goes to its market unpaid.
-// 2. The land: estates and buildings escheat to the crown (Afterlife.escheat),
-//    so the land is not sold. Instead the crown that takes it answers for
-//    the debts upon it: if the coin falls short, each crown pays the unpaid
-//    creditors up to `landShare` of the land's worth, from its treasury. A
-//    forced sale in an interregnum would fetch less, and selling to the very
-//    crown that escheats it would be the same coin going round.
+//      the House's buildings, lots and houses in town, offered at a fair price
+//        to local buyers (the town's richest townsfolk, its guilds, the realm's
+//        nobles and church, the House's rival Houses of that realm or seated
+//        near, from their real purses: player/heldProperties.js findBuyer), the price out
+//        of the buyer's purse; the building stands on and works for its buyer.
+// 2. The land no one bought is not pulled down: it passes on, standing and
+//    working (player/heldProperties.js). When the estate cannot pay its
+//    creditors, it goes to the crown of its realm, which answers for the debts
+//    upon it: each crown pays the unpaid creditors up to `landShare` of the
+//    land's worth, from its treasury (the farmland estates escheat to it too,
+//    Afterlife.escheat). When it can, the land goes with the will (below):
+//    to the first heir it names, else the crown of its realm, else its town.
 // 3. The creditors, in order, pro rata inside a class when the estate is short:
 //      I   the banks and the crown: bank loans (secured), written-off debts,
 //          a crown's own loans and a lease's arrears (royalties);
@@ -47,9 +53,15 @@
 //    treasury, the landlord's town, the courtier's own purse. An unpaid bank
 //    books the loss in its history, and a loss large against its vault
 //    (`stressShare`) starts a run on it (Finance._startRun).
-// 4. The rest passes to the crown of the realm the player ruled, else the one
-//    they died in (or the nearest realm's), booked on the crown's 'escheat'
-//    line (world/crownBooks.js). With no realm, it goes to the local town.
+// 4. The rest passes as the late ruler's last will says (player.lastWill: shares
+//    by percent to the crown, a town, the church of a realm, a guild, a friend
+//    with a purse — EstateSettlement.setWill), by default all to the crown of
+//    the realm the player ruled, else the one they died in (or the nearest
+//    realm's), booked on the crown's 'escheat' line (world/crownBooks.js); with
+//    no realm, to the local town. A crown spends grant.share of what it takes
+//    (to grant.max) in the town the House lived in, a royal grant in its memory.
+//    Coin left to a town is held in trust and spent on it over the months —
+//    alms, its works, its hall — and the town remembers it (systems/bequests.js).
 // 5. A record (`player.estateSettled`): assets, claims paid and unpaid, where
 //    the rest went, and a line for the House chronicle / Annals, written
 //    through systems/llmProse.js (key 'estate:<house>'; the template is the fallback).
@@ -72,6 +84,13 @@ import { Ledger } from '../systems/ledger.js';
 import { LlmProse } from '../systems/llmProse.js';
 import { CadetBranches } from '../systems/cadetBranches.js';
 import { TradeLines } from './tradeLines.js';
+import { HeldProperties } from './heldProperties.js';
+import { PlayerEconomy } from './playerEconomy.js';
+import { LotBook } from '../world/lotBook.js';
+import { Estates } from '../world/estates.js';
+import { Bequests } from '../systems/bequests.js';
+import { Livestock } from '../systems/livestock.js';
+import { RivalHouses } from '../systems/rivalHouses.js';
 import { Utils } from '../core/utils.js';
 
 // The prose writer (systems/llmProse.js) retells the chronicle line when the
@@ -80,7 +99,10 @@ function _llmProse() {
     return LlmProse && typeof LlmProse.write === 'function' ? LlmProse : null;
 }
 
-const DEFAULTS = { goodsShare: 0.6, landShare: 0.5, stressShare: 0.15 };
+const DEFAULTS = { goodsShare: 0.6, landShare: 0.5, stressShare: 0.15, grant: { share: 0.25, max: 25000, min: 50 } };
+
+/** The heirs a last will may name. */
+export const WILL_KINDS = ['crown', 'town', 'church', 'guild', 'person'];
 
 export const TIERS = [
     { id: 'crown', label: 'The banks and the crown' },
@@ -135,7 +157,8 @@ function _townPos(world, s) {
 export const EstateSettlement = {
     config() {
         const d = DataLoader._gamedata && DataLoader._gamedata.afterlife;
-        return { ...DEFAULTS, ...(_obj(d && d.estate) || {}) };
+        const e = _obj(d && d.estate) || {};
+        return { ...DEFAULTS, ...e, grant: { ...DEFAULTS.grant, ...(_obj(e.grant) || {}) } };
     },
 
     /**
@@ -185,10 +208,11 @@ export const EstateSettlement = {
             house: player.house ? player.house.name : null, houseId: player.house ? (player.house.id || player.house.name) : null,
             crown: crown ? { id: crown.id, name: crown.name } : null,
             town: town ? { name: town.name, ...(_townPos(world, town) || {}) } : null,
-            assets: { gold: 0, portions: 0, company: 0, deposits: 0, bills: 0, bonds: 0, shares: 0, goods: 0 },
+            assets: { gold: 0, portions: 0, company: 0, deposits: 0, bills: 0, bonds: 0, shares: 0, goods: 0, sales: 0 },
             lost: { deposits: 0, bills: 0, bonds: 0, shares: 0 },
             cancelledBonds: 0, unsoldGoods: 0, land: 0, landPaid: 0,
             claims: [], owed: 0, paid: 0, unpaid: 0, toCrown: 0, toTown: 0, line: '', key: null,
+            properties: [], shares: [], bequests: [], grant: null,
         };
         let pot = 0;
         const gain = (kind, v) => { const a = _r2(Math.max(0, v)); rec.assets[kind] = _r2(rec.assets[kind] + a); pot = _r2(pot + a); return a; };
@@ -299,9 +323,44 @@ export const EstateSettlement = {
         for (const w of (mp && Array.isArray(mp.warehouses) ? mp.warehouses : [])) {
             if (w && _obj(w.goods)) sell(w.goods, _settlementAt(world, w.q, w.r) || town);
         }
+        // ...the build yards' timber and stone, and the loads on the road to them (player/buildCarts.js),
+        // sold in the town nearest where they lie
+        for (const y of (_obj(player.buildYards) ? Object.values(player.buildYards) : [])) {
+            if (y && _obj(y.goods)) sell(y.goods, _settlementAt(world, y.q, y.r) || town);
+        }
+        for (const c of (_obj(player.buildCarts) && Array.isArray(player.buildCarts.transit) ? player.buildCarts.transit : [])) {
+            if (c && !c.done && c.qty > 0) { sell({ [c.good]: c.qty }, _settlementAt(world, c.to.q, c.to.r) || town); c.qty = 0; c.done = true; }
+        }
 
-        // ── 2. The land, which the crowns take with its debts ──
-        const land = new Map(); // kingdom id → { k, value }
+        // ── 1b. The buildings, lots and houses: offered to local buyers ──
+        const fromName = rec.house || rec.name;
+        const holdings = EstateSettlement._holdingsOf(player, world);
+        const unsold = [];
+        // (the rival Houses bid too, with their own purses: the House's rivals still stand on it here,
+        // before a new life lets them go — Afterlife._releaseHolders — and they hold what they buy
+        // under their landholder record, world.estates, which outlives this House)
+        for (const it of holdings.items) {
+            if (it.kind === 'property') it.herd = Livestock.workFactor(world, player, it.tile, it.prop) * Livestock.draftFactor(world, player, it.tile, it.prop);
+            const buyer = it.s ? HeldProperties.findBuyer(world, it.s, it.price, { player }) : null;
+            const got = buyer ? HeldProperties.draw(world, buyer, it.price, 'works', player) : 0;
+            if (buyer && got + 0.01 >= it.price) {
+                gain('sales', got);
+                EstateSettlement._passItem(world, it, buyer, { from: fromName, price: got, sold: true, herd: it.herd }, rec);
+                const rv = buyer.kind === 'rival' ? HeldProperties._liveRival(player, buyer) : null;
+                if (rv) RivalHouses._note(rv, world, `Bought the ${it.name} at the estate sale of ${fromName} for ${Utils.formatGold(got)}g.`, 'land');
+            } else {
+                // (a buyer short after all: the coin goes back)
+                if (got > 0) HeldProperties.pay(world, buyer, got, 'sales');
+                unsold.push(it);
+            }
+        }
+
+        // ── 2. The land no one bought: to the crowns with its debts, else as the will says ──
+        const claims = EstateSettlement._claims(player, world, fin);
+        const owedAll = claims.reduce((a, c) => a + c.amount, 0);
+        const short = owedAll > pot + 0.5;
+        const will = EstateSettlement.will(player);
+        const land = new Map(); // kingdom id -> { k, value }
         const addLand = (kid, value) => {
             const k = _kingdom(world, kid) || crown;
             if (!k || !(value > 0)) return;
@@ -309,10 +368,30 @@ export const EstateSettlement = {
             e.value += value;
             land.set(k.id, e);
         };
-        for (const p of player.properties || []) {
-            const s = p ? _settlementAt(world, p.q, p.r) : null;
-            addLand(s ? s.kingdom : null, Finance._propertyValue(p));
+        for (const it of unsold) {
+            // (no town about it keeps a purse yet — a death before the first market day: the realm of its hex)
+            const realm = it.s ? _kingdom(world, it.s.kingdom) : it.tile ? _kingdom(world, it.tile.kingdom) : null;
+            const theCrown = realm || crown;
+            let to = null;
+            if (!short) to = EstateSettlement._landHeir(world, will[0], it);
+            if (!to) to = theCrown ? HeldProperties.crown(world, theCrown) : (it.s ? HeldProperties.town(it.s) : null);
+            if (!to) continue;
+            if (to.kind === 'crown') addLand(to.kid, it.price);
+            EstateSettlement._passItem(world, it, to, { from: fromName, price: it.price, sold: false, herd: it.herd }, rec);
         }
+        // (a property on the books that stands nowhere, as in an old save, is land the crown takes)
+        for (const d of holdings.dangling) {
+            const ds = _settlementAt(world, d.q, d.r);
+            addLand(ds ? ds.kingdom : null, Finance._propertyValue(d));
+        }
+        player.properties = [];
+        // (a house the House only rented goes back to its landlord: the lease ends with the House)
+        for (const h of player.lotHoldings || []) {
+            const hs = h && h.kind === 'rent' ? _settlementAt(world, h.q, h.r) : null;
+            const v = hs ? LotBook.vacancy(hs, h.key) : null;
+            if (v && v.holder === 'player') delete hs.lotBook.vacancies[h.key];
+        }
+        player.lotHoldings = [];
         const est = _obj(world.estates);
         if (est && _obj(est.estates)) {
             for (const e of Object.values(est.estates)) {
@@ -324,7 +403,6 @@ export const EstateSettlement = {
         for (const e of land.values()) rec.land = _r2(rec.land + e.value);
 
         // ── 3. The creditors ──
-        const claims = EstateSettlement._claims(player, world, fin);
         for (const c of claims) { c.paid = 0; rec.owed = _r2(rec.owed + c.amount); }
         pot = EstateSettlement._pay(claims, pot);
         for (const e of land.values()) {
@@ -348,19 +426,11 @@ export const EstateSettlement = {
         fin.blacklist = {};
         fin.wanted = {};
 
-        // ── 4. The rest, to the crown (or the town) ──
+        // ── 4. The rest, as the will says (by default to the crown, else the town) ──
+        if (pot > 0) pot = EstateSettlement._bequeath(player, world, rec, will, pot, crown, town);
         if (pot > 0) {
-            if (crown) {
-                crown.treasury = _r2(_num(crown.treasury) + pot);
-                CrownBooks.note(crown, 'escheat', pot);
-                rec.toCrown = pot;
-            } else if (_hasPurse(town)) {
-                town.economy.gold = _r2(town.economy.gold + pot);
-                rec.toTown = pot;
-            } else {
-                // Nowhere in the world to take it: it stays with the dead (never made, never lost)
-                player.gold = pot;
-            }
+            // Nowhere in the world to take it: it stays with the dead (never made, never lost)
+            player.gold = _r2(_num(player.gold) + pot);
         }
 
         // The player's own bank: its partners carry it on as an ordinary house
@@ -373,13 +443,196 @@ export const EstateSettlement = {
 
         // ── 5. The record ──
         if (rec.paid > 0) Ledger.record(player, 'estateCreditors', -rec.paid);
-        if (rec.toCrown + rec.toTown > 0) Ledger.record(player, 'estateEscheat', -(rec.toCrown + rec.toTown));
+        const given = rec.shares.reduce((a, x) => a + _num(x.amount), 0);
+        if (given > 0) Ledger.record(player, 'estateEscheat', -_r2(given));
         Finance._record(fin, world, { kind: 'estate_settled', kingdomId: crown ? crown.id : null, amount: Math.round(rec.paid), lender: rec.house });
         rec.key = `estate:${rec.houseId || rec.name}`;
         rec.line = EstateSettlement._write(world, rec);
         EstateSettlement._chronicle(player, world, rec);
         player.estateSettled = rec;
         return rec;
+    },
+
+    // ── The buildings, lots and houses ───────────────────
+
+    /**
+     * What the House holds on the map, to pass on: { items: [{ kind ('property'
+     * | 'lot' | 'house'), tile, prop, s (its town), ref, name, price }],
+     * dangling: [property refs that stand nowhere] }.
+     */
+    _holdingsOf(player, world) {
+        const items = [];
+        const dangling = [];
+        const seen = new Set();
+        for (const ref of Array.isArray(player.properties) ? player.properties : []) {
+            if (!ref) continue;
+            const tile = typeof world.getTile === 'function' && Number.isFinite(ref.q) ? world.getTile(ref.q, ref.r) : null;
+            const prop = tile ? PlayerEconomy.findPropertyAt(tile, ref.type) : null;
+            if (!prop || seen.has(prop)) { if (!prop) dangling.push(ref); continue; }
+            seen.add(prop);
+            items.push({ kind: 'property', tile, prop, s: HeldProperties.tradeTown(world, tile, prop), name: prop.name || ref.name || ref.type, price: HeldProperties.fairPrice(prop) });
+        }
+        // (a building left on a tile but off the House's list is the House's too)
+        for (const row of world.tiles || []) {
+            for (const tile of row || []) {
+                for (const prop of (tile && Array.isArray(tile.playerProperties) ? tile.playerProperties : [])) {
+                    if (!prop || seen.has(prop)) continue;
+                    seen.add(prop);
+                    items.push({ kind: 'property', tile, prop, s: HeldProperties.tradeTown(world, tile, prop), name: prop.name || prop.type, price: HeldProperties.fairPrice(prop) });
+                }
+            }
+        }
+        // Lots (with any house raised on them) and town houses bought
+        for (const h of Array.isArray(player.lotHoldings) ? player.lotHoldings : []) {
+            if (!h || (h.kind !== 'lot' && h.kind !== 'house')) continue;
+            const s = _settlementAt(world, h.q, h.r);
+            if (!s) continue;
+            if (h.kind === 'lot') {
+                const rec = LotBook.lot(s, h.id);
+                if (!LotBook.isPlayer(rec)) continue;
+                // (a lot a building of the House's stands on goes with the building)
+                if (rec.built && rec.built.kind !== 'house' && rec.built.by === 'player') continue;
+                const house = rec.built && rec.built.kind === 'house' ? _num(rec.built.cost) : 0;
+                items.push({ kind: 'lot', s, ref: h.id, name: rec.built ? `${rec.built.name || 'a house'} in ${s.name}` : `a building lot in ${s.name}`, price: Math.max(1, Math.round(_num(rec.price, _num(h.price)) + house)) });
+            } else {
+                const v = LotBook.vacancy(s, h.key);
+                if (!v || v.holder !== 'player' || v.status !== 'owned') continue;
+                items.push({ kind: 'house', s, ref: h.key, name: `a house in ${s.name}`, price: Math.max(1, Math.round(_num(h.price, LotBook.salePrice(s.type)))) });
+            }
+        }
+        return { items, dangling };
+    },
+
+    /** One holding passes to `holder` (a buyer, the crown, the will's heir); noted on the record. */
+    _passItem(world, it, holder, info, rec) {
+        if (it.kind === 'property') HeldProperties.pass(world, it.tile, it.prop, holder, info);
+        else HeldProperties.passLot(world, it.s, it.kind, it.ref, holder, info);
+        rec.properties.push({
+            kind: it.kind, name: it.name, type: it.prop ? it.prop.type : it.kind, town: it.s ? it.s.name : null,
+            q: it.tile ? it.tile.q : it.s ? it.s.q : null, r: it.tile ? it.tile.r : it.s ? it.s.r : null,
+            to: holder.name, toKind: holder.kind, sold: !!info.sold, price: Math.round(_num(info.price)),
+        });
+    },
+
+    /** The holder the will's first heir makes of a building (null: the crown of its realm takes it). */
+    _landHeir(world, share, it) {
+        if (!share || share.kind === 'crown') return null;
+        const s = share.q != null ? _settlementAt(world, share.q, share.r) : null;
+        let h = null;
+        if (share.kind === 'town') h = s ? HeldProperties.town(s) : null;
+        else if (share.kind === 'church') h = HeldProperties.church(world, share.kid != null ? share.kid : (it.s ? it.s.kingdom : null));
+        else if (share.kind === 'guild') { const g = s && _obj(s.guilds) ? s.guilds[share.gid] : null; h = g ? HeldProperties.guild(s, g) : null; }
+        else if (share.kind === 'person') { const n = Relationships.getNPC(share.npcId); h = n && n.isAlive !== false ? HeldProperties.person(n) : null; }
+        return h && HeldProperties._purse(world, h) ? h : null;
+    },
+
+    // ── The last will ───────────────────────────────────
+
+    /**
+     * The late ruler's will, its shares adding to 100: [{ kind, pct, name, kid?,
+     * q?, r?, gid?, npcId? }], largest first. With none made: all to the crown.
+     */
+    will(player) {
+        const w = player && _obj(player.lastWill);
+        const list = (w && Array.isArray(w.shares) ? w.shares : []).filter(x => x && WILL_KINDS.includes(x.kind) && _num(x.pct) > 0);
+        if (!list.length) return [{ kind: 'crown', pct: 100, name: 'the crown' }];
+        const total = list.reduce((a, x) => a + _num(x.pct), 0);
+        return list.map(x => ({ ...x, pct: _num(x.pct) * 100 / total })).sort((a, b) => b.pct - a.pct);
+    },
+
+    /**
+     * Make (or change) the will: shares [{ kind, pct, ... }] (see will()). An
+     * empty list restores the default (all to the crown). → { success, reason? }
+     */
+    setWill(player, world, shares) {
+        if (!player) return { success: false, reason: 'No one to make a will.' };
+        const list = (Array.isArray(shares) ? shares : []).filter(x => x && WILL_KINDS.includes(x.kind) && _num(x.pct) > 0)
+            .map(x => ({ ...x, pct: Math.max(1, Math.min(100, Math.round(_num(x.pct)))) }));
+        if (!list.length) { delete player.lastWill; return { success: true }; }
+        player.lastWill = { shares: list.slice(0, 8), day: _day(world) };
+        return { success: true };
+    },
+
+    /** Who an heir of the will is, as words: "the town of Ashford (40%)". */
+    willLine(player) {
+        return EstateSettlement.will(player).map(x => `${x.name || x.kind} (${Math.round(x.pct)}%)`).join(', ');
+    },
+
+    /**
+     * Pass `pot` as the will says: each share to its heir, its coin into a real
+     * purse; a share whose heir is gone falls to the crown, else the town.
+     * → what could go nowhere (stays with the dead).
+     */
+    _bequeath(player, world, rec, will, pot, crown, town) {
+        const total = pot;
+        let left = pot;
+        will.forEach((sh, i) => {
+            const want = i === will.length - 1 ? left : Math.min(left, Math.floor(total * sh.pct) / 100);
+            if (!(want > 0)) return;
+            const given = EstateSettlement._give(world, rec, sh, want, crown, town)
+                || EstateSettlement._give(world, rec, { kind: 'crown' }, want, crown, town)
+                || EstateSettlement._give(world, rec, { kind: 'town' }, want, crown, town);
+            if (given) left = _r2(left - want);
+        });
+        return Math.max(0, _r2(left));
+    },
+
+    /** Give `a` to one heir of the will. → true when given */
+    _give(world, rec, sh, a, crown, town) {
+        const C = EstateSettlement.config();
+        const house = rec.house || rec.name;
+        const note = (kind, name, extra = {}) => rec.shares.push({ kind, name, amount: _r2(a), ...extra });
+        if (sh.kind === 'crown') {
+            const k = sh.kid != null ? _kingdom(world, sh.kid) : crown;
+            if (!k) return false;
+            k.treasury = _r2(_num(k.treasury) + a);
+            CrownBooks.note(k, 'escheat', a);
+            rec.toCrown = _r2(rec.toCrown + a);
+            note('crown', `the crown of ${_realm(k.name)}`);
+            // A royal grant in the House's memory, spent in the town it lived in (systems/bequests.js)
+            const g = _r2(Math.min(_num(C.grant.max, 25000), a * _num(C.grant.share, 0.25)));
+            if (g >= _num(C.grant.min, 50) && _hasPurse(town) && !town.inKind) {
+                k.treasury = _r2(k.treasury - g);
+                CrownBooks.note(k, 'works', g);
+                const gift = Bequests.endow(world, town, g, { from: `the crown of ${_realm(k.name)}`, house, kind: 'grant' });
+                rec.grant = { town: town.name, q: town.q, r: town.r, amount: g, crown: _realm(k.name), plan: gift ? Bequests.planLine(town, gift) : '' };
+            }
+            return true;
+        }
+        if (sh.kind === 'town') {
+            const s = sh.q != null ? _settlementAt(world, sh.q, sh.r) : town;
+            if (!_hasPurse(s) || !(_num(s.population, 1) > 0)) return false;
+            const gift = Bequests.endow(world, s, a, { from: house, house, kind: sh.q != null ? 'will' : 'escheat' });
+            if (!gift) return false;
+            rec.toTown = _r2(rec.toTown + a);
+            note('town', `the town of ${s.name}`, { q: s.q, r: s.r });
+            rec.bequests.push({ town: s.name, q: s.q, r: s.r, amount: _r2(a), plan: Bequests.planLine(s, gift) });
+            return true;
+        }
+        if (sh.kind === 'church') {
+            const kid = sh.kid != null ? sh.kid : town ? town.kingdom : null;
+            const h = Estates.ensureHolder(world, `church:${kid != null ? kid : 'free'}`);
+            if (!h) return false;
+            h.purse = _r2(_num(h.purse) + a);
+            note('church', h.name);
+            return true;
+        }
+        if (sh.kind === 'guild') {
+            const s = _settlementAt(world, sh.q, sh.r);
+            const g = s && _obj(s.guilds) ? s.guilds[sh.gid] : null;
+            if (!g) return false;
+            g.treasury = _r2(_num(g.treasury) + a);
+            note('guild', g.name || 'the guild');
+            return true;
+        }
+        if (sh.kind === 'person') {
+            const n = Relationships.getNPC(sh.npcId);
+            if (!n || n.isAlive === false) return false;
+            n.purse = _r2(_num(n.purse) + a);
+            note('person', `${n.firstName || n.name || 'a friend'}${n.lastName ? ` ${n.lastName}` : ''}`);
+            return true;
+        }
+        return false;
     },
 
     /** The town whose merchants trade a listing (its exchange's city; any exchange's for none). */
@@ -516,8 +769,9 @@ export const EstateSettlement = {
     /** "His creditors took 3,200 crowns; the remaining 1,100 passed to the crown of X." */
     templateLine(rec) {
         const n = (v) => Utils.formatGold(v);
-        const heir = rec.crown ? `the crown of ${_realm(rec.crown.name)}` : rec.town ? `the town of ${rec.town.name}` : 'no one';
-        const rest = rec.toCrown + rec.toTown;
+        const named = Array.isArray(rec.shares) && rec.shares.length ? [...new Set(rec.shares.map(x => x.name))] : null;
+        const heir = named ? named.join(' and ') : rec.crown ? `the crown of ${_realm(rec.crown.name)}` : rec.town ? `the town of ${rec.town.name}` : 'no one';
+        const rest = Math.round(Array.isArray(rec.shares) && rec.shares.length ? rec.shares.reduce((a, x) => a + _num(x.amount), 0) : rec.toCrown + rec.toTown);
         const who = rec.name;
         if (rec.owed < 0.5) return rest > 0 ? `${who} died owing no one; the estate of ${n(rest)} crowns passed to ${heir}.` : `${who} died owing no one and leaving nothing.`;
         if (rec.unpaid >= 0.5) return `${who} died owing ${n(rec.owed)} crowns; the estate paid ${n(rec.paid)} and ${n(rec.unpaid)} went unpaid. Nothing passed to ${heir}.`;
@@ -540,7 +794,7 @@ export const EstateSettlement = {
         if (!rec) return [];
         const rows = [];
         const A = rec.assets || {};
-        const names = { gold: 'Purse', portions: "Children's portions", company: 'Company coffers', deposits: 'Bank deposits', bills: 'Bills of exchange', bonds: 'Royal bonds redeemed', shares: 'Shares sold', goods: 'Goods sold' };
+        const names = { gold: 'Purse', portions: "Children's portions", company: 'Company coffers', deposits: 'Bank deposits', bills: 'Bills of exchange', bonds: 'Royal bonds redeemed', shares: 'Shares sold', goods: 'Goods sold', sales: 'Buildings and town land sold to local buyers' };
         for (const [k, label] of Object.entries(names)) if (_num(A[k]) >= 1) rows.push({ label, value: Math.round(A[k]), tone: '' });
         if (rec.landPaid >= 1) rows.push({ label: 'Paid by the crown for the land', value: Math.round(rec.landPaid), tone: '' });
         // What could not be got in: a broken bank's vault, bills not met, bonds and shares nobody would take
@@ -549,7 +803,7 @@ export const EstateSettlement = {
         for (const [k, label] of Object.entries(lostNames)) if (_num(L[k]) >= 1) rows.push({ label, value: -Math.round(L[k]), tone: 'bad' });
         if (_num(rec.cancelledBonds) >= 1) rows.push({ label: 'Bonds on the crown, cancelled by it', value: -Math.round(rec.cancelledBonds), tone: 'bad' });
         if (_num(rec.unsoldGoods) >= 1) rows.push({ label: `Goods no one would buy (${Math.round(rec.unsoldGoods)} lots, left to the town)`, value: 0, tone: 'bad' });
-        if (_num(rec.land) >= 1 && !(rec.landPaid >= 1)) rows.push({ label: 'Land taken by the crown with its debts (its worth)', value: Math.round(rec.land), tone: '' });
+        if (_num(rec.land) >= 1 && !(rec.landPaid >= 1) && rec.owed >= 0.5) rows.push({ label: 'Land taken by the crown with its debts (its worth)', value: Math.round(rec.land), tone: '' });
         for (const t of TIERS) {
             const cs = (rec.claims || []).filter(c => c.tier === t.id);
             if (!cs.length) continue;
@@ -558,8 +812,13 @@ export const EstateSettlement = {
             rows.push({ label: `${t.label}: owed ${Math.round(owed)}`, value: -Math.round(paid), tone: paid + 0.5 < owed ? 'bad' : '' });
         }
         if (rec.unpaid >= 1) rows.push({ label: 'Went unpaid', value: Math.round(rec.unpaid), tone: 'bad' });
-        if (rec.toCrown >= 1) rows.push({ label: `To the crown of ${rec.crown ? _realm(rec.crown.name) : 'the realm'}`, value: Math.round(rec.toCrown), tone: 'gold' });
-        if (rec.toTown >= 1) rows.push({ label: `To the town of ${rec.town ? rec.town.name : 'the place'}`, value: Math.round(rec.toTown), tone: 'gold' });
+        if (Array.isArray(rec.shares) && rec.shares.length) {
+            for (const x of rec.shares) if (_num(x.amount) >= 1) rows.push({ label: `To ${x.name}${x.kind === 'town' ? ' (held in trust for its works)' : ''}`, value: Math.round(x.amount), tone: 'gold' });
+        } else {
+            if (rec.toCrown >= 1) rows.push({ label: `To the crown of ${rec.crown ? _realm(rec.crown.name) : 'the realm'}`, value: Math.round(rec.toCrown), tone: 'gold' });
+            if (rec.toTown >= 1) rows.push({ label: `To the town of ${rec.town ? rec.town.name : 'the place'}`, value: Math.round(rec.toTown), tone: 'gold' });
+        }
+        if (rec.grant && _num(rec.grant.amount) >= 1) rows.push({ label: `Of it, the crown's grant to ${rec.grant.town} for its works, in the House's memory`, value: Math.round(rec.grant.amount), tone: '' });
         return rows;
     },
 };

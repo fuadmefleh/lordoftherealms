@@ -1,4 +1,14 @@
 {
+  "migrants": {
+    "_doc": "world/colonization.js _colonyMigrants: an AI realm's colony (not one founded by real settlers) gains newcomers out of its mother realm's most crowded town: on a day the roll (chance) comes up, 1..max x its growth rate, until it is untilPop strong; its own births are the food model's.",
+    "chance": 0.1,
+    "max": 5,
+    "untilPop": 2000
+  },
+  "tribeTrade": {
+    "_doc": "Colonization.tradeWithTribe: the exotic goods a tribe trades go onto the stalls of the town that pays for them, so many units as the price over each good's value here. The tribe's good is picked by a hash of its name.",
+    "goods": { "spices": 14, "hide": 4, "herbs": 3, "honey": 3 }
+  },
   "indigenousTribes": [
     { "id": "forest_folk", "name": "Forest Folk", "icon": "🌲", "terrains": ["woodland", "boreal_forest", "seasonal_forest", "temperate_rainforest", "tropical_rainforest"], "hostility": 0.3, "tradeability": 0.6 },
     { "id": "steppe_riders", "name": "Steppe Riders", "icon": "🐎", "terrains": ["plains", "savanna", "grassland"], "hostility": 0.5, "tradeability": 0.4 },
@@ -64,6 +74,12 @@
     "_doc": "Founding a village with real settlers (systems/founding.js plans and pays; world/villageFounding.js surveys, walks, founds and grows). Settlers leave a town the player holds (up to holdingShare of its people, keeping minLeft) or one that agrees (the player standing in it, reputation with its realm at least minReputation, not at war: up to otherShare, each paid settlerPurse gold, which goes with them as the new village's purse). Supplies per settler (supplies) come from the player's own packs first, the rest bought at the town's market at its price (coin to the town's purse); without the grain the party can't go. The fee (base + perHex of the walk) hires guides and carters in the town (coin to its purse). The site must be open land minSpacing hexes from any settlement and any party bound elsewhere, on the same land as the town, at most maxRange hexes off, and outside another realm's heartland (coreRadius hexes about its towns); in its outskirts they resent it (foreignRelation). The site is scored 0-5 on food, water, timber, stone and trade (scoreWeights). Founded villages are fed by the food model, grow growth.perSeason (default: the dawn's village rate) for growth.frontierYears, become towns by the dawn's town rule, and every bud.everyDays a village of bud.minPopulation sends bud.settlers of its people (chance) to found another bud.minRange..maxRange hexes off.",
     "minSettlers": 10,
     "maxSettlers": 60,
+    "_doc_folk": "The settlers are named people too (systems/founding.js): whole households of the source town's roster (up to rosterSettlers people, at most rosterShareMax of its residents) go with the party and become the new village's roster (Townsfolk._settlersRoster). A town not the player's own within farHexes may be asked from afar: the rider's fare (farHire journey) is added to the fee, and the party gathers for the journey's days + farGatherDays before it sets out. sources() lists up to farTowns such towns nearest the player.",
+    "rosterSettlers": 14,
+    "rosterShareMax": 0.25,
+    "farHexes": 12,
+    "farTowns": 6,
+    "farGatherDays": 2,
     "holdingShare": 0.15,
     "otherShare": 0.05,
     "minLeft": 60,

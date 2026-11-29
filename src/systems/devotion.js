@@ -113,6 +113,8 @@ export const Devotion = {
             omens: [], pilgrimages: {}, donations: {},
             stats: { prayers: 0, meditations: 0, almsGiven: 0, vowsKept: 0, vowsBroken: 0, pilgrimages: 0, omens: 0 },
             log: [], n: 0,
+            // (temples the player raised to a world faith: player/playerReligion.js worldFaithDaily)
+            temples: [],
         };
     },
 
@@ -127,7 +129,7 @@ export const Devotion = {
         for (const k of Object.keys(b)) if (st[k] === undefined) st[k] = b[k];
         if (!_obj(st.today)) st.today = b.today;
         for (const k of ['places', 'standing', 'statGains', 'pilgrimages', 'donations']) if (!_obj(st[k])) st[k] = {};
-        for (const k of ['vows', 'omens', 'log']) if (!Array.isArray(st[k])) st[k] = [];
+        for (const k of ['vows', 'omens', 'log', 'temples']) if (!Array.isArray(st[k])) st[k] = [];
         st.stats = { ...b.stats, ...(_obj(st.stats) || {}) };
         return st;
     },
@@ -138,6 +140,26 @@ export const Devotion = {
 
     loadState(player) {
         if (player && player.devotion) Devotion.state(player);
+    },
+
+    /**
+     * An heir takes the seat (Relationships.succeedAsHeir): the late ruler's
+     * vows and any vow on offer die with them — neither kept nor broken, so
+     * nothing is settled on the heir. The House's faith, its standing with
+     * the temples, its temples and the record of pilgrimages stay; the
+     * day's prayers and the stat gains of devotion (the late ruler's own
+     * body and mind) begin again.
+     */
+    onSuccession(player, world, opts = {}) {
+        if (!player || !_obj(player.devotion)) return null;
+        const st = Devotion.state(player);
+        const lapsed = st.vows.length;
+        st.vows = [];
+        st.offer = null;
+        st.statGains = {};
+        st.today = { day: -1, n: 0, karma: 0 };
+        if (lapsed) Devotion._log(st, world, `${lapsed === 1 ? 'The vow' : `${lapsed} vows`} ${opts.oldName || 'the late ruler'} swore died with them.`);
+        return { lapsed };
     },
 
     _log(st, world, text) {
@@ -220,6 +242,8 @@ export const Devotion = {
         if (!tile) return null;
         if (place === 'holy' && tile.holySite) return tile.holySite.faithId || null;
         if (tile.religiousBuilding && player && player.religion && tile.religiousBuilding.religion === player.religion.name) return player.religion.worldFaithId || 'own';
+        // (a house the player raised to a world faith is that faith's)
+        if (tile.religiousBuilding && tile.religiousBuilding.faithId && place !== 'holy') return tile.religiousBuilding.faithId;
         if (place === 'temple' || place === 'altar') {
             const s = tile.settlement;
             const kid = (s && s.kingdom) || tile.kingdom;

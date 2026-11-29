@@ -18,7 +18,6 @@ import { Utils } from '../core/utils.js';
 import { Hex } from '../core/hex.js';
 import { NpcFamily } from './npcFamily.js';
 import { Cartography } from './cartography.js';
-import { PlayerInventory } from '../core/inventory.js';
 import { Traits } from './traits.js';
 import { Underworld } from './underworld.js';
 import { Fame } from './fame.js';
@@ -28,28 +27,70 @@ import { Romance } from './romance.js';
 import { NpcMemory } from './npcMemory.js';
 import { Names } from '../core/names.js';
 import { Economy } from '../world/economy.js';
+import { GoodsOwed } from './goodsOwed.js';
+import { SettlementMarket } from '../world/settlementMarket.js';
 import { Brands } from '../world/brands.js';
 import { Townsfolk } from './townsfolk.js';
 // (a family that owes your House blood will not deal with you: systems/bloodFeuds.js; run time only)
 import { BloodFeuds } from './bloodFeuds.js';
+import { DataLoader } from '../core/dataLoader.js';
+// (the real places a promise points at: the outlaws' lair, an old ruin, what the market lacks — systems/npcKnowledge.js)
+import { NpcKnowledge } from './npcKnowledge.js';
+import { OutlawLairs } from './outlawLairs.js';
 
 /**
  * What a flattered NPC actually hands over — aligned index-for-index with the
- * FLATTER_SUCCESS lines in ui/npcDialog.data.js, so each promise is kept.
- * null = the line is gossip/advice only. Each NPC rewards flattery once.
+ * flatterSuccess lines in data/npcDialog.json (byType), so each promise is
+ * kept. A line that names a place ({lair}, {site}, {good}) is filled from the
+ * world by the reward (NpcDisposition._keepPromise); where the world has no
+ * such place they say so instead. Each NPC rewards flattery once.
  */
 export const FLATTER_REWARDS = {
-    merchant:       [null, { kind: 'discount', amount: 0.10 }],
-    guard:          [null, null],
+    merchant:       [{ kind: 'market' }, { kind: 'discount', amount: 0.10 }],
+    guard:          [{ kind: 'lair' }, { kind: 'intel' }],
     farmer:         [{ kind: 'item', item: 'grain', qty: 4 }, { kind: 'cache', lo: 10, hi: 40 }],
     priest:         [{ kind: 'karma', amount: 3 }, { kind: 'heal', amount: 15 }],
     blacksmith_npc: [{ kind: 'discount', amount: 0.10 }, { kind: 'reveal' }],
-    villager:       [{ kind: 'item', item: 'bread', qty: 1 }, null],
+    villager:       [{ kind: 'item', item: 'bread', qty: 1 }, { kind: 'site' }],
     child:          [{ kind: 'cache', lo: 1, hi: 6 }, { kind: 'cache', lo: 3, hi: 12 }],
     noble:          [{ kind: 'reputation', amount: 2 }, { kind: 'reputation', amount: 3 }],
     traveler:       [{ kind: 'reveal' }, { kind: 'reveal' }],
     beggar:         [{ kind: 'cache', lo: 10, hi: 40 }, { kind: 'intel' }],
 };
+
+/**
+ * What an intimidated NPC gives up — aligned with the threatSuccess lines in
+ * data/npcDialog.json: coin (the old way: out of their purse), or what the
+ * line promises — a discount, the outlaws' lair put on the map, the realm's
+ * true books, food or a blade out of the town's stores. Once per NPC.
+ */
+export const THREAT_REWARDS = {
+    merchant:       [{ kind: 'discount', amount: 0.10 }, { kind: 'gold' }],
+    guard:          [{ kind: 'gold' }, { kind: 'lair' }],
+    farmer:         [{ kind: 'lair' }, { kind: 'item', item: 'bread', qty: 2 }],
+    priest:         [{ kind: 'gold' }, { kind: 'intel' }],
+    blacksmith_npc: [{ kind: 'lair' }, { kind: 'item', item: 'weapons', qty: 1 }],
+    villager:       [{ kind: 'lair' }, { kind: 'intel' }],
+    child:          [{ kind: 'gold' }, { kind: 'site' }],
+    noble:          [{ kind: 'gold' }, { kind: 'intel' }],
+    traveler:       [{ kind: 'lair' }, { kind: 'reveal' }],
+    beggar:         [{ kind: 'lair' }, { kind: 'gold' }],
+};
+
+/** The street-dialog tables (data/npcDialog.json), {} before the data loads. */
+function _dlg() {
+    const d = DataLoader._gamedata && DataLoader._gamedata.npcDialog;
+    return d && typeof d === 'object' ? d : {};
+}
+function _hpick(arr, seed) {
+    return Array.isArray(arr) && arr.length ? arr[(Utils.hashStr(String(seed)) >>> 0) % arr.length] : null;
+}
+function _fillVars(text, vars) {
+    return String(text || '').replace(/{(w+)}/g, (m, k) => (vars && vars[k] != null ? String(vars[k]) : m));
+}
+function _npcKey(npc) {
+    return (npc && (npc.uid || npc.id || npc.name)) || 'npc';
+}
 
 /** Price shift per personality trait (positive = dearer for the player). */
 export const TRAIT_PRICE_MODS = {
@@ -324,15 +365,18 @@ export const NpcDisposition = {
     },
 
     /**
-     * Resolve a threat. On success the NPC hands over coin (once per NPC).
-     * Either way they may run to the guard — the caller reports that as an
-     * assault through Gossip when `reported` is set.
-     * @returns {{ gold:number, reported:boolean, alreadyExtorted:boolean }}
+     * Resolve a threat. On success the NPC gives up what their line promised
+     * (THREAT_REWARDS[type][lineIndex]: coin from their purse, a discount, the
+     * outlaws' lair, the realm's books, goods), once per NPC. Either way they
+     * may run to the guard — the caller reports that as an assault through
+     * Gossip when `reported` is set.
+     * opts: { lineIndex, type (the dialog's table), kingdom, settlement }
+     * @returns {{ gold:number, reported:boolean, alreadyExtorted:boolean, reward?:{kind,summary,vars?,line?} }}
      */
-    resolveThreat(npc, player, success, world = null) {
+    resolveThreat(npc, player, success, world = null, opts = {}) {
         const mem = NpcDisposition.getMemory(npc);
         const type = npc.type || 'villager';
-        const out = { gold: 0, reported: false, alreadyExtorted: false };
+        const out = { gold: 0, reported: false, alreadyExtorted: false, reward: null };
         mem.threatened = true;
         mem.amends = 0;
         Traits.recordDeeds(player, { dread: 2, cruelty: 1 }); // intimidation shapes a reputation
@@ -341,12 +385,20 @@ export const NpcDisposition = {
             if (mem.extorted) {
                 out.alreadyExtorted = true;
             } else {
-                const [lo, hi] = EXTORTION_GOLD[type] || EXTORTION_GOLD.villager;
-                out.gold = hi > 0 ? Utils.randInt(lo, hi) : 0;
-                // (out of their own purse, or their town's: as much as they have — NpcDisposition._npcPays)
-                if (out.gold > 0 && world) out.gold = NpcDisposition._npcPays(world, npc, player, out.gold);
+                const table = THREAT_REWARDS[opts.type || type] || THREAT_REWARDS.villager;
+                const spec = Number.isInteger(opts.lineIndex) ? table[opts.lineIndex] : null;
+                if (spec && spec.kind !== 'gold') {
+                    // What the line promised, kept (systems/npcKnowledge.js places, the town's stores)
+                    out.reward = NpcDisposition._keepPromise(npc, spec, { player, world, kingdom: opts.kingdom, settlement: opts.settlement, why: 'threat' });
+                    if (out.reward && out.reward.gold) out.gold = out.reward.gold;
+                } else {
+                    const [lo, hi] = EXTORTION_GOLD[type] || EXTORTION_GOLD.villager;
+                    out.gold = hi > 0 ? Utils.randInt(lo, hi) : 0;
+                    // (out of their own purse, or their town's: as much as they have — NpcDisposition._npcPays)
+                    if (out.gold > 0 && world) out.gold = NpcDisposition._npcPays(world, npc, player, out.gold);
+                    if (player && out.gold > 0) player.gold = (player.gold || 0) + out.gold;
+                }
                 mem.extorted = true;
-                if (player && out.gold > 0) player.gold = (player.gold || 0) + out.gold;
                 if (out.gold > 0) Traits.recordDeed(player, 'greed', 2); // extortion
             }
         }
@@ -362,7 +414,10 @@ export const NpcDisposition = {
     },
 
     /**
-     * Something concrete an NPC reveals when persuaded.
+     * Something concrete an NPC reveals when persuaded. The kind is drawn as
+     * before (Utils); its words from data/npcDialog.json persuade.*, picked by
+     * a hash of who they are — a miller's cache is behind the millrace sluice,
+     * not under the same old well as everyone else's.
      * @param {object} ctx { player, world, kingdom, settlementTile }
      * @returns {{ kind:string, text:string, gold?:number, tilesRevealed?:number, map?:object, discount?:number }}
      */
@@ -370,6 +425,9 @@ export const NpcDisposition = {
         const { player, world, kingdom } = ctx || {};
         const mem = NpcDisposition.getMemory(npc);
         const type = npc.type || 'villager';
+        const P = _dlg().persuade || {};
+        const key = _npcKey(npc);
+        const say = (pool, salt, fallback) => _fillVars(_hpick(pool, `${key}|${salt}`) || fallback, { spot: NpcDisposition._hidingSpot(npc) });
 
         const options = [];
         if (world && player) options.push('map', 'cache');
@@ -379,7 +437,7 @@ export const NpcDisposition = {
         if (options.length === 0) options.push('cache');
         if (mem.secretsShared) {
             // One big secret per NPC; later ones are small talk with a little coin
-            return NpcDisposition._grantCache(npc, player, 5, 15, 'I\'ve told you all I know... but here — someone dropped this behind the well.');
+            return NpcDisposition._grantCache(npc, player, 5, 15, say(P.again, `again|${mem.timesSpoken || 0}`, 'I\'ve told you all I know... but here — take this.'), world);
         }
         mem.secretsShared = true;
 
@@ -387,10 +445,8 @@ export const NpcDisposition = {
         switch (kind) {
             case 'map': {
                 const revealed = NpcDisposition._revealNearbyRegion(player, world);
-                if (revealed > 0) {
-                    return { kind, tilesRevealed: revealed, text: 'There\'s an old smugglers\' trail out of town. Here — I\'ll sketch the lands it crosses for you.' };
-                }
-                return NpcDisposition._grantCache(npc, player, 20, 60, 'There\'s a loose stone under the old well. Whatever\'s behind it is yours.');
+                if (revealed > 0) return { kind, tilesRevealed: revealed, text: say(P.map, 'map', 'Here — I\'ll sketch the lands round about for you.') };
+                return NpcDisposition._grantCache(npc, player, 20, 60, say(P.mapNone, 'mapNone', 'You know the land better than I. Here — for your trouble.'), world);
             }
             case 'treasure': {
                 const map = Cartography.generateTreasureMap(world);
@@ -399,37 +455,63 @@ export const NpcDisposition = {
                     map.createdDay = world.day || 0;
                     if (!player.maps) player.maps = [];
                     player.maps.push(map);
-                    return { kind, map, text: 'My grandfather buried something out in the wilds and drew this map. Take it — I\'m too old to dig.' };
+                    return { kind, map, text: say(P.treasure, 'treasure', 'Someone drew this map long ago. Take it.') };
                 }
-                return NpcDisposition._grantCache(npc, player, 20, 60, 'There\'s a cache beneath the old well. Go on, take it.');
+                return NpcDisposition._grantCache(npc, player, 20, 60, say(P.cache, 'cache', 'There\'s a cache behind the {spot}. Go on, take it.'), world);
             }
             case 'intel': {
                 if (player && typeof player.learnAboutKingdom === 'function') player.learnAboutKingdom(kingdom.id, ['military', 'economy']);
-                const soldiers = kingdom.military || 0;
-                const treasury = kingdom.treasury || 0;
-                const atWar = Array.isArray(kingdom.wars) && kingdom.wars.length > 0;
-                const enemy = atWar && world && world.kingdoms ? world.kingdoms.find(k => k.id === kingdom.wars[0]) : null;
-                let text = `${kingdom.name} fields about ${Utils.formatNumber(soldiers)} soldiers, and the treasury holds near ${Utils.formatGold(Math.round(treasury / 100) * 100)} gold.`;
-                text += enemy ? ` They're at war with ${enemy.name} — the garrisons are thinner than they look.` : ' Not a war in sight, so the lords are getting restless.';
-                return { kind, text };
+                return { kind, text: NpcDisposition._intelText(world, kingdom) };
             }
             case 'discount': {
                 mem.discount = 0.15;
-                return { kind, discount: 0.15, text: 'You\'ve been straight with me. From now on you get my family price — fifteen off everything.' };
+                return { kind, discount: 0.15, text: say(P.discount, 'discount', 'From now on you get my family price — fifteen off everything.') };
             }
             default:
-                return NpcDisposition._grantCache(npc, player, 30, 120, 'There\'s a hidden passage beneath the old well. Leads to a cache of valuables — go before anyone else does.');
+                return NpcDisposition._grantCache(npc, player, 30, 120, say(P.cache, 'cache', 'There\'s a cache behind the {spot}. Go before anyone else does.'), world);
         }
+    },
+
+    /** Where this person would hide a purse: their trade's place, else one of the town's (data persuade.spots). */
+    _hidingSpot(npc) {
+        const S = (_dlg().persuade || {}).spots || {};
+        const job = npc && (npc.job || (npc._person && npc._person.job && npc._person.job.id));
+        const pool = (job && S[job]) || S[npc && npc.type] || S.default || ['old well'];
+        return _hpick(pool, `${_npcKey(npc)}|spot`) || 'old well';
+    },
+
+    /** The realm's true strength and purse, as one who knows them would whisper it. */
+    _intelText(world, kingdom) {
+        const soldiers = kingdom.military || 0;
+        const treasury = kingdom.treasury || 0;
+        const atWar = Array.isArray(kingdom.wars) && kingdom.wars.length > 0;
+        const enemy = atWar && world && world.kingdoms ? world.kingdoms.find(k => k.id === kingdom.wars[0]) : null;
+        let text = `${kingdom.name} fields about ${Utils.formatNumber(soldiers)} soldiers, and the treasury holds near ${Utils.formatGold(Math.round(treasury / 100) * 100)} gold.`;
+        text += enemy ? ` They're at war with ${enemy.name} — the garrisons are thinner than they look.` : ' Not a war in sight, so the lords are getting restless.';
+        return text;
+    },
+
+    /**
+     * A refusal when persuasion fails: by their trade first, else the common
+     * pool (data/npcDialog.json persuade.fail / failByJob), hashed per try.
+     */
+    persuadeRefusal(npc, seed = '') {
+        const P = _dlg().persuade || {};
+        const job = npc && (npc.job || (npc._person && npc._person.job && npc._person.job.id));
+        const own = (P.failByJob || {})[job] || (P.failByJob || {})[npc && npc.type] || [];
+        const pool = own.concat(P.fail || []);
+        return _hpick(pool, `${_npcKey(npc)}|refuse|${seed}`) || 'I... I\'m sorry, but I can\'t share that. It\'s not safe.';
     },
 
     /**
      * Pay out what a flattered NPC promised (FLATTER_REWARDS[type][lineIndex]).
-     * Once per NPC; later flattery only warms them.
-     * @param {object} ctx { player, world, kingdom, type? (dialog type override) }
-     * @returns {{ kind:string, summary:string }|null}
+     * Once per NPC; later flattery only warms them. A place-naming line gets
+     * its place (vars to fill it, or a line of its own when there is none).
+     * @param {object} ctx { player, world, kingdom, settlement?, type? (dialog type override) }
+     * @returns {{ kind:string, summary:string, vars?:object, line?:string }|null}
      */
     flatterReward(npc, lineIndex, ctx = {}) {
-        const { player, world, kingdom } = ctx;
+        const { player } = ctx;
         if (!npc || !player) return null;
         const mem = NpcDisposition.getMemory(npc);
         if (mem.flatterRewarded) return null;
@@ -437,19 +519,49 @@ export const NpcDisposition = {
         const spec = table[lineIndex];
         if (!spec) return null;
         mem.flatterRewarded = true;
+        return NpcDisposition._keepPromise(npc, spec, { ...ctx, why: 'flatter' });
+    },
+
+    /**
+     * Keep one promise (a reward spec of FLATTER_REWARDS / THREAT_REWARDS).
+     * → { kind, summary, gold?, vars?, line? } — vars fill the line's {lair}
+     * {dir} {dist} {site} {good} {short}; line replaces it when the world has
+     * nothing to point at (data/npcDialog.json promise.*). Null when nothing
+     * at all could be given (no summary to show).
+     */
+    _keepPromise(npc, spec, ctx = {}) {
+        const { player, world, kingdom } = ctx;
+        const mem = NpcDisposition.getMemory(npc);
+        const F = _dlg().promise || {};
+        const key = _npcKey(npc);
+        const fb = (k, def) => _hpick(F[k], `${key}|${k}`) || def;
+        const at = NpcDisposition._whereOf(npc, player, world, ctx.settlement);
         switch (spec.kind) {
             case 'discount':
                 if (mem.discount >= spec.amount) return { kind: 'discount', summary: 'Already gives you a good price' };
                 mem.discount = spec.amount;
                 return { kind: 'discount', summary: `${Math.round(spec.amount * 100)}% off with ${npc.name || 'them'} from now on` };
             case 'item': {
-                // (packs full: sold to the nearest town, its purse pays — capped by what it holds)
-                const res = PlayerInventory.addOrSell(player, { [spec.item]: spec.qty }, world ? (g) => Economy.drawNearest(world, player.q, player.r, g) : null);
-                return { kind: 'item', summary: res.gold ? `Packs full — sold the gift for ${Utils.formatGold(res.gold)}g` : `+${spec.qty} ${spec.item}` };
+                // The gift is real: out of their town's stores (NpcDisposition._giftGoods);
+                // none to spare, only the kind word
+                const qty = NpcDisposition._giftGoods(world, npc, player, spec.item, spec.qty);
+                if (!(qty > 0)) {
+                    if (ctx.why === 'threat') {
+                        // (nothing of the kind to be had: they empty their purse instead)
+                        const r = NpcDisposition._grantCache(npc, player, 3, 15, '', world);
+                        return { kind: 'cache', gold: r.gold, summary: r.gold > 0 ? `+${Utils.formatGold(r.gold)} gold` : 'Nothing to give', line: fb('itemNone', '*empties a purse at your feet* I\'ve none to give — take this and go!') };
+                    }
+                    return { kind: 'item', qty: 0, summary: `${npc.name || 'They'} would give you ${spec.item}, but there is none to spare` };
+                }
+                // (packs full: sold into the market here or nearest — the goods into its stock, its
+                // purse paying as far as it holds; what no one buys is left on the ground)
+                const res = GoodsOwed.give(world, player, { [spec.item]: qty });
+                const ground = res.ground && Object.keys(res.ground).length;
+                return { kind: 'item', qty, summary: res.gold ? `Packs full — sold the gift for ${Utils.formatGold(res.gold)}g` : ground ? `Packs full — the gift is left on the ground` : `+${qty} ${spec.item}` };
             }
             case 'cache': {
                 const r = NpcDisposition._grantCache(npc, player, spec.lo, spec.hi, '', world);
-                return { kind: 'cache', summary: `+${Utils.formatGold(r.gold)} gold` };
+                return { kind: 'cache', gold: r.gold, summary: `+${Utils.formatGold(r.gold)} gold` };
             }
             case 'karma':
                 player.karma = (player.karma || 0) + spec.amount;
@@ -470,17 +582,78 @@ export const NpcDisposition = {
                 const n = NpcDisposition._revealNearbyRegion(player, world);
                 if (n > 0) return { kind: 'reveal', summary: `${n} map tiles revealed` };
                 const r = NpcDisposition._grantCache(npc, player, 5, 20, '', world);
-                return { kind: 'cache', summary: `You already know these lands — they tip you ${r.gold} gold instead` };
+                return { kind: 'cache', gold: r.gold, summary: `You already know these lands — they tip you ${r.gold} gold instead` };
             }
             case 'intel':
                 if (kingdom && typeof player.learnAboutKingdom === 'function') {
                     player.learnAboutKingdom(kingdom.id, ['military', 'economy']);
                     return { kind: 'intel', summary: `Learned ${kingdom.name}'s military & economy` };
                 }
-                return null;
+                return { kind: 'none', summary: null, line: fb('intelNone', 'I know nothing of crowns and courts, and that\'s the truth.') };
+            case 'lair': {
+                // The outlaws close by, put on the player's map (systems/outlawLairs.js)
+                const near = at ? NpcKnowledge.nearestLair(world, player, at.q, at.r, 14) : null;
+                if (!near) return { kind: 'none', summary: null, line: fb('lairNone', 'The roads are quiet, for once. There\'s no band near here that I know of.') };
+                OutlawLairs.reveal(player, near.lair.id);
+                return { kind: 'lair', summary: `${near.name} is marked on your map`, lairId: near.lair.id, vars: { lair: near.name, dir: near.dir, dist: near.dist } };
+            }
+            case 'site': {
+                // An old place nobody has been to the bottom of, marked explored on the map
+                const near = at ? NpcKnowledge.nearestSite(world, at.q, at.r, 12) : null;
+                if (!near) {
+                    const n = NpcDisposition._revealNearbyRegion(player, world);
+                    return { kind: n > 0 ? 'reveal' : 'none', summary: n > 0 ? `${n} map tiles revealed` : null, line: fb('siteNone', 'There\'s nowhere round here nobody\'s been. But I know the land — here.') };
+                }
+                const t = world && typeof world.getTile === 'function' ? world.getTile(near.site.q, near.site.r) : null;
+                if (t && !t.explored) t.explored = true;
+                return { kind: 'site', summary: `${near.name.replace(/^the /, 'The ')} is marked on your map`, vars: { site: near.name, dir: near.dir, dist: near.dist } };
+            }
+            case 'market': {
+                // What the market here is glutted with and short of (world/settlementMarket.js)
+                const tip = NpcKnowledge.marketTip(at && at.settlement);
+                if (!tip.glut || !tip.short) {
+                    if (!(mem.discount >= 0.05)) mem.discount = 0.05;
+                    return { kind: 'discount', summary: `5% off with ${npc.name || 'them'} from now on`, line: fb('marketNone', 'Prices here are fair as they come, more\'s the pity. But for you — five off, from now on.') };
+                }
+                return { kind: 'market', summary: `${tip.glut[0].toUpperCase() + tip.glut.slice(1)} is cheap here; ${tip.short} is dear`, vars: { good: tip.glut[0].toUpperCase() + tip.glut.slice(1), short: tip.short } };
+            }
             default:
                 return null;
         }
+    },
+
+    /** Where an NPC stands for what they know of the land: their town (folk), else the player's hex. */
+    _whereOf(npc, player, world = null, settlement = null) {
+        const folk = npc && npc._folk;
+        const q = folk && Number.isFinite(folk.q) ? folk.q : player && player.q;
+        const r = folk && Number.isFinite(folk.r) ? folk.r : player && player.r;
+        if (q == null) return null;
+        const t = !settlement && world && typeof world.getTile === 'function' ? world.getTile(q, r) : null;
+        return { q, r, settlement: settlement || (t && t.settlement) || null };
+    },
+
+    /**
+     * Between visits a person's feeling for the player settles back toward 50:
+     * 1 point per drift.everyDays since they last spoke (data/npcDialog.json),
+     * at most drift.maxStep, never past 50. A grudge does not cool. Called as
+     * the dialog opens. → the change applied.
+     */
+    drift(npc, day) {
+        const mem = NpcDisposition.getMemory(npc);
+        const D = _dlg().drift || {};
+        const d0 = Number.isFinite(day) ? day : 0;
+        const last = mem.lastDay;
+        mem.lastDay = d0;
+        if (!Number.isFinite(last) || d0 <= last) return 0;
+        if (mem.grudge && D.grudgeHolds !== false && mem.disposition < 50) return 0;
+        const every = Math.max(1, D.everyDays || 6);
+        let step = Math.min(D.maxStep || 12, Math.floor((d0 - last) / every));
+        if (step <= 0) return 0;
+        const before = mem.disposition;
+        if (before > 50) mem.disposition = Math.max(50, before - step);
+        else if (before < 50) mem.disposition = Math.min(50, before + step);
+        step = mem.disposition - before;
+        return step;
     },
 
     /**
@@ -502,7 +675,33 @@ export const NpcDisposition = {
         const t = folk && Number.isFinite(folk.q) && typeof world.getTile === 'function' ? world.getTile(folk.q, folk.r) : null;
         const s = (t && t.settlement) || (player ? Economy.nearestPurse(world, player.q, player.r) : null);
         if (!s) return 0;
-        return Utils.cents(Economy.drawTown(s, Math.min(w, Math.floor(Economy.townPurse(s) ?? w))));
+        return Utils.cents(Economy.drawTown(s, Math.min(w, Math.floor(Economy.townPurse(s) ?? 0))));
+    },
+
+    /**
+     * Goods an NPC gives the player, out of real stores: their town's stalls
+     * (the farmer's grain is in its market), bought there with their own coin
+     * when they keep a purse (into the town's), as many as it holds and they
+     * can pay for. Without a world, the old way (handed over). → units given
+     */
+    _giftGoods(world, npc, player, goodId, qty) {
+        const want = Math.max(0, Math.floor(qty));
+        if (!world || !want) return want;
+        const folk = npc && npc._folk;
+        const at = folk && Number.isFinite(folk.q) ? folk : player;
+        const s = at && Number.isFinite(at.q) ? GoodsOwed.townAt(world, at.q, at.r) : null;
+        if (!s || !s.market || !SettlementMarket.tracks(goodId)) return 0;
+        let n = Math.min(want, SettlementMarket.available(s, goodId));
+        const p = npc && npc._person;
+        if (n > 0 && p && folk && p.died == null && !s.inKind) {
+            // (their own coin buys it off the stalls, into the town's purse)
+            const purse = Math.max(0, Townsfolk.purse(folk, p, world));
+            let q = GoodsOwed.buyCost(world, s, goodId, n);
+            while (n > 0 && q && q.cost > purse) { n--; q = n > 0 ? GoodsOwed.buyCost(world, s, goodId, n) : null; }
+            const cost = n > 0 && q ? q.cost : 0;
+            if (cost > 0) { p.purse = Math.round((purse - cost) * 100) / 100; Economy.payTown(s, cost); }
+        }
+        return n > 0 ? SettlementMarket.take(s, goodId, n) : 0;
     },
 
     _grantCache(npc, player, lo, hi, text, world = null) {

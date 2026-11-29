@@ -7,6 +7,10 @@
     "tradeShare": 1,
     "minPerDay": 20,
     "maxRuns": 200,
+    "_cancel": "Calling off a job not yet done: the finished share of the product and the unworked share of your goods wait for you; refundShare of the unworked share of the fee comes back from the town's purse (the craftsman keeps the rest); an order's unbought stuff goes back to the town's stock and its price back to you.",
+    "cancel": { "refundShare": 0.75 },
+    "_send": "Have finished work carried to you: base + perHex x distance + perUnitHex x units x distance gold, into the town's purse; it reaches you after ceil(distance / hexesPerDay) days (at least minDays).",
+    "send": { "base": 3, "perHex": 0.6, "perUnitHex": 0.02, "hexesPerDay": 6, "minDays": 1 },
     "stations": {
         "cook": { "minType": "village", "maxDifficulty": 3, "perDay": 8, "who": "the cook at the inn" },
         "craft": { "minType": "village", "maxDifficulty": 2, "perDay": 4, "who": "the joiner's shop", "town": { "maxDifficulty": 4, "who": "the craftsmen's workshops" } },

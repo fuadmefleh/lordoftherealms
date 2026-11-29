@@ -5,6 +5,15 @@
 //
 // ActionMenu.showLordMeetingMenu and the meeting* methods (combat.js) delegate
 // here; one audience costs the meeting's AP once, on its first real act.
+//
+// The ruler's words are data (data/lordVoice.json through systems/lordVoice.js):
+// varied by their stance and traits, war or peace with your side, your title
+// and fame, what they remember of you, and the realm's troubles. Talk is free:
+// the realm's tales, how its lands fare (wars, famine, plague, a rising, the
+// age's crisis) and what they make of you; those answers can lead on — a
+// vassal of a crown at war asks how to serve (a sworn promise to ride,
+// systems/courtLetters.js swearToRide), and a grudge can be mended with gold
+// (amends: into the crown's chests, remembered as 'amends_made').
 import { ActionMenu } from './_ref.js';
 import { Languages } from '../../systems/languages.js';
 import { ConversationScene } from '../conversationScene.js';
@@ -17,11 +26,12 @@ import { whyIcon, opinionWhy } from '../whyPopover.js';
 import { Names } from '../../core/names.js';
 import { PlayerCoin } from '../../player/playerCoin.js';
 import { MaimMarks } from '../../systems/maimMarks.js';
+import { LordVoice } from '../../systems/lordVoice.js';
 
 let _current = null; // the audience on stage: { unitId, used, paid, scene, total }
 
 const TITLES = {
-    talk: 'Converse', gift: 'Gifts', petition: 'Petitions', oath: 'Fealty', threat: 'Threats', office: 'Royal offices',
+    talk: 'Converse', gift: 'Gifts', petition: 'Petitions', oath: 'Fealty', threat: 'Threats', office: 'Royal offices', serve: 'In their service', amends: 'Amends',
 };
 
 function _ctx(game, unitId) {
@@ -70,34 +80,13 @@ function _tributeChance(player, kingdom, lord) {
 
 // ── The stage ──
 
-function _greeting(player, kingdom, lord, total) {
-    if (player.allegiance === kingdom.id) {
-        return _has(lord, 'cruel')
-            ? '*looks down from the saddle* My vassal. I trust you come bearing something useful.'
-            : 'Ah — one of my own. Rise, and speak freely.';
-    }
-    if (total >= 50) return 'You are always welcome at my side, friend. What brings you to me?';
-    if (total >= 20) return 'Well met. Your name has reached my ears — kindly, for the most part.';
-    if (total >= -10) {
-        return _has(lord, 'cunning')
-            ? '*studies you for a long moment* An audience on the open road. How unusual. Speak.'
-            : '*reins in their horse* You wished an audience? Speak.';
-    }
-    if (total >= -40) return '*a cool silence* You have a moment. Do not waste it.';
-    return '*a hand drifts to a sword hilt* Say what you came to say, and go.';
+/** The words' context for this ruler now (systems/lordVoice.js). */
+function _voice(game, kingdom, lord) {
+    const st = _standing(game.player, kingdom, lord, game.world);
+    return LordVoice.context(game.player, game.world, kingdom, lord, st.total);
 }
 
-function _farewell(lord, total) {
-    if (total >= 20) return 'Go well. My door stands open to you.';
-    if (total >= -10) return _has(lord, 'cautious') ? 'Travel carefully. These roads are not what they were.' : 'Safe travels.';
-    return '*turns away without a word*';
-}
-
-/** "He" or "She" for the ruler (characterData knows; lords default to He). */
-function _pron(kingdom) {
-    const r = kingdom && kingdom.characterData && kingdom.characterData.ruler;
-    return r && r.gender === 'female' ? { he: 'She', his: 'Her', parent: 'mother' } : { he: 'He', his: 'His', parent: 'father' };
-}
+const _pron = kingdom => LordVoice.pron(kingdom);
 
 /** What the lord remembers of you (NPCLords.memoryOf), as a few lines. */
 function _memoryHtml(kingdom, lord, n = 3) {
@@ -125,16 +114,6 @@ function _memoryPrompt(kingdom, lord, n = 5) {
         const what = `${m.label}${m.note ? ` (${m.note})` : ''}`;
         return m.inherited ? `your ${parent}${m.from ? `, ${m.from},` : ''} spoke ${feel} of ${what}` : `${what} — you remember it ${feel}`;
     });
-}
-
-/** A line the lord opens with when a memory weighs on them, or ''. */
-function _recall(kingdom, lord) {
-    const m = NPCLords.memoryOf(lord)[0];
-    if (!m || Math.abs(m.weight) < 4) return '';
-    if (m.inherited) {
-        return `My ${_pron(kingdom).parent}${m.from ? `, ${m.from},` : ''} spoke of you — of ${m.label}. ${m.weight >= 0 ? 'Kindly.' : 'Not kindly.'} `;
-    }
-    return m.recall ? `${m.recall} ` : '';
 }
 
 function _factsHtml(player, kingdom, lord, st, world = null) {
@@ -177,8 +156,9 @@ export function openLordAudience(game, unitId) {
     const tile = world.getTile(player.q, player.r);
     const place = tile && tile.settlement ? tile.settlement.name : 'On the road';
 
-    const state = { unitId, used: new Set(), paid: false, scene: null, total: st.total };
-    const greeting = _recall(kingdom, lord) + _greeting(player, kingdom, lord, st.total);
+    // follow: the follow-up questions the last answer led to (serve, amends)
+    const state = { unitId, used: new Set(), paid: false, scene: null, total: st.total, follow: [] };
+    const greeting = LordVoice.greeting(LordVoice.context(player, world, kingdom, lord, st.total));
     state.scene = ConversationScene.open({
         variant: 'royal',
         name: lord.name,
@@ -267,11 +247,37 @@ function _choices(game, state) {
     const used = state.used;
     const act = (key, fn) => () => _do(game, state, key, fn);
     const list = [];
+    const vc = LordVoice.context(player, game.world, kingdom, lord, total);
+
+    // Where the last answer led (each backed by a real act)
+    state.follow = (state.follow || []).filter(f => (f.id === 'serve' ? !used.has('serve') && !!LordVoice.serveOffer(vc) : f.id === 'amends' ? !used.has('amends') && !!LordVoice.amendsOffer(vc) : false));
+    for (const f of state.follow) {
+        list.push({
+            icon: f.icon, label: f.label, group: 'talk',
+            tooltip: f.id === 'serve' ? 'Ask what they would have of you in their war: they name a battle to win, which you may swear to.' : 'Ask what would mend their grudge: they name a price in gold, which you may pay or not.',
+            onPick: () => _followUp(game, state, f),
+        });
+    }
+
+    if (!used.has('affairs')) {
+        list.push({
+            icon: '🏰', label: 'How fare your lands, my lord?', group: 'talk',
+            tooltip: 'Their wars, and any famine, plague or rising in the realm, in their own words. Free.',
+            onPick: () => _talk(game, state, 'affairs', 'How fare your lands, my lord?'),
+        });
+    }
+    if (!used.has('regard')) {
+        list.push({
+            icon: '❓', label: 'What do you make of me, my lord?', group: 'talk',
+            tooltip: 'What they think of you, your standing and your name in their realm, and the deeds they remember. Free.',
+            onPick: () => _talk(game, state, 'regard', 'What do you make of me, my lord?'),
+        });
+    }
 
     if (!used.has('realm')) {
         list.push({
             icon: '📜', label: 'Tell me of your realm.', group: 'talk',
-            tooltip: `Hear of ${Names.realm(kingdom.name)}'s peoples, faith, strength and history. They say more to those they favour.`,
+            tooltip: `Hear of ${Names.realm(kingdom.name)}'s peoples, faith, strength and history (+2 reputation for the courtesy). They say more to those they favour.`,
             disabled: total < -40, disabledReason: 'they will not speak of it to you',
             onPick: act('realm', _askRealm),
         });
@@ -304,7 +310,7 @@ function _choices(game, state) {
         list.push({
             icon: '⚖️', label: 'Grant me favourable trade terms.', group: 'petition',
             check: 'Petition', chance: active || total < -10 ? null : chance, skillTag: _odds(chance),
-            tooltip: `10% better prices in ${Names.realm(kingdom.name)} for 90 days. ${chance}% chance — their diplomacy and regard for you weigh in.`,
+            tooltip: `10% better prices in ${Names.realm(kingdom.name)} for 90 days, and +5 reputation. ${chance}% chance — their diplomacy and regard for you weigh in.`,
             disabled: active || total < -10, disabledReason: active ? 'an agreement is already in force' : 'they think too little of you',
             onPick: act('trade', _requestTrade),
         });
@@ -322,7 +328,7 @@ function _choices(game, state) {
         list.push({
             icon: '🛡️', label: 'Lend me soldiers for my host.', group: 'petition',
             check: 'Petition', chance: total < 20 ? null : chance, skillTag: _odds(chance),
-            tooltip: `Levies join your army; spends a little favour. ${chance}% chance — their martial skill and regard weigh in.`,
+            tooltip: `Levies join your army; the favour costs 5 reputation. ${chance}% chance — their martial skill and regard weigh in.`,
             disabled: total < 20, disabledReason: 'they need to favour you (20+)',
             onPick: act('aid', _requestAid),
         });
@@ -350,7 +356,7 @@ function _choices(game, state) {
         list.push({
             icon: '🗡️', label: 'Pay tribute, or face my army.', group: 'threat', cls: 'npc-dialog-choice-dark',
             check: 'Threat', chance, skillTag: _odds(chance),
-            tooltip: `${chance}% they pay (your army against their realm's might). Either way: heavy reputation and karma losses.`,
+            tooltip: `${chance}% they pay (your army against their realm's might): reputation −30, karma −5. Refused: reputation −15, karma −3, and you are driven off. They remember it either way.`,
             onPick: act('tribute', _demandTribute),
         });
     }
@@ -361,7 +367,7 @@ function _choices(game, state) {
             scene.clearChoices();
             scene.skip();
             scene.player('By your leave.');
-            scene.npc(_farewell(lord, total));
+            scene.npc(LordVoice.farewell(LordVoice.context(player, game.world, kingdom, lord, total)));
             scene.leave();
         },
     });
@@ -369,12 +375,14 @@ function _choices(game, state) {
     scene.choices(list, { titles: TITLES, hint: 'Address the lord — press 1–9, or Esc to take your leave.' });
 }
 
+const FREE = new Set(['realm', 'affairs', 'regard']);
+
 /** Run one act: pay once, mark it used, then let the scene play it out. */
 function _do(game, state, key, fn) {
     const c = _ctx(game, state.unitId);
     if (!c) return;
-    // Hearing about the realm is free; everything else is the audience's business
-    if (key !== 'realm' && !_pay(game, state)) {
+    // Talk is free; everything else is the audience's business
+    if (!FREE.has(key) && !_pay(game, state)) {
         state.scene.note('⚡ You have no time left today for an audience.', 'bad');
         return;
     }
@@ -403,10 +411,7 @@ function _giftGold(game, state, { kingdom, lord }) {
     const giftDef = NPCLords.deedDef('gift');
     NPCLords.rememberDeed(game.world, lord, 'gift', { weight: giftDef ? Math.round(giftDef.weight * Utils.clamp(amount / 100, 0.5, 3) * 10) / 10 : undefined, note: `${Utils.formatGold(amount)} gold` });
     scene.exchange(`*offers a purse of ${Utils.formatGold(amount)} gold* A token of my esteem.`, () => {
-        scene.npc(_has(lord, 'greedy') ? '*weighs the purse* Most generous… I shall remember this kindness.'
-            : _has(lord, 'honorable') ? 'I accept your gift in the spirit of friendship.'
-                : _has(lord, 'cruel') ? 'A wise tribute. See that it continues.'
-                    : 'Thank you. You are welcome in our lands.');
+        scene.npc(LordVoice.reply(_voice(game, kingdom, lord), 'gift'));
         scene.note(`💰 −${Utils.formatGold(amount)} gold · 📈 Reputation ${_sign(repBoost)}`, 'good');
         _after(game, state);
     });
@@ -424,7 +429,7 @@ function _presentTreasure(game, state, itemId) {
     }
     NPCLords.rememberDeed(game.world, kingdom.lord, 'gift_treasure', { note: result.item });
     scene.exchange(`*presents the ${result.item}*`, () => {
-        scene.npc('*turns it over in the light* A gift worthy of a crown. You honour this court.');
+        scene.npc(LordVoice.reply(_voice(game, kingdom, kingdom.lord), 'treasure', { item: result.item }));
         scene.note(`📈 Reputation with ${Names.realm(kingdom.name)} ${_sign(result.reputation)}`, 'good');
         _after(game, state);
     });
@@ -434,7 +439,7 @@ function _requestTrade(game, state, { kingdom, lord }) {
     const player = game.player;
     const scene = state.scene;
     const total = _standing(player, kingdom, lord, game.world).total;
-    const success = Math.random() < _tradeChance(player, lord, total);
+    const success = Utils.random() < _tradeChance(player, lord, total);
     scene.exchange(`Let our merchants trade on better terms, my lord. ${kingdom.name} would profit as well as I.`, () => {
         scene.seal('Petition', success ? 'Granted' : 'Declined', success);
         if (success) {
@@ -442,10 +447,10 @@ function _requestTrade(game, state, { kingdom, lord }) {
             player.tradeAgreements[kingdom.id] = { kingdom: kingdom.name, expires: game.world.day + 90 };
             const rep = PlayerEffects.scaleReputationGain(player, 5);
             _addRep(player, kingdom.id, rep);
-            scene.npc('Very well. Let it be written: your goods pass at fair rates in my towns.');
+            scene.npc(LordVoice.reply(_voice(game, kingdom, lord), 'tradeOk'));
             scene.note(`⚖️ 10% better prices in ${Names.realm(kingdom.name)} for 90 days · 📈 Reputation ${_sign(rep)}`, 'good');
         } else {
-            scene.npc(_has(lord, 'cautious') ? 'I must consider the risks more carefully.' : 'Perhaps another time.');
+            scene.npc(LordVoice.reply(_voice(game, kingdom, lord), 'tradeNo'));
         }
         _after(game, state);
     }, 800);
@@ -475,9 +480,7 @@ function _pledge(game, state, { kingdom, lord }) {
 
     scene.exchange('*kneels* I offer you my sword and my loyalty.', () => {
         scene.seal('Oath', 'Sworn', true);
-        scene.npc(_has(lord, 'honorable') ? 'Rise, friend. Your service honours us both.'
-            : _has(lord, 'ambitious') ? 'Good. Together we shall build an empire.'
-                : 'Welcome to our cause. Serve loyally and you will be rewarded.');
+        scene.npc(LordVoice.reply(_voice(game, kingdom, lord), 'pledge'));
         scene.note(`🏳️ Sworn to ${Names.realm(kingdom.name)} · 📈 Reputation +20 · ⭐ Renown +5`, 'good');
         if (oldKingdom) scene.note(`📉 Reputation −${desertion} with ${Names.realm(oldKingdom.name)}`, 'bad');
         _after(game, state);
@@ -496,8 +499,7 @@ function _renounce(game, state, { kingdom, lord }) {
     NPCLords.rememberDeed(game.world, lord, 'oath_broken');
     scene.exchange('I release myself from your service.', () => {
         scene.seal('Oath', 'Broken', false);
-        scene.npc(_has(lord, 'cruel') ? 'You dare betray me? You will regret this.'
-            : 'So be it. Leave, and do not expect our welcome again.');
+        scene.npc(LordVoice.reply(_voice(game, kingdom, lord), 'renounce'));
         scene.note(`💔 Reputation −25 with ${Names.realm(kingdom.name)}`, 'bad');
         _refreshMood(game, state);
         game.ui.updateStats(player, game.world);
@@ -509,7 +511,7 @@ function _requestAid(game, state, { kingdom, lord }) {
     const player = game.player;
     const scene = state.scene;
     const total = _standing(player, kingdom, lord, game.world).total;
-    const success = Math.random() < _aidChance(player, lord, total);
+    const success = Utils.random() < _aidChance(player, lord, total);
     scene.exchange('My host is thin, my lord. Lend me soldiers and I will put them to good use.', () => {
         scene.seal('Petition', success ? 'Granted' : 'Denied', success);
         if (success) {
@@ -522,11 +524,10 @@ function _requestAid(game, state, { kingdom, lord }) {
                 });
             }
             _addRep(player, kingdom.id, -5); // favour spent
-            scene.npc(`*signals a captain* Take ${count} of my men. See they come home.`);
+            scene.npc(LordVoice.reply(_voice(game, kingdom, lord), 'aidOk', { count }));
             scene.note(`🛡️ +${count} ${kingdom.name} Levy (strength ${strength} each) · 📉 Reputation −5 (favour spent)`, 'good');
         } else {
-            scene.npc(_has(lord, 'cautious') ? 'Our own borders require protection. I cannot risk it.'
-                : 'I sympathise, but my duty is to my own people first.');
+            scene.npc(LordVoice.reply(_voice(game, kingdom, lord), 'aidNo'));
         }
         _after(game, state);
     }, 800);
@@ -535,7 +536,7 @@ function _requestAid(game, state, { kingdom, lord }) {
 function _demandTribute(game, state, { kingdom, lord }) {
     const player = game.player;
     const scene = state.scene;
-    const success = Math.random() < _tributeChance(player, kingdom, lord);
+    const success = Utils.random() < _tributeChance(player, kingdom, lord);
     scene.exchange('*gestures at the army behind you* Your treasury, or your lands. Choose.', () => {
         scene.seal('Threat', success ? 'Paid' : 'Refused', success);
         if (success) {
@@ -544,15 +545,13 @@ function _demandTribute(game, state, { kingdom, lord }) {
             _addRep(player, kingdom.id, -30);
             player.karma = (player.karma || 0) - 5;
             NPCLords.rememberDeed(game.world, lord, 'extorted', { note: `${Utils.formatGold(gold)} gold` });
-            scene.npc(_has(lord, 'cruel') ? '*throws down a chest* You will pay for this humiliation… in time.'
-                : '*throws down a chest* Take it and be gone, brigand.');
+            scene.npc(LordVoice.reply(_voice(game, kingdom, lord), 'tributePaid', { amount: Utils.formatGold(gold) }));
             scene.note(`💰 +${Utils.formatGold(gold)} gold · 📉 Reputation −30 with ${Names.realm(kingdom.name)} · Karma −5`, 'gold');
         } else {
             _addRep(player, kingdom.id, -15);
             player.karma = (player.karma || 0) - 3;
             NPCLords.rememberDeed(game.world, lord, 'threat');
-            scene.npc(_has(lord, 'brave') ? 'You think I fear you? Guards! Remove this fool!'
-                : 'I… I will not be intimidated! Guards!');
+            scene.npc(LordVoice.reply(_voice(game, kingdom, lord), 'tributeRefused'));
             scene.note(`📉 Reputation −15 with ${Names.realm(kingdom.name)} · Karma −3 · You are driven off`, 'bad');
         }
         _refreshMood(game, state);
@@ -570,14 +569,16 @@ function _officeMenu(game, state) {
     for (const [id, def] of Object.entries(Titles.getTitleDefinitions())) {
         if (Titles.meetsRequirements(player, id, world).meets) qualifying.push({ id, ...def });
     }
+    const c = _ctx(game, state.unitId);
+    const said = (key, extra) => (c ? LordVoice.reply(_voice(game, c.kingdom, c.lord), key, extra) : '');
     scene.exchange('I would serve you in some office, my lord.', () => {
         if (!qualifying.length) {
             state.used.add('office');
-            scene.npc('You have not yet proven yourself worthy of any office. Gain more reputation and skill, then return.');
+            scene.npc(said('officeNone'));
             _after(game, state);
             return;
         }
-        scene.npc(qualifying.length > 1 ? 'There are offices I could entrust to you. Which would you take?' : 'There is one office I could entrust to you.');
+        scene.npc(said(qualifying.length > 1 ? 'officeSome' : 'officeOne'));
         scene.afterSpoken(150, () => {
             const back = () => {
                 scene.player('Perhaps another time.');
@@ -598,16 +599,18 @@ function _officeMenu(game, state) {
 function _appoint(game, state, t) {
     const scene = state.scene;
     const result = Titles.appoint(game.player, t.id, game.world);
+    const c = _ctx(game, state.unitId);
+    const said = (key, extra) => (c ? LordVoice.reply(_voice(game, c.kingdom, c.lord), key, extra) : '');
     scene.exchange(`I accept the office of ${t.name}.`, () => {
         if (!result.success) {
-            scene.npc('*frowns* On reflection — no. Not yet.');
+            scene.npc(said('appointFail'));
             scene.note(result.reason, 'bad');
             _after(game, state);
             return;
         }
         const title = result.title;
         scene.seal('Office', 'Bestowed', true);
-        scene.npc(`Then kneel, and rise ${title.name}. Do not make me regret it.`);
+        scene.npc(said('appoint', { office: title.name }));
         scene.note(`${title.icon || '🏅'} ${title.name} · 💰 ${title.salary} gold a day · 📋 ${title.duties.type.replace(/_/g, ' ')} within ${title.duties.deadlineDays} days`, 'gold');
         _after(game, state);
     }, 700);
@@ -624,15 +627,102 @@ function _askRealm(game, state, { kingdom, lord }) {
     _addRep(player, kingdom.id, 2);
 
     scene.exchange('Tell me of your realm, my lord.', () => {
-        scene.npc(_has(lord, 'pious') ? 'All that we are, we owe to the divine. Hear, then.'
-            : _has(lord, 'ambitious') ? `${kingdom.name} grows stronger each day. Let me tell you how.`
-                : _has(lord, 'honorable') ? 'We are a people of honour. You will see it, should you travel our lands.'
-                    : _has(lord, 'cunning') ? 'Knowledge is the truest weapon. Use what I tell you wisely.'
-                        : 'Now you will know something of us. May it serve you well.');
+        scene.npc(LordVoice.reply(_voice(game, kingdom, lord), 'realm'));
         scene.card(`<div class="npc-scene-card-title">📜 Tales of ${Names.realm(kingdom.name)}</div>${tales}`);
         scene.note(`📖 Learned of ${Names.realm(kingdom.name)}${learned.length ? `: ${learned.join(', ')}` : ''} · 📈 Reputation +2`, 'info');
         _after(game, state);
     }, 700);
+}
+
+// ── Talk and where it leads ──
+
+/** A free question: their answer in lines, and the follow-ups it leads to. */
+function _talk(game, state, key, label) {
+    _do(game, state, key, (g, s, c) => {
+        s.scene.exchange(label, () => {
+            const vc = _voice(g, c.kingdom, c.lord);
+            const res = key === 'affairs' ? LordVoice.affairs(vc) : LordVoice.regard(vc);
+            for (const line of res.lines) s.scene.npc(line);
+            s.follow = res.follow || [];
+            _after(g, s);
+        }, 600);
+    });
+}
+
+/** Ask the follow-up: how to serve in their war, or how to make amends; their answer, then the real choice. */
+function _followUp(game, state, f) {
+    const scene = state.scene;
+    state.follow = state.follow.filter(x => x !== f);
+    scene.exchange(f.label, () => {
+        const c = _ctx(game, state.unitId);
+        if (!c) return;
+        const vc = _voice(game, c.kingdom, c.lord);
+        const res = f.id === 'serve' ? LordVoice.serve(vc) : LordVoice.amends(vc);
+        scene.npc(res.line);
+        if (!res.offer) { _after(game, state); return; }
+        scene.afterSpoken(150, () => (f.id === 'serve' ? _serveChoices(game, state, res.offer) : _amendsChoices(game, state, res.offer)));
+    }, 600);
+}
+
+function _serveChoices(game, state, offer) {
+    const scene = state.scene;
+    const enemy = Names.realm(offer.enemyName);
+    const back = () => {
+        scene.player('Let me think on it.');
+        const c = _ctx(game, state.unitId);
+        if (c) scene.npc(LordVoice.say(_voice(game, c.kingdom, c.lord), 'serve.notNow', 'serve:notNow'));
+        _after(game, state);
+    };
+    const noArmy = !(game.player.army && game.player.army.length);
+    scene.choices([
+        {
+            icon: '⚔️', label: `I swear it: I will ride against ${enemy}.`, group: 'serve',
+            tooltip: `A promise: win a campaign battle against ${enemy} for your liege (Realm Politics → Campaign) within ${offer.days} days. Kept: they remember it well. Broken: −10 reputation, and they remember that.${noArmy ? ' You will need an army to campaign.' : ''}`,
+            onPick: () => _do(game, state, 'serve', (g, s, c) => {
+                scene.exchange(`*before the retinue* I swear it. I will ride against ${enemy}.`, () => {
+                    const res = LordVoice.swear(_voice(g, c.kingdom, c.lord), offer);
+                    if (!res.success) { scene.note(res.reason, 'bad'); _after(g, s); return; }
+                    scene.seal('Oath', 'Sworn', true);
+                    scene.npc(res.line);
+                    scene.note(res.text, 'gold');
+                    _after(g, s);
+                }, 700);
+            }),
+        },
+        { icon: '↩️', label: 'Let me think on it.', group: 'leave', onPick: back },
+    ], { titles: TITLES, back });
+}
+
+function _amendsChoices(game, state, offer) {
+    const scene = state.scene;
+    const player = game.player;
+    const back = () => {
+        scene.player('Not now.');
+        const c = _ctx(game, state.unitId);
+        if (c) scene.npc(LordVoice.say(_voice(game, c.kingdom, c.lord), 'amends.decline', 'amends:decline'));
+        _after(game, state);
+    };
+    scene.choices([
+        {
+            icon: '🕊️', label: `Pay ${Utils.formatGold(offer.price)} gold in amends.`, group: 'amends',
+            extra: `<span class="npc-dialog-price">${Utils.formatGold(offer.price)}g</span>`,
+            tooltip: `Into the crown's chests, for ${offer.grudge}. They remember the amends made (an old wrong set right: a lasting good memory that weighs against the grudge).`,
+            disabled: (player.gold || 0) < offer.price, disabledReason: `you need ${Utils.formatGold(offer.price)} gold`,
+            onPick: () => _do(game, state, 'amends', (g, s, c) => {
+                scene.exchange(`*sets a purse of ${Utils.formatGold(offer.price)} gold before them* For ${offer.grudge}.`, () => {
+                    const vc = _voice(g, c.kingdom, c.lord);
+                    if (!LordVoice.amendsOffer(vc) || (g.player.gold || 0) < offer.price) { scene.note('The moment has passed.', 'bad'); _after(g, s); return; }
+                    PlayerCoin.pay(g.world, g.player, offer.price, c.kingdom, 'diplomacy');
+                    NPCLords.rememberDeed(g.world, c.lord, 'amends_made', { note: `for ${offer.grudge}` });
+                    scene.seal('Amends', 'Accepted', true);
+                    scene.npc(LordVoice.say(_voice(g, c.kingdom, c.lord), 'amends.paid', 'amends:paid'));
+                    scene.note(`💰 −${Utils.formatGold(offer.price)} gold to the crown · 🕊️ They remember the amends you made`, 'good');
+                    _after(g, s);
+                }, 700);
+            }),
+        },
+        { icon: '↩️', label: 'Not now.', group: 'leave', onPick: back },
+    ], { titles: TITLES, back });
 }
 
 // The realm's tales, in the panels' voice (styles.css "PANEL REVAMP"): soft cards

@@ -611,7 +611,7 @@ export const TownMarks = {
         const culture = opts && opts.culture;
         let pool = culture ? CustomBuildings.getByCulture(culture, 'house') : [];
         if (!pool.length) pool = CustomBuildings.getByType('house');
-        pool = pool.filter(d => d.meta && d.bounds && d.style !== 'farmstead' && d.bounds.maxRow - d.bounds.minRow <= 6)
+        pool = pool.filter(d => d.meta && d.bounds && d.style !== 'farmstead' && !CustomBuildings.isShack(d) && d.bounds.maxRow - d.bounds.minRow <= 6)
             .sort((a, b) => _h(m.id, a.id) - _h(m.id, b.id));
         if (!pool.length) return 0;
         // The high street's top row at a column: the road row nearest the town's middle

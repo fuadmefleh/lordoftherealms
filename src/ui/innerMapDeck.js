@@ -635,7 +635,11 @@ export const InnerMapDeck = {
         const b = sea ? { enemy: sea.enemy, crewKind: sea.crewKind } : Ships.getBoarding(game.player);
         if (!b || this._fight) return;
         const party = DeckLife.boardingParty(b);
-        InnerMap._layPirateHull(sea && sea.hullId ? sea.hullId : (b.enemy >= 22 ? 'hull_brig' : 'hull_sloop'));
+        // (she is a real hull: a pirate band's — the captain's met in the fight, else the nameless rovers' —
+        // or a realm's warship; struck down on the water, she is gone from them: ui/game/gameLoop.js)
+        const pirates = !b.crewKind || b.crewKind === 'pirate';
+        const tie = pirates ? { band: sea && sea.captainId ? sea.captainId : 'nameless' } : { realm: sea && sea.realm != null ? sea.realm : null, label: sea && sea.title ? sea.title : 'A warship' };
+        InnerMap._layPirateHull(sea && sea.hullId ? sea.hullId : (b.enemy >= 22 ? 'hull_brig' : 'hull_sloop'), tie);
         const boarders = InnerMap._spawnBoarders(party.names.map(name => ({ name, hp: party.hp })));
         for (const n of boarders) {
             InnerMapCombat._npcHealth.set(n.id, { current: party.hp, max: party.hp });

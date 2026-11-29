@@ -16,7 +16,11 @@
 //
 // Crews are real labour: `hands` labourers hired in the nearest town at its
 // land wage, paid each day from the builder's purse into the town's purse.
-// A crew unpaid for a day walks off.
+// A crew unpaid for a day walks off. They are the town's own idle hands: a
+// crew draws on its labour pool while it works (settlement.crewSites, counted
+// among the land jobs by systems/labour.js) and goes home when the work is
+// done; a town with no hands to spare refuses, naming the nearest that has
+// (a crew may be sent from there: hireCrew opts.from; rec.crewFrom).
 //
 // No RNG (weather is a hash field); no domain globals.
 
@@ -176,63 +180,253 @@ export const Construction = {
 
     /** The settlement nearest a hex (its labourers build the works), or null. */
     nearestTown(world, q, r) {
-        if (!world || typeof world.getTile !== 'function') return null;
-        const views = typeof world.getSettlementViews === 'function' ? world.getSettlementViews()
-            : typeof world.getAllSettlements === 'function' ? world.getAllSettlements() : [];
-        let best = null, bd = Infinity;
-        for (const v of views || []) {
-            if (!v || !Number.isFinite(v.q) || !Number.isFinite(v.r)) continue;
-            const d = Hex.distance(q, r, v.q, v.r);
-            if (d < bd) { bd = d; best = v; }
-        }
-        const t = best ? world.getTile(best.q, best.r) : null;
-        return (t && t.settlement) || null;
+        const near = Construction._townsNear(world, q, r);
+        return near.length ? near[0].s : null;
     },
 
-    /** A crew's pay for one day, hired in the town nearest (q, r). */
-    crewWage(world, q, r) {
+    /** Every settlement, nearest the hex first: [{ s, d, q, r }] (ties by place). */
+    _townsNear(world, q, r) {
+        if (!world || typeof world.getTile !== 'function') return [];
+        const views = typeof world.getSettlementViews === 'function' ? world.getSettlementViews()
+            : typeof world.getAllSettlements === 'function' ? world.getAllSettlements() : [];
+        const W = _num(world.width, 0);
+        const out = [];
+        for (const v of views || []) {
+            if (!v || !Number.isFinite(v.q) || !Number.isFinite(v.r)) continue;
+            const t = world.getTile(v.q, v.r);
+            const s = (t && t.settlement) || null;
+            if (!s) continue;
+            const d = W > 0 ? Hex.wrappingDistance(q, r, v.q, v.r, W) : Hex.distance(q, r, v.q, v.r);
+            out.push({ s, d, q: v.q, r: v.r });
+        }
+        out.sort((a, b) => a.d - b.d || a.q - b.q || a.r - b.r);
+        return out;
+    },
+
+    /** A crew's pay for one day, hired in `s` (its land wage). */
+    _wageIn(s) {
         const C = Construction.config();
-        const s = Construction.nearestTown(world, q, r);
         const lab = s && s.labour;
         const w = lab && lab.wage && Number.isFinite(lab.wage.land) ? lab.wage.land : TownLabour.baseWage(s ? s.type : 'town', 'land');
         return Math.max(1, Math.round(_num(C.crews.hands, 6) * Math.max(0.1, _num(w, 0.4)) * _num(C.crews.wageMult, 1.5) * 10) / 10);
     },
 
-    /** Take on one more crew for a build. → { success, crews, wage, reason } */
-    hireCrew(player, rec, world, q, r) {
+    /** A crew's pay for one day, hired in the town nearest (q, r). */
+    crewWage(world, q, r) {
+        return Construction._wageIn(Construction.nearestTown(world, q, r));
+    },
+
+    // The hands a town's crews draw (settlement.crewSites, saved with the tile):
+    //   { 'q,r|what': { n: hands, at: day } } — each build's entry refreshed
+    //   whenever its crews are hired, let go or paid (each day), so a build that
+    //   is finished, abandoned or cleared stops drawing on the town a day later.
+    // systems/labour.js counts them among the land jobs at the town's labour
+    // turn (handsAt(..., true) notes how many it counted: settlement.crewCounted).
+
+    _siteKey(rec, q, r) {
+        return `${q},${r}|${(rec && (rec.type || rec.id || rec.name)) || 'works'}`;
+    },
+
+    /** The hands every live crew hired from the town at (q, r) draws today (stale entries dropped). */
+    handsAt(world, q, r, count = false) {
+        const t = world && typeof world.getTile === 'function' ? world.getTile(q, r) : null;
+        const s = t && t.settlement;
+        if (!s) return 0;
+        const n = Construction._drawn(s, _num(world.day, 0));
+        if (count) {
+            if (n > 0) s.crewCounted = n;
+            else delete s.crewCounted;
+        }
+        return n;
+    },
+
+    _drawn(s, day) {
+        const sites = s && s.crewSites;
+        if (!sites || typeof sites !== 'object') return 0;
+        let n = 0;
+        for (const k of Object.keys(sites)) {
+            const e = sites[k];
+            if (!e || !(_num(e.n) > 0) || day - _num(e.at, -1e9) > 1 || _num(e.at) > day + 1) { delete sites[k]; continue; }
+            n += _num(e.n);
+        }
+        if (!Object.keys(sites).length) delete s.crewSites;
+        return n;
+    },
+
+    /**
+     * Labourers the town could spare for a crew today: its idle land hands at
+     * its last labour turn, less the crews hired since (null when the town keeps
+     * no labour record — no pool to count: anyone may be hired).
+     */
+    spareHands(world, s) {
+        const lab = s && s.labour;
+        if (!lab || !lab.hands || !lab.jobs || !Number.isFinite(lab.hands.land) || !Number.isFinite(lab.jobs.land)) return null;
+        const now = Construction._drawn(s, _num(world && world.day, 0));
+        return Math.max(0, Math.floor(lab.hands.land - lab.jobs.land + _num(s.crewCounted) - now));
+    },
+
+    /** The nearest towns to (q, r) with a crew's hands to spare (within crews.farHexes): [{ s, d, spare }]. */
+    townsWithHands(world, q, r, need = null, opts = {}) {
+        const C = Construction.config();
+        const want = need == null ? _num(C.crews.hands, 6) : need;
+        const far = _num(C.crews.farHexes, 10);
+        const out = [];
+        for (const e of Construction._townsNear(world, q, r)) {
+            if (far > 0 && e.d > far) break;
+            if (opts.exclude && e.s === opts.exclude) continue;
+            const spare = Construction.spareHands(world, e.s);
+            if (spare == null || spare >= want) out.push({ ...e, spare });
+            if (out.length >= _num(opts.max, 3)) break;
+        }
+        return out;
+    },
+
+    /** Where a build's crews came from: [{ q, r, town, n }] (older records: all from the nearest town). */
+    _from(rec, world, q, r) {
+        const crews = Math.max(0, Math.floor(_num(rec && rec.crews, 0)));
+        const from = Array.isArray(rec.crewFrom) ? rec.crewFrom.filter(f => f && _num(f.n) > 0) : [];
+        let sum = from.reduce((t, f) => t + Math.floor(_num(f.n)), 0);
+        if (sum < crews) {
+            const s = Construction.nearestTown(world, q, r);
+            if (s) {
+                const f = from.find(x => x.q === s.q && x.r === s.r);
+                if (f) f.n = Math.floor(_num(f.n)) + crews - sum;
+                else from.push({ q: s.q, r: s.r, town: s.name, n: crews - sum });
+                sum = crews;
+            }
+        }
+        // (crews let go elsewhere — a build finished, a cheat: the last hired go first)
+        while (sum > crews && from.length) {
+            const f = from[from.length - 1];
+            const cut = Math.min(Math.floor(_num(f.n)), sum - crews);
+            f.n = Math.floor(_num(f.n)) - cut;
+            sum -= cut;
+            if (f.n <= 0) from.pop();
+        }
+        if (from.length) rec.crewFrom = from;
+        else delete rec.crewFrom;
+        return from;
+    },
+
+    /** Write the build's crews into each town's draw (and clear the towns it no longer draws on). */
+    _sync(rec, world, q, r) {
+        if (!rec || !world || typeof world.getTile !== 'function') return;
+        const C = Construction.config();
+        const hands = _num(C.crews.hands, 6);
+        const day = _num(world.day, 0);
+        const key = Construction._siteKey(rec, q, r);
+        const from = Construction._from(rec, world, q, r);
+        const live = new Set();
+        for (const f of from) {
+            const t = world.getTile(f.q, f.r);
+            const s = t && t.settlement;
+            if (!s) continue;
+            live.add(s);
+            if (!s.crewSites || typeof s.crewSites !== 'object') s.crewSites = {};
+            s.crewSites[key] = { n: Math.floor(_num(f.n)) * hands, at: day };
+        }
+        for (const ref of rec.crewTowns || []) {
+            const t = ref && world.getTile(ref.q, ref.r);
+            const s = t && t.settlement;
+            if (s && !live.has(s) && s.crewSites) {
+                delete s.crewSites[key];
+                if (!Object.keys(s.crewSites).length) delete s.crewSites;
+            }
+        }
+        if (live.size) rec.crewTowns = [...live].map(s => ({ q: s.q, r: s.r }));
+        else delete rec.crewTowns;
+    },
+
+    /**
+     * Take on one more crew for a build: `hands` labourers of the nearest town
+     * (or opts.from = { q, r }, a town farther off), drawn from its idle hands.
+     * A town with none to spare refuses, naming the nearest that has.
+     * → { success, crews, wage, town, reason, alt? }
+     */
+    hireCrew(player, rec, world, q, r, opts = {}) {
         const C = Construction.config();
         if (!rec || !rec.underConstruction) return { success: false, reason: 'Nothing is being built there.' };
         const crews = Math.max(0, Math.floor(_num(rec.crews, 0)));
         if (crews >= _num(C.crews.max, 3)) return { success: false, reason: `At most ${_num(C.crews.max, 3)} crews can work one site.` };
-        const wage = Construction.crewWage(world, q, r);
+        const hands = _num(C.crews.hands, 6);
+        let town = Construction.nearestTown(world, q, r);
+        if (opts && opts.from) {
+            const t = world && typeof world.getTile === 'function' ? world.getTile(opts.from.q, opts.from.r) : null;
+            const far = _num(C.crews.farHexes, 10);
+            const d = t && t.settlement ? Hex.wrappingDistance(q, r, opts.from.q, opts.from.r, _num(world.width, 0) || 1e9) : Infinity;
+            if (!t || !t.settlement || (far > 0 && d > far)) return { success: false, reason: 'No town near enough to send a crew.' };
+            town = t.settlement;
+        }
+        const spare = town ? Construction.spareHands(world, town) : null;
+        if (spare != null && spare < hands) {
+            const alt = Construction.townsWithHands(world, q, r, hands, { exclude: town, max: 1 })[0] || null;
+            const tail = alt ? ` ${alt.s.name}, ${alt.d} hex${alt.d === 1 ? '' : 'es'} off, has hands to spare.` : ' No town near has any.';
+            return {
+                success: false,
+                reason: `${town.name} has no labourers to spare: every hand there is at work${spare > 0 ? ` (${spare} idle; a crew is ${hands})` : ''}.${tail}`,
+                alt: alt ? { q: alt.s.q, r: alt.s.r, name: alt.s.name, d: alt.d, wage: Construction._wageIn(alt.s) } : null,
+            };
+        }
+        const wage = Construction._wageIn(town);
         if (_num(player && player.gold) < wage) return { success: false, reason: `A crew wants ${Utils.formatGold(wage)}g a day.` };
+        const from = Construction._from(rec, world, q, r);
         rec.crews = crews + 1;
-        return { success: true, crews: rec.crews, wage };
+        if (town) {
+            const f = from.find(x => x.q === town.q && x.r === town.r);
+            if (f) f.n = Math.floor(_num(f.n)) + 1;
+            else from.push({ q: town.q, r: town.r, town: town.name, n: 1 });
+            rec.crewFrom = from;
+        }
+        Construction._sync(rec, world, q, r);
+        return { success: true, crews: rec.crews, wage, town: town ? town.name : null };
     },
 
-    /** Let one crew go. */
-    dismissCrew(rec) {
+    /** Let one crew go (the last hired): its hands go back to their town. */
+    dismissCrew(rec, world = null, q = null, r = null) {
         if (!rec || !(_num(rec.crews) > 0)) return { success: false, reason: 'No crews are hired there.' };
         rec.crews = Math.max(0, Math.floor(_num(rec.crews)) - 1);
+        if (world && Number.isFinite(q) && Number.isFinite(r)) Construction._sync(rec, world, q, r);
+        else if (Array.isArray(rec.crewFrom)) {
+            const f = rec.crewFrom[rec.crewFrom.length - 1];
+            if (f) { f.n = Math.floor(_num(f.n)) - 1; if (f.n <= 0) rec.crewFrom.pop(); }
+        }
         return { success: true, crews: rec.crews };
     },
 
     /**
-     * Pay a build's crews for the day, purse to the nearest town's purse.
-     * Crews the purse cannot cover walk off. → { paid, left }
+     * Pay a build's crews for the day, purse to each crew's town's purse (at its
+     * wage). Crews the purse cannot cover walk off, home. → { paid, left }
      */
     payCrews(player, rec, world, q, r) {
         const crews = Math.max(0, Math.floor(_num(rec && rec.crews, 0)));
-        if (!crews || !player) return { paid: 0, left: 0 };
-        const wage = Construction.crewWage(world, q, r);
-        const afford = Math.min(crews, Math.floor(_num(player.gold) / wage));
-        const paid = _r2(afford * wage);
-        if (paid > 0) {
-            player.gold = _r2(_num(player.gold) - paid);
-            const town = Construction.nearestTown(world, q, r);
-            if (town) Economy.payTown(town, paid);
+        if (!crews || !player) {
+            if (rec && world && (rec.crewFrom || rec.crewTowns)) Construction._sync(rec, world, q, r);
+            return { paid: 0, left: 0 };
         }
-        rec.crews = afford;
-        return { paid, left: crews - afford };
+        const from = Construction._from(rec, world, q, r);
+        let paid = 0, kept = 0;
+        const byTown = from.length ? from : [{ q: null, r: null, n: crews }];
+        for (const f of byTown) {
+            const t = f.q != null && world && typeof world.getTile === 'function' ? world.getTile(f.q, f.r) : null;
+            const town = (t && t.settlement) || Construction.nearestTown(world, q, r);
+            const wage = Construction._wageIn(town);
+            const afford = Math.max(0, Math.min(Math.floor(_num(f.n)), Math.floor((_num(player.gold) - paid + 1e-9) / wage)));
+            const pay = _r2(afford * wage);
+            if (pay > 0) {
+                paid = _r2(paid + pay);
+                if (town) Economy.payTown(town, pay);
+            }
+            f.n = afford;
+            kept += afford;
+        }
+        if (paid > 0) player.gold = _r2(_num(player.gold) - paid);
+        rec.crews = kept;
+        if (from.length) {
+            const left = from.filter(f => _num(f.n) > 0);
+            if (left.length) rec.crewFrom = left;
+            else delete rec.crewFrom;
+        }
+        Construction._sync(rec, world, q, r);
+        return { paid, left: crews - kept };
     },
 };

@@ -203,6 +203,8 @@ export const Chatter = {
             karma: player ? _num(player.karma) : 0,
             renown: player ? _num(player.renown) : 0,
             occupation: npc ? (npc.type || 'villager') : (opts.occupation || null),
+            // (their trade, systems/townJobs.js: a line's occupation list may name it — a miller, a carter)
+            job: npc ? (npc.job || (npc._person && npc._person.job && npc._person.job.id) || null) : (opts.job || null),
             personality: npc && Array.isArray(npc.personalityTraits) ? npc.personalityTraits.slice() : [],
             disposition: opts.disposition != null ? opts.disposition : null,
         };
@@ -529,7 +531,7 @@ export const Chatter = {
             case 'trait': return Chatter._anyIn(v, ctx.traits);
             case 'court': return Chatter._anyIn(v, ctx.court);
             case 'title': return Chatter._anyIn(v, ctx.titles);
-            case 'occupation': return ctx.occupation != null && Array.isArray(v) && v.includes(ctx.occupation);
+            case 'occupation': return Array.isArray(v) && ((ctx.occupation != null && v.includes(ctx.occupation)) || (ctx.job != null && v.includes(ctx.job)));
             case 'personality': return Chatter._anyIn(v, ctx.personality);
             case 'houseGen': return ctx.houseGen >= v;
             case 'prestige': return ctx.prestige >= v;
@@ -801,7 +803,7 @@ export const Chatter = {
         const scandalIds = Object.keys(Whispers.kinds());
         const heraldKinds = Object.keys(((Chatter.data().heralds || {}).templates) || {});
         const fashionIds = Fashions.config().list.map(x => x && x.id).filter(Boolean);
-        const enums = { fame: Fame.config().stages.map(x => x.id), season: SEASONS, trait: traits, court: COURT_AXES, title: TITLES, occupation: OCCUPATIONS, personality: PERSONALITIES, event: eventIds, saga: sagaIds, deed: deedIds, scandal: scandalIds, proclamation: heraldKinds, money: MONEY_KINDS, labour: LABOUR_KINDS, prices: PRICE_KINDS, fashion: fashionIds, harvest: [...HARVEST_KINDS, ...Harvests.config().blightIds], roads: ROAD_KINDS, romance: ROMANCE_TALK_KINDS };
+        const enums = { fame: Fame.config().stages.map(x => x.id), season: SEASONS, trait: traits, court: COURT_AXES, title: TITLES, occupation: [...OCCUPATIONS, ...Object.keys((DataLoader._gamedata && DataLoader._gamedata.townJobs && DataLoader._gamedata.townJobs.occupations) || {})], personality: PERSONALITIES, event: eventIds, saga: sagaIds, deed: deedIds, scandal: scandalIds, proclamation: heraldKinds, money: MONEY_KINDS, labour: LABOUR_KINDS, prices: PRICE_KINDS, fashion: fashionIds, harvest: [...HARVEST_KINDS, ...Harvests.config().blightIds], roads: ROAD_KINDS, romance: ROMANCE_TALK_KINDS };
         const seen = new Set();
         for (const g of Chatter.groups()) {
             const gid = g && g.id;

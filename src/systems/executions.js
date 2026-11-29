@@ -881,7 +881,7 @@ export const Executions = {
     _escape(player, world, e, res) {
         const day = _day(world);
         if (e.kind === 'folk' || e.kind === 'captive') {
-            if (res.p) { res.p.jailedUntil = null; res.p.away = { d: day, to: 'the hills' }; Townsfolk.note(res.p, day, 'left', null, 'the hills'); }
+            if (res.p) { res.p.jailedUntil = null; if (res.folk) Townsfolk.leavePurse(res.folk, res.p, world, day); res.p.away = { d: day, to: 'the hills' }; Townsfolk.note(res.p, day, 'left', null, 'the hills'); }
             if (e.kind === 'captive') { const pst = PeopleCrimes.state(player); pst.captives = pst.captives.filter(x => x !== res.c); }
         } else if (e.kind === 'bounty') {
             res.b.status = 'active';

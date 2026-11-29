@@ -280,7 +280,10 @@ Object.assign(InnerMap, {
         const hulls = ShipHulls.ids().filter(canHull);
         if (!hulls.length) return { side, pier };
         const rng = _rng(worldQ, worldR, 8311);
-        const n = SHIPS_BY_SIZE[s.type] || 1;
+        // (the port's fleet is real hulls, settlement.fleet — systems/ships.js: a hull wrecked or sold
+        // away is one fewer at the pier; a port whose fleet is not yet counted shows its usual few)
+        const fleetN = s.fleet && Number.isFinite(s.fleet.n) ? Math.max(0, Math.floor(s.fleet.n)) : null;
+        const n = fleetN == null ? (SHIPS_BY_SIZE[s.type] || 1) : Math.min(SHIPS_BY_SIZE[s.type] || 1, fleetN);
         const placed = [];
         for (let i = 0; i < n; i++) {
             // bigger ports keep bigger ships

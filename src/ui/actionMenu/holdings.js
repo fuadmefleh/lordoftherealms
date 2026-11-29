@@ -139,9 +139,9 @@ Object.assign(ActionMenu, {
             const can = Holdings.canStart(player, world, q, r, id);
             // Hide upgrades whose base isn't built yet, and bases already improved
             if (!can.ok && /first\.|Already improved/.test(can.reason || '')) continue;
-            const quote = Holdings.quote(player, id);
+            const quote = Holdings.quote(player, id, world, q, r);
             const fx = Holdings.projectEffect(player, world, q, r, id);
-            const mats = quote.materials.map(m => `${m.need} ${m.id}${m.missing ? ` <span style="color:#f0b35a;">(${m.missing} bought at ${Utils.formatGold(m.price)}g)</span>` : ''}`).join(', ');
+            const mats = quote.materials.map(m => `${m.need} ${m.id}${m.missing ? ` <span style="color:#f0b35a;">(${m.short ? `${m.short} to be had in no market near` : `${m.missing} bought at ~${Utils.formatGold(m.price)}g${(m.sources || []).some(x => x.dist > 0) ? ` from ${m.sources.filter(x => x.dist > 0).map(x => esc(x.s.name)).join(', ')}, carted in` : ''}`})</span>` : ''}`).join(', ');
             const extra = [];
             if (fx.taxDelta) extra.push(`≈ ${fx.taxDelta > 0 ? '+' : ''}${Utils.formatGold(fx.taxDelta)}g tax a week`);
             if (fx.defenseAfter !== fx.defenseBefore) extra.push(`defence ${fx.defenseBefore} → ${fx.defenseAfter}`);

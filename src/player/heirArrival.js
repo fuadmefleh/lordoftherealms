@@ -31,6 +31,7 @@ import { Delves } from '../systems/delves.js';
 import { SettlementMarket } from '../world/settlementMarket.js';
 import { Household } from './household.js';
 import { Trading } from './playerEconomy.js';
+import { Passage } from '../systems/passage.js';
 
 const _num = (v, d = 0) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
 
@@ -194,6 +195,8 @@ export const HeirArrival = {
      */
     arrive(player, world, ctx = {}) {
         const C = HeirArrival.config();
+        // A passage the late ruler was taking ends with them (systems/passage.js)
+        if (player && world) Passage.onSuccession(player, world);
         if (!C.enabled || !player || !world || typeof world.getTile !== 'function') return null;
         // Aboard ship, in a delve, in a cell or in service: the heir takes over where they are
         const fixed = !!(player.boardedShip || player.jailState || player.indenturedServitude

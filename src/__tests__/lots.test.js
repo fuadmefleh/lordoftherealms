@@ -2,10 +2,10 @@
  * Building lots and vacant houses on the town map (world/townPlanner.js,
  * world/lotBook.js, world/innerMap/lots.js, systems/lots.js).
  */
-import { describe, it, expect, beforeAll, beforeEach } from 'vitest';
+import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vitest';
 import fs from 'fs';
 
-let InnerMap, DataLoader, Utils, Lots, LotBook;
+let InnerMap, DataLoader, Utils, Lots, LotBook, Townsfolk;
 
 beforeAll(async () => {
     globalThis.HTMLImageElement = globalThis.HTMLImageElement || class {};
@@ -20,6 +20,7 @@ beforeAll(async () => {
     ({ Utils } = await import('../core/utils.js'));
     ({ Lots } = await import('../systems/lots.js'));
     ({ LotBook } = await import('../world/lotBook.js'));
+    ({ Townsfolk } = await import('../systems/townsfolk.js'));
     const { CustomBuildings } = await import('../world/customBuildings.js');
     const { CustomObjects } = await import('../world/customObjects.js');
     CustomBuildings.reset(); await CustomBuildings.loadAll();
@@ -100,13 +101,18 @@ describe('Building lots', () => {
         expect(Lots.canBuildOnLot(settlement, lot.id).ok).toBe(false);
     });
 
-    it('the AI buys free lots over time, and its building stands on the lot next visit', () => {
+    it('the AI buys free lots over time out of a real purse, and its building stands on the lot next visit', () => {
         const { world, settlement, game } = enter('village');
+        // (a noble of the realm with coin: the lots and the masons are paid for out of it, into the town's purse)
+        world.estates = { towns: {}, estates: {}, holders: { 'noble:k1:0': { id: 'noble:k1:0', kind: 'noble', name: 'House Ashby', kid: 'k1', purse: 1e5, debt: 0, inc: 0 } } };
         const before = Object.keys(LotBook.of(settlement).lots).length;
         for (let d = 0; d < 1500; d++) { world.day = 10 + d; Lots.processDay(world, null); }
         const book = LotBook.of(settlement);
         const sold = Object.entries(book.lots).filter(([, r]) => r.holder !== 'player');
         expect(sold.length).toBeGreaterThan(before);
+        for (const [, r] of sold) expect(r.owner && r.owner.name).toBe('House Ashby');
+        // (the lot and its masons paid for: the rents of its tenants come back to the noble since — systems/lots.js _ownedDay)
+        for (const [, r] of sold) { expect(r.price).toBeGreaterThan(0); expect(r.built.cost).toBeGreaterThan(0); }
         // Next visit (fresh plan): their buildings stand within their lots
         InnerMap._cache = {};
         InnerMap.enter(game, 5, 6);
@@ -143,6 +149,8 @@ describe('Building lots', () => {
     it('a rival House of the realm pays for its lot out of its purse', () => {
         const { world, settlement } = enter('capital');
         const player = { gold: 0, house: { rivals: { k1: { kingdomId: 'k1', name: 'House Varn', gold: 100000 } } } };
+        // (a rival holds town land under its landholder record: world/estates.js)
+        world.estates = { towns: {}, estates: {}, holders: {} };
         for (let d = 0; d < 800; d++) { world.day = 10 + d; Lots.processDay(world, player); }
         const theirs = Object.values(LotBook.of(settlement).lots).filter(r => r.holder === 'rival:k1');
         expect(theirs.length).toBeGreaterThan(0);
@@ -206,6 +214,9 @@ describe('Your lots and houses: building to let, tenants, rents, selling', () =>
         for (let i = 0; i < n; i++) { world.day++; notices.push(...Lots.processDay(world, player).notices); }
         return notices;
     };
+    // (a town that can keep no roster: its tenants are names, the rent the town's — the fallback)
+    const noRoster = () => vi.spyOn(Townsfolk, 'seed').mockReturnValue(null);
+    afterEach(() => vi.restoreAllMocks());
     /** Run with the tenants' chance of missing the rent set to `p`. */
     const withMiss = (p, fn) => {
         const L = DataLoader._gamedata.lots.letting;
@@ -215,6 +226,7 @@ describe('Your lots and houses: building to let, tenants, rents, selling', () =>
     };
 
     it('raises a house to let on your lot, finds a tenant once it stands, and the rent comes in under its own ledger line', () => {
+        noRoster();
         const { game, world, settlement } = owned('town');
         const p = game.player;
         const g0 = p.gold;
@@ -245,6 +257,7 @@ describe('Your lots and houses: building to let, tenants, rents, selling', () =>
     });
 
     it('warns when a tenant can\'t pay, and they slip away after long enough behind', () => {
+        noRoster();
         const { game, world, settlement } = owned('city');
         const p = game.player;
         Lots.buildHouseOnLot(p, world, settlement, 'lot0');
@@ -260,6 +273,7 @@ describe('Your lots and houses: building to let, tenants, rents, selling', () =>
     });
 
     it('a tenant behind pays back arrears with the day\'s rent; putting them out forfeits the rest', () => {
+        noRoster();
         const { game, world, settlement } = owned('town');
         const p = game.player;
         Lots.buildHouseOnLot(p, world, settlement, 'lot0');
@@ -290,12 +304,15 @@ describe('Your lots and houses: building to let, tenants, rents, selling', () =>
         expect(house.canLet).toBe(true);
         expect(Lots.letHouse(p, world, 5, 6, '20,20').success).toBe(true);
         expect(LotBook.vacancy(settlement, '20,20').let).toBe(true);
-        // Sell the house: a townsperson has it
+        // Sell the house: no one in town richer than the town's own purse — the town buys it back
+        // out of its purse, and it stands vacant again (systems/lots.js saleQuote)
+        settlement.economy.gold = 5000;
         const g = p.gold;
         const sold = Lots.sellHouse(p, world, 5, 6, '20,20');
         expect(sold.success).toBe(true);
         expect(p.gold).toBe(g + Math.round(LotBook.salePrice('city') * 0.75));
-        expect(LotBook.vacancy(settlement, '20,20').holder).toMatch(/^npc:/);
+        expect(settlement.economy.gold).toBe(5000 - sold.value);
+        expect(LotBook.vacancy(settlement, '20,20')).toBeNull();
         // Sell the bare lot
         const lotSale = Lots.sellLot(p, world, 5, 6, 'lot0');
         expect(lotSale.success).toBe(true);
@@ -348,5 +365,35 @@ describe('Your lots and houses: building to let, tenants, rents, selling', () =>
         ActionMenu.townLotsAct(game, 'sell', 5, 6, '20,20');
         expect(html).toMatch(/is sold to/);
         expect(html).not.toContain('The Corner House</');
+    });
+
+    it('a town no one has walked yet: its roster is reckoned, and a real household of it rents your house', () => {
+        const { game, world, settlement } = owned('city');
+        const p = game.player;
+        expect(settlement.folk).toBeUndefined();
+        Lots.buildHouseOnLot(p, world, settlement, 'lot0');
+        const rec = LotBook.lot(settlement, 'lot0').built;
+        rec.readyDay = world.day;
+        withMiss(0, () => runDays(world, p, 60));
+        expect(Array.isArray(settlement.folk && settlement.folk.people)).toBe(true);
+        expect(rec.tenant).toBeTruthy();
+        expect(rec.tenant.pid).not.toBeUndefined();
+        const head = Townsfolk.get(settlement.folk, rec.tenant.pid);
+        expect(head.tenancy && head.tenancy.ref).toBe('lot0');
+    });
+
+    it('a tenant only a name, let before the roster was reckoned, gives way to a real household (or the house is to let)', () => {
+        const { game, world, settlement } = owned('city');
+        const p = game.player;
+        Lots.buildHouseOnLot(p, world, settlement, 'lot0');
+        const rec = LotBook.lot(settlement, 'lot0').built;
+        rec.readyDay = world.day;
+        rec.tenant = { name: 'Widow Maud', since: world.day - 3, rent: 4, paidDay: null, owed: 8, missed: 0 };
+        const g = settlement.economy ? settlement.economy.gold : null;
+        withMiss(0, () => runDays(world, p, 1));
+        // (the town's common purse no longer pays a name's rent)
+        if (g != null) expect(settlement.economy.gold).toBeGreaterThanOrEqual(g);
+        expect(rec.tenant == null || rec.tenant.pid != null).toBe(true);
+        if (rec.tenant) expect(rec.tenant.name).not.toBe('Widow Maud');
     });
 });

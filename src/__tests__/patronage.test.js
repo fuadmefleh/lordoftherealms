@@ -108,6 +108,8 @@ function hireOf(player, world, profession, q = 3, r = 3) {
             const res = Patronage.hire(player, world, tileOf(world, q, r), cand.id);
             world.day = day0;
             expect(res.success).toBe(true);
+            // (found in a later month's salon: their service starts today all the same)
+            res.client.hiredDay = res.client.lastPaidDay = day0;
             return res.client;
         }
     }

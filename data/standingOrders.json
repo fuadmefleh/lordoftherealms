@@ -1,29 +1,22 @@
 {
-    "_doc": "Standing orders (src/player/standingOrders.js). What the character does with the day's spare points when the day ends (End Turn, or each day of a Wait): self-care first (data/autoUpkeep.json), then the order uses what is left, once a day, through the game's own actions at their own costs: odd jobs (player/oddJobs.js, paid out of the town's purse), the quick forage (player/foraging.js) or the quick fishing trip (systems/foodSkills.js), sparring with the town's trainer (the fee to the town), collecting stored goods from your properties and herds, drilling your soldiers (their kits wear), prayer or meditation (systems/devotion.js). An order that can't run where you stand says why and you rest instead. Set from the Wait panel (Pass the Time).",
+    "_doc": "Standing orders (src/player/standingOrders.js). What the character does with the day's spare points when the day ends (End Turn, or each day of a Wait): self-care first (data/autoUpkeep.json), then the order uses what is left, once a day, through the game's own actions at their own costs: odd jobs (player/oddJobs.js, paid out of the town's purse), the quick forage (player/foraging.js) or the quick fishing trip (systems/foodSkills.js), sparring with the town's trainer (the fee to the town), collecting stored goods from your properties and herds, tending your fields (systems/crops.js) and checking your traps and nets (systems/fishTraps.js, systems/riverNets.js, player/seasonalWork.js), crafting from the packs (player/crafting.js), reading or a lesson in your letters (systems/books.js, systems/literacy.js), holding court (systems/petitions.js, player/trials.js), drilling your soldiers (their kits wear), prayer or meditation (systems/devotion.js). An order that can't run where you stand says why and you rest instead. Set from the Wait panel (Pass the Time).",
     "enabled": true,
     "minEnergy": 15,
     "minHealthShare": 0.3,
     "orders": {
         "rest": { "name": "Rest only", "icon": "🛌", "desc": "Nothing more: the spare hours go on rest." },
         "work": { "name": "Work in town", "icon": "🔨", "desc": "A day's labour in town; your trade's work first (a smith strikes at the forge, a woodcutter cuts wood)." },
-        "fell": {
-        "_comment": "One tree a day (player/gathering.js): the swings it takes (strength, luck, its hardness, Woodcutting, the best axe, a logging camp on the hex) each tire and teach as on the inner map; Gathering.felled gives the logs (a camp's yield boost), the extra share and what else it gives. maxSwings caps a day's work.",
-        "ap": 4,
-        "needs": { "hygiene": -5 },
-        "maxSwings": 40
-    },
-    "hunt": {
-        "_comment": "As Hunt (4 AP), its quick path: needs a bow and arrows or a crossbow and bolts (player/huntingBow.js quickShots: arrows used and recovered, bow wear); the quarry through Hunting.quickHunt.",
-        "ap": 4,
-        "energy": 12,
-        "needs": { "hygiene": -8, "fun": 10 }
-    },
-    "estates": { "name": "Tend your holdings", "icon": "📦", "desc": "Collect the goods your properties and beasts have stored where you stand." },
+        "estates": { "name": "Tend your holdings", "icon": "📦", "desc": "Collect the goods your properties and beasts have stored where you stand." },
+        "farm": { "name": "Tend fields and beasts", "icon": "🌾", "desc": "Your fields here: the ripe brought in, the dry watered where water is to hand; your beasts' eggs, milk and wool taken." },
+        "traps": { "name": "Check traps and nets", "icon": "🪤", "desc": "Your fish traps, nets and trap lines here emptied, baited and mended (what it takes from your packs)." },
         "train": { "name": "Train at arms", "icon": "⚔️", "desc": "Spar with the town's trainer for a fee; your soldiers drill alongside." },
         "gather": { "name": "Forage or fish", "icon": "🌿", "desc": "Search the wilds for herbs and useful things, or fish where there is water." },
         "fell": { "name": "Fell timber", "icon": "⚒️", "desc": "Fell a tree in the woods: its logs and what else it gives, more with Woodcutting, an axe, and a logging camp of yours on the hex." },
         "hunt": { "name": "Hunt", "icon": "🏹", "desc": "A day's hunt in the wilds with your bow or crossbow: arrows loosed, some recovered, the quarry if one strikes home." },
+        "craft": { "name": "Craft", "icon": "🔨", "desc": "Make something from the materials in your packs: the recipe you choose, or whatever adds most worth. The forge and workshops in a town; the bench and the cook-fire anywhere." },
         "drill": { "name": "Drill your soldiers", "icon": "🎖️", "desc": "Put your companies through their drill: experience for green men, wear on their kit." },
+        "study": { "name": "Read and study", "icon": "📖", "desc": "Read on in a book (a town's shelves, your own house, your library), or a lesson in your letters while you cannot read." },
+        "court": { "name": "Hold court", "icon": "⚖️", "desc": "At a seat of yours: petitions answered and townsfolk cases judged by your court's policy. An order sheds no blood; a right demanded waits for you." },
         "devotion": { "name": "Pray and study", "icon": "🧘", "desc": "Prayer at a church or holy site, meditation elsewhere: rest, karma, sometimes insight." }
     },
     "work": {
@@ -39,6 +32,18 @@
         "forage": { "ap": 3, "energy": 8, "needs": { "hygiene": -5, "fun": 5 } },
         "fish": { "ap": 3, "energy": 5, "needs": { "fun": 12, "comfort": 5 }, "secondChance": 0.4, "luckChance": 0.08 },
         "fishFirstBelow": 3
+    },
+    "fell": {
+        "_comment": "One tree a day (player/gathering.js): the swings it takes (strength, luck, its hardness, Woodcutting, the best axe, a logging camp on the hex) each tire and teach as on the inner map; Gathering.felled gives the logs (a camp's yield boost), the extra share and what else it gives. maxSwings caps a day's work.",
+        "ap": 4,
+        "needs": { "hygiene": -5 },
+        "maxSwings": 40
+    },
+    "hunt": {
+        "_comment": "As Hunt (4 AP), its quick path: needs a bow and arrows or a crossbow and bolts (player/huntingBow.js quickShots: arrows used and recovered, bow wear); the quarry through Hunting.quickHunt.",
+        "ap": 4,
+        "energy": 12,
+        "needs": { "hygiene": -8, "fun": 10 }
     },
     "train": {
         "_comment": "As Combat Training (4 AP), its quick path: the fee (capital/elsewhere) is paid into the town's purse; skillChance of +1 combat; armyXp to each unit. keepGold: the fee is never paid out of the last of the purse.",
@@ -69,5 +74,57 @@
         "ap": 3,
         "needs": { "comfort": 15, "energy": 8, "fun": 3 },
         "quality": 0.5
+    },
+    "craft": {
+        "_comment": "Crafting.craft (player/crafting.js), at its real odds, grades, tool wear and xp. pieces: tries a day (while the makings last). forgeScore: the Forge minigame's score a smithing piece is worked at (its middle). wildStations: stations workable outside a town (no forge there). minGain: with no recipe chosen, the best by worth made less worth used (GOODS basePrice) — none below this.",
+        "ap": 4,
+        "energy": 8,
+        "needs": { "fun": 4 },
+        "pieces": 2,
+        "forgeScore": 50,
+        "wildStations": ["cook", "craft"],
+        "minGain": 1
+    },
+    "study": {
+        "_comment": "Books.read (systems/books.js) for up to `sittings` sittings (the books' own sittingsPerDay caps a day); unlettered, Literacy.takeLesson instead (systems/literacy.js: the fee to the town's teacher).",
+        "ap": 3,
+        "needs": { "fun": 6, "social": -2 },
+        "sittings": 2
+    },
+    "court": {
+        "_comment": "At a seat (Petitions.canHoldCourtAt): up to `petitions` petitions ruled (Petitions.rule) and `cases` townsfolk cases judged (Trials.rule). policy: the default of mercy | severity | justice | piety | generosity | thrift — the court's good name it favours (thrift: the coin); the player may choose another for their order in the Wait panel (policies). keepGold: never a ruling that leaves the purse below this. verdicts: the sentences an order may give (no blood: the gallows, the scaffold, the limb and the realm's penal sentences wait for you). acquitBelowProof: a case this thinly proven is acquitted (not under severity). A case where the accused demands a right (player/ordeals.js) waits for you.",
+        "ap": 2,
+        "needs": { "social": 6 },
+        "policy": "justice",
+        "policies": {
+            "_comment": "The policies the Wait panel offers for the court order (chosen per player: player.standingOrder.policy; `policy` above is the default). justice: sentences as the crime; mercy: a step lighter; severity: the harshest allowed, thin proof no acquittal; piety / generosity: petitions for that good name; thrift: petitions for the coin.",
+            "justice": { "name": "Justice", "icon": "⚖️", "desc": "Sentences as harsh as the crime; petitions answered for a just name." },
+            "mercy": { "name": "Mercy", "icon": "🕊️", "desc": "A step lighter than the crime; petitions answered for a merciful name." },
+            "severity": { "name": "Severity", "icon": "⛓️", "desc": "The harshest sentence allowed, thin proof or not; petitions answered for a stern name." },
+            "piety": { "name": "Piety", "icon": "🙏", "desc": "Petitions answered as the faith would have them; sentences as the crime." },
+            "generosity": { "name": "Generosity", "icon": "🎁", "desc": "Petitions answered open-handed; sentences as the crime." },
+            "thrift": { "name": "Thrift", "icon": "💰", "desc": "Petitions answered for the coin they make or save; sentences as the crime." }
+        },
+        "petitions": 3,
+        "cases": 3,
+        "keepGold": 50,
+        "verdicts": ["acquit", "fine", "stocks", "jail", "exile"],
+        "acquitBelowProof": 1
+    },
+    "farm": {
+        "_comment": "Your fields on this hex (systems/crops.js): every ripe cell harvested (a scarecrow's bonus), every dry one watered where water is at hand (a river, a town's wells, water beside the hex) and no rain fell; Farming xp as by hand. herds: also take what your beasts here have stored (Livestock.collectAt).",
+        "ap": 3,
+        "energy": 8,
+        "needs": { "hygiene": -6 },
+        "herds": true
+    },
+    "traps": {
+        "_comment": "Your fish traps (FishTraps.haul, brought up to `hour` of the day), nets (RiverNets.haul) and trap line (SeasonalWork.tendTrapLine: reset when wrecked or near lapsing) on this hex. bait: re-bait an unbaited trap from the packs; mend: mend worn traps and torn nets when the packs hold the makings.",
+        "ap": 2,
+        "energy": 4,
+        "needs": { "hygiene": -3 },
+        "hour": 18,
+        "bait": true,
+        "mend": true
     }
 }

@@ -1,5 +1,5 @@
 {
-    "_doc": "How the rival Houses' heads look and talk (systems/rivalHouses.js persona, systems/rivalAudience.js lines). A head's MANNER comes from their first trait: proud → haughty, courtly → silken, scheming → soft, grasping → brisk, homebody → plain. STANCE comes from their regard for you (−feud + what they remember): warm ≥ 30, civil ≥ −10, cold ≥ −50, else hostile. Each list is picked by hash of the day and the head, so the same meeting reads the same. Placeholders: {you} your name, {yourHouse} your House, {first} their first name, {myHouse} their House, {seat} their seat, {passion} their passion, {other} another House, {place} a town, {good} a good, {gold} an amount, {realm} a realm, {child} a child's name, {days} days. *Asterisks* are stage directions.",
+    "_doc": "How the rival Houses' heads look and talk (systems/rivalHouses.js persona, systems/rivalAudience.js lines). A head's MANNER comes from their first trait: proud → haughty, courtly → silken, scheming → soft, grasping → brisk, homebody → plain. STANCE comes from their regard for you (−feud + what they remember): warm ≥ 30, civil ≥ −10, cold ≥ −50, else hostile. MOOD is their own day (rivalHouses MOODS: bereaved, triumph, …). Every line is a voice node (core/voiceLines.js): a string, a list, or an object keyed by situation — \"any\" (always) plus the head's manner, stance, mood id and, when a weighty memory of you is on them, remembersGood / remembersBad and mem_<kind>; a \"!key\" is exclusive (a hostile head says only its !hostile lines). Picked by hash of the head, the day and the purpose, so the same meeting reads the same and no dice are drawn for words. Placeholders: {you} your name, {yourHouse} your House, {first} their first name, {myHouse} their House, {seat} their seat, {passion} their passion, {other} another House, {place} a town, {good} a good, {gold} an amount, {owed} owed back, {realm} a realm, {child} a child's name, {days} days, {memory} their strongest memory of you, {grudge} the worst, {kindness} the best. *Asterisks* are stage directions. followUps: the follow-up questions talk can lead to (each opens a real offer). settle: their answer to 'what would settle it', by the kind of grievance.",
 
     "persona": {
         "builds": ["lean", "broad-shouldered", "stout", "tall, stooping", "wiry", "heavy-set", "slight", "hawk-faced"],
@@ -21,219 +21,321 @@
         ]
     },
 
-    "memoryLabels": {"desecrated": "the bones of their fathers you scattered", "cryptRobbed": "the crypt of their fathers you robbed", "bonesReturned": "the bones you brought back to their crypt", "gift": "your gift of gold","parleyOk": "words that cooled the feud", "parleyFail": "a parley gone sour", "insult": "your insult before the crowd", "attacked": "your attack on their retinue", "repelled": "your failed attack on their retinue", "ambushBeaten": "the ambush you beat off", "robbedYou": "robbing you on the road", "match": "the match between your children", "flattered": "kind words", "flatterFail": "hollow flattery", "threatened": "your threats", "declined": "an offer you refused", "helped": "the favour you did them", "spokeForThem": "how you spoke for them at court", "loanGiven": "the loan you made them", "loanDemanded": "how you pressed them for a debt", "bloodPrice": "the blood price you paid", "duelYouWon": "the duel you won", "duelYouLost": "the duel they won", "truceBroken": "the truce they broke", "estateSold": "the estate you sold them", "captured": "the child of theirs you took on the road", "ransomedKin": "the ransom you wrung from them", "releasedKin": "the child you sent home unharmed", "maimedKin": "what you did to their child", "seizeFailed": "the hands you laid on their child under guest-right", "diedCaptive": "the child of theirs who died in your keeping", "betrothed": "the children you promised to theirs", "betrothalBroken": "the betrothal you broke", "tortured": "the irons you put their child to", "diedInYourKeeping": "the child of theirs who died in your cellar"},
+    "memoryLabels": {"plotUnmasked": "the plot of yours they caught", "desecrated": "the bones of their fathers you scattered", "cryptRobbed": "the crypt of their fathers you robbed", "bonesReturned": "the bones you brought back to their crypt", "gift": "your gift of gold","parleyOk": "words that cooled the feud", "parleyFail": "a parley gone sour", "insult": "your insult before the crowd", "attacked": "your attack on their retinue", "repelled": "your failed attack on their retinue", "ambushBeaten": "the ambush you beat off", "robbedYou": "robbing you on the road", "match": "the match between your children", "flattered": "kind words", "flatterFail": "hollow flattery", "threatened": "your threats", "declined": "an offer you refused", "helped": "the favour you did them", "spokeForThem": "how you spoke for them at court", "loanGiven": "the loan you made them", "loanDemanded": "how you pressed them for a debt", "bloodPrice": "the blood price you paid", "duelYouWon": "the duel you won", "duelYouLost": "the duel they won", "truceBroken": "the truce they broke", "estateSold": "the estate you sold them", "captured": "the child of theirs you took on the road", "ransomedKin": "the ransom you wrung from them", "releasedKin": "the child you sent home unharmed", "maimedKin": "what you did to their child", "seizeFailed": "the hands you laid on their child under guest-right", "diedCaptive": "the child of theirs who died in your keeping", "betrothed": "the children you promised to theirs", "betrothalBroken": "the betrothal you broke", "tortured": "the irons you put their child to", "diedInYourKeeping": "the child of theirs who died in your cellar", "apology": "the apology you made before their people"},
 
     "greeting": {
+        "warm": ["*raises a hand in greeting* {you}. Good to see a face I like on this road.", "Well met, {you}. I had hoped our roads would cross."],
+        "civil": ["{you}. The road is wide enough for us both, I suppose.", "*a nod, neither warm nor cold* {yourHouse}. Good day."],
+        "cold": ["*the retinue closes up behind them* {you}.", "Of all the roads in the realm, you take mine."],
+        "hostile": ["*hands drift to hilts all down the retinue* {you}. Bold.", "*very quietly* You should not have stopped, {you}."],
         "haughty": {
-            "warm": ["*inclines their head, just so* {you}. You may approach.", "Ah, {you}. One of the few worth my time on these roads."],
-            "civil": ["*looks you over from the saddle* {yourHouse}. You wished to speak with {myHouse}?", "Well. {you}. I suppose the road is common to all."],
-            "cold": ["*does not dismount* You have a moment. Use it well.", "{yourHouse}. *the name sounds like something spat out* Speak."],
-            "hostile": ["*a gloved hand rests on the sword* You dare stand in my road?", "I would not cross the street to piss on {yourHouse} if it burned. What do you want?"]
+            "warm": ["*inclines their head, just so* {you}. You may approach.", "Ah, {you}. One of the few worth my time on these roads.", "*a rare half-smile* {you}. Ride beside me a while; the company has been dull."],
+            "civil": ["*looks you over from the saddle* {yourHouse}. You wished to speak with {myHouse}?", "Well. {you}. I suppose the road is common to all.", "*does not quite look at you* {yourHouse}. State your business."],
+            "cold": ["*does not dismount* You have a moment. Use it well.", "{yourHouse}. *the name sounds like something spat out* Speak.", "*a glance as at a stain on a sleeve* You again."],
+            "hostile": ["*a gloved hand rests on the sword* You dare stand in my road?", "I would not cross the street to piss on {yourHouse} if it burned. What do you want?", "*to a retainer, not to you* Who let this one come so close?"]
         },
         "silken": {
-            "warm": ["*a warm smile, both hands open* {you}! The roads are kind today.", "My dear {you}. I was only just speaking of you, and well."],
-            "civil": ["*a courtier's bow* {you}. What a pleasant surprise. Mostly pleasant.", "{yourHouse}, on the open road. How the world turns."],
-            "cold": ["*the smile stays, the eyes do not* {you}. How… unexpected.", "Ah. {yourHouse}. One hears so much about you at court. Very little of it kind."],
-            "hostile": ["*the smile is a blade* {you}. I had hoped the roads would be safer this season.", "How brave of you, to come so close. Or how foolish. Say your piece."]
+            "warm": ["*a warm smile, both hands open* {you}! The roads are kind today.", "My dear {you}. I was only just speaking of you, and well.", "*leans from the saddle as if to share a secret* {you}, you look well. Better than the court says."],
+            "civil": ["*a courtier's bow* {you}. What a pleasant surprise. Mostly pleasant.", "{yourHouse}, on the open road. How the world turns.", "*smiles exactly as wide as manners require* {you}. Charming."],
+            "cold": ["*the smile stays, the eyes do not* {you}. How… unexpected.", "Ah. {yourHouse}. One hears so much about you at court. Very little of it kind.", "*fans away the dust of your horse* {you}. Must we?"],
+            "hostile": ["*the smile is a blade* {you}. I had hoped the roads would be safer this season.", "How brave of you, to come so close. Or how foolish. Say your piece.", "*sweetly* {you}. I pray for you every night. You would not like the prayers."]
         },
         "soft": {
-            "warm": ["*speaks low, almost fondly* {you}. We should talk more, you and I.", "Friend {you}. Sit a moment. Tell me what you know."],
-            "civil": ["*watches you with half-closed eyes* {you}. I wondered when our roads would cross.", "*quietly* {yourHouse}. I know a great deal about you. Tell me something I don't."],
-            "cold": ["*says nothing for a long moment, then* …{you}.", "*a soft voice, a hard face* You have walked a long way to stand within reach of my men."],
-            "hostile": ["*barely above a whisper* I have been thinking about you, {you}. Every night.", "*smiles without warmth* Strange. My men said you would avoid this road."]
+            "warm": ["*speaks low, almost fondly* {you}. We should talk more, you and I.", "Friend {you}. Sit a moment. Tell me what you know.", "*a small nod, as between conspirators* {you}. Good. I wanted a word."],
+            "civil": ["*watches you with half-closed eyes* {you}. I wondered when our roads would cross.", "*quietly* {yourHouse}. I know a great deal about you. Tell me something I don't.", "*does not blink* {you}. You came by the river road. My men saw."],
+            "cold": ["*says nothing for a long moment, then* …{you}.", "*a soft voice, a hard face* You have walked a long way to stand within reach of my men.", "*turns a ring on one finger, slowly* {you}. Yes?"],
+            "hostile": ["*barely above a whisper* I have been thinking about you, {you}. Every night.", "*smiles without warmth* Strange. My men said you would avoid this road.", "*almost gently* You are counting my men, {you}. So am I."]
         },
         "brisk": {
-            "warm": ["{you}! Good. Business is good, the roads are dry. What do you need?", "Ha, {you}. Walk with me, I am pricing wool."],
-            "civil": ["{yourHouse}. I have a cart of {good} going bad in this heat. Be quick.", "*glances at your purse before your face* {you}. Talk."],
-            "cold": ["Every hour I stand here costs me money. What is it?", "{yourHouse}. You cost me a good deal at market. Say what you want."],
-            "hostile": ["You have no idea what your meddling has cost me. None. Get out of my road.", "*counting coins, not looking up* If you came to beg, the answer is no. If you came to threaten, the answer is also no."]
+            "warm": ["{you}! Good. Business is good, the roads are dry. What do you need?", "Ha, {you}. Walk with me, I am pricing {good}.", "{you}, just the one. I have a deal that wants a second purse."],
+            "civil": ["{yourHouse}. I have a cart of {good} going bad in this heat. Be quick.", "*glances at your purse before your face* {you}. Talk.", "*checks the sun* {you}. You have till it clears that tree."],
+            "cold": ["Every hour I stand here costs me money. What is it?", "{yourHouse}. You cost me a good deal at market. Say what you want.", "*does not stop counting* Go on, {you}. I'm listening, more or less."],
+            "hostile": ["You have no idea what your meddling has cost me. None. Get out of my road.", "*counting coins, not looking up* If you came to beg, the answer is no. If you came to threaten, the answer is also no.", "I'd charge you for my time, {you}, but you'd only rob me back."]
         },
         "plain": {
-            "warm": ["{you}, well met! Come share the fire, there is stew.", "*a broad grin* I hoped I would see you. How are your people?"],
-            "civil": ["{you}. Fair road to you. What brings you?", "*nods* {yourHouse}. I am bound home to {seat}, and glad of it."],
-            "cold": ["*folds their arms* {you}. I have nothing to say that you'll want to hear.", "Say it plain, {you}. I've no patience for courtly talk."],
-            "hostile": ["You've got some nerve. Say what you came to say and be gone.", "*spits* {yourHouse}. My father would have had you whipped from this road."]
+            "warm": ["{you}, well met! Come share the fire, there is stew.", "*a broad grin* I hoped I would see you. How are your people?", "*claps you on the shoulder* {you}! Sit, sit. Tell me everything."],
+            "civil": ["{you}. Fair road to you. What brings you?", "*nods* {yourHouse}. I am bound home to {seat}, and glad of it.", "Morning, {you}. Dry weather, thank the gods."],
+            "cold": ["*folds their arms* {you}. I have nothing to say that you'll want to hear.", "Say it plain, {you}. I've no patience for courtly talk.", "*doesn't offer a hand* {you}."],
+            "hostile": ["You've got some nerve. Say what you came to say and be gone.", "*spits* {yourHouse}. My father would have had you whipped from this road.", "If my men weren't watching I'd have you off that horse, {you}."]
         }
     },
 
     "moodOpeners": {
-        "bereaved": ["*wears mourning black* My {parent} is a month in the ground. Forgive me if I am short.", "*the black armband is new* We buried my {parent} at {seat}. The House is mine now. All of it."],
-        "attacked": ["*a fresh bandage on the arm* You have the gall to show your face, after what you did on the road?", "*the retinue bristles at the sight of you* My men still bear the marks of your ambush."],
-        "insulted": ["*jaw tight* I have not forgotten your words. Nor has anyone who heard them."],
-        "shamed": ["*does not meet your eye* You need not gloat. I know how it went."],
-        "ousted": ["*sourly* You'll have heard, no doubt. {other} has the crown's ear now. A passing fancy."],
-        "poor": ["*the retinue looks thinner, the cloaks patched* These are lean days for {myHouse}. Lean days."],
-        "loss": ["*grumbling* I bought dear and sold cheap. Every fool in the market made money but me."],
-        "gloat": ["*a thin smile* You look a little lighter in the purse than when last we met."],
-        "triumph": ["*in high spirits* You find me on a good day, {you}. A very good day."],
-        "favour": ["*smoothing a new cloak* The crown has been generous. I find I like court."],
-        "wedding": ["*flushed with wine* My {child} is wed! There was dancing for three nights."],
-        "birth": ["*beaming* I have a new child, {you}. Named {child}. Loud as a bugle."],
-        "land": ["*pleased* I have bought land. Good land. Tenants who pay."],
-        "profit": ["*in a good humour* The {good} sold well. A fine week."],
-        "hunting": ["*the retinue rides armed, and close* You are a hard {you} to find."]
+        "bereaved": ["*wears mourning black* My {parent} is a month in the ground. Forgive me if I am short.", "*the black armband is new* We buried my {parent} at {seat}. The House is mine now. All of it.", "*hollow-eyed* I have not slept well since we laid my {parent} down.", "*in black, and very still* The bells at {seat} have only just stopped. My {parent}."],
+        "attacked": ["*a fresh bandage on the arm* You have the gall to show your face, after what you did on the road?", "*the retinue bristles at the sight of you* My men still bear the marks of your ambush.", "*counts the faces of the retinue, as if checking who is missing* We buried two after your attack.", "*white with anger* My horses still shy at the smell of you."],
+        "insulted": ["*jaw tight* I have not forgotten your words. Nor has anyone who heard them.", "*very stiff* They are still repeating what you said in the taverns.", "*colouring at the sight of you* You. The mouth.", "*a muscle twitches in the cheek* I hear your jest went round the market twice."],
+        "shamed": ["*does not meet your eye* You need not gloat. I know how it went.", "*speaks to your horse's ears, not to you* We need not speak of it.", "*a flush creeping up the neck* Yes. Well. Fortune turns.", "*curtly* If you came to remind me, I remember."],
+        "ousted": ["*sourly* You'll have heard, no doubt. {other} has the crown's ear now. A passing fancy.", "*bitter* The court has a new pet: {other}. It will tire of them.", "*grimly* My chair at court is warm with someone else's backside. {other}'s.", "*with a short laugh* Out of favour. It happens. {other} will learn that too."],
+        "poor": ["*the retinue looks thinner, the cloaks patched* These are lean days for {myHouse}. Lean days.", "*the saddle-cloth is mended* I have sold the silver plate. Don't look so surprised.", "*a thin purse at the belt* The rents came in short this year.", "*gruffly* My steward says we must economise. I have let the falconer go."],
+        "loss": ["*grumbling* I bought dear and sold cheap. Every fool in the market made money but me.", "*sour* The {good} rotted on the road. A whole cart.", "*bitterly* Never trust a price you heard a week ago.", "*kicking at the dust* I lost on the {good}. Don't ask how much."],
+        "gloat": ["*a thin smile* You look a little lighter in the purse than when last we met.", "*pleased with themselves* Still smarting, {you}?", "*almost kindly* You fought well. Not well enough.", "*smirking* A pity about our last meeting. For you."],
+        "triumph": ["*in high spirits* You find me on a good day, {you}. A very good day.", "*beaming* Everything I touch this month turns to gold.", "*laughing* Fortune loves {myHouse} this season.", "*expansive* Nothing could spoil today. Not even you."],
+        "favour": ["*smoothing a new cloak* The crown has been generous. I find I like court.", "*wearing a royal pin* The king himself asked my opinion. Imagine.", "*airily* One is so busy, when one is in favour.", "*pleased* The court listens to {myHouse} now."],
+        "wedding": ["*flushed with wine* My {child} is wed! There was dancing for three nights.", "*hoarse from singing* {child} is wed. The whole of {seat} came to dance.", "*still wearing the wedding ribbons* You missed a fine wedding, {you}. My {child}'s.", "*misty-eyed* My {child}, wed. Where did the years go?"],
+        "birth": ["*beaming* I have a new child, {you}. Named {child}. Loud as a bugle.", "*tired and happy* A child at {seat}: {child}. Neither of us has slept.", "*proud* {child}, born last week. Strong grip.", "*grinning* {myHouse} has a new mouth to feed. {child}."],
+        "land": ["*pleased* I have bought land. Good land. Tenants who pay.", "*rubbing hands* New fields, near {place}. The deeds are sealed.", "*smug* Land, {you}. The only wealth that stays.", "*content* More acres for {myHouse}. A good month."],
+        "profit": ["*in a good humour* The {good} sold well. A fine week.", "*jingling a purse* {good}, bought cheap, sold dear. The oldest song.", "*pleased* Prices in {place} were a gift from the gods.", "*laughing* The merchants of {place} are weeping, and I am not."],
+        "hunting": ["*the retinue rides armed, and close* You are a hard {you} to find.", "*eyes narrowing* There you are.", "*softly* We have been looking for you.", "*the retinue fans out across the road* Well. Here you are."]
     },
 
-    "branded": ["*eyes the brand on your hand* So {realm} burned you. I had heard, but I wanted to see it.", "*glances at your hand, and does not offer theirs* The brand of {realm}. A House should keep its criminals at home.", "That mark on your hand: {realm}'s iron, is it not? Men will talk of it longer than of anything else you do."],
+    "branded": ["*eyes the brand on your hand* So {realm} burned you. I had heard, but I wanted to see it.", "*glances at your hand, and does not offer theirs* The brand of {realm}. A House should keep its criminals at home.", "That mark on your hand: {realm}'s iron, is it not? Men will talk of it longer than of anything else you do.", "*stares at the brand* {realm} marked you. I'd keep that glove on, in company."],
 
     "recall": {
-        "gift": "Your gold reached my coffers. I have not decided what it bought you.",
-        "parleyOk": "Last time we spoke, you were almost reasonable.",
-        "parleyFail": "Last time you spoke to me, you wasted my afternoon.",
-        "insult": "I remember what you called me before the crowd.",
-        "attacked": "I remember the road where your men fell on mine.",
-        "repelled": "You tried your steel on my retinue once. You remember how that went.",
-        "ambushBeaten": "*colouring* We need not speak of the road.",
-        "robbedYou": "I hope the purse you lost to my men was not too dear to you.",
-        "match": "Our children are wed. That counts for something, even between us.",
-        "flattered": "You have a silver tongue. I have not decided whether I trust it.",
-        "threatened": "The last time we met, you threatened me. I do not forget threats.",
-        "helped": "You did me a service. I keep accounts of those, too.",
-        "spokeForThem": "You spoke for me at court. I have not forgotten.",
-        "loanGiven": "You lent me gold when I needed it. That was decently done.",
-        "loanDemanded": "You pressed me for coin in front of my own men.",
-        "bloodPrice": "The blood price you paid was fair. I have kept my side.",
-        "duelYouWon": "You bested me with the blade. I still feel it in this arm.",
-        "duelYouLost": "I drew first blood, the last time we crossed swords.",
-        "declined": "You refused my offer. I wonder that you came back.",
-        "estateSold": "You sold me good land at a fair price. Few can say that of you.",
-        "truceBroken": "*shifts in the saddle* There was a truce. Things happened."
+        "gift": ["Your gold reached my coffers. I have not decided what it bought you.", "I spent your gift. Wisely, I think. It was a kind thought.", "Your purse was welcome. I said so to no one, but it was.", "That gift of yours: I have not forgotten it."],
+        "parleyOk": ["Last time we spoke, you were almost reasonable.", "We talked sense, last time. Let us try it again.", "You spoke well when we last met. I have thought on it.", "Our last words were not unkind. A start."],
+        "parleyFail": ["Last time you spoke to me, you wasted my afternoon.", "Our last talk went badly. I have not forgotten.", "You talked last time, too. It did not help.", "The last time you tried words, they soured."],
+        "insult": ["I remember what you called me before the crowd.", "Your words before the crowd: I hear them still.", "Men still laugh at what you said of me. I do not.", "You mocked me in public. That stays."],
+        "attacked": ["I remember the road where your men fell on mine.", "My men still carry your scars.", "You attacked my people on the open road. I remember every face.", "The road where you fell on us: I ride it with my hand on my sword now."],
+        "repelled": ["You tried your steel on my retinue once. You remember how that went.", "You came at us once, and went home thinner.", "My men still laugh at how your attack broke.", "You tried, once. My guards were better."],
+        "ambushBeaten": ["*colouring* We need not speak of the road.", "*shifting* That business on the road… let it lie.", "*stiffly* You were luckier than you deserved, that day on the road.", "*looks away* You beat my men off. Well. It was not my best day."],
+        "robbedYou": ["I hope the purse you lost to my men was not too dear to you.", "My men tell me your purse was heavy. Was.", "*a crooked smile* How is your purse, these days?", "We met on the road once before, you and my men. You'll recall."],
+        "match": ["Our children are wed. That counts for something, even between us.", "We are bound by blood now, our two Houses.", "My kin and yours share a table now. Remember that.", "Our children's marriage holds. Let us not shame it."],
+        "flattered": ["You have a silver tongue. I have not decided whether I trust it.", "You said kind things last time. I almost believed them.", "Your compliments still ring in my ear. Pleasantly, mostly.", "Flattery last time. What is it today?"],
+        "flatterFail": ["Last time you tried honey on me. It tasted of vinegar.", "You flattered me badly once. Don't try again.", "Your sweet words last time were very thin.", "I remember your flattery. I remember seeing through it."],
+        "threatened": ["The last time we met, you threatened me. I do not forget threats.", "You showed me your swords last time. I counted them.", "Threats, last time. I wonder what today brings.", "You threatened me before my own people."],
+        "helped": ["You did me a service. I keep accounts of those, too.", "I owe you for the favour. I know it.", "You helped me once. I have not forgotten.", "Your favour to me was well done."],
+        "spokeForThem": ["You spoke for me at court. I have not forgotten.", "Your word at court opened doors for me.", "The crown heard my name from your lips. Thank you.", "You stood up for me at court. That was rare."],
+        "loanGiven": ["You lent me gold when I needed it. That was decently done.", "Your loan saw me through a hard season.", "I needed coin and you lent it. I remember.", "Your gold carried me when no one else would."],
+        "loanDemanded": ["You pressed me for coin in front of my own men.", "You shamed me over a debt before my people.", "I remember how you dunned me.", "You hounded me for gold before my retainers."],
+        "bloodPrice": ["The blood price you paid was fair. I have kept my side.", "You paid for peace. I have honoured it.", "The blood price settled much. Not everything.", "Your gold bought a truce. It was worth it to us both."],
+        "duelYouWon": ["You bested me with the blade. I still feel it in this arm.", "You drew first blood on me. I have practised since.", "*touching an old cut* Your blade's work. I remember.", "You won our duel. Fairly, I grant."],
+        "duelYouLost": ["I drew first blood, the last time we crossed swords.", "Your arm healed, I hope? I cut deep.", "*smiles* I still think of our duel fondly.", "You fought well. I fought better."],
+        "declined": ["You refused my offer. I wonder that you came back.", "You turned me down last time.", "My last offer was refused. I remember.", "You said no to me once. I have a long memory."],
+        "estateSold": ["You sold me good land at a fair price. Few can say that of you.", "The estate you sold me yields well.", "Your land is my land now. A fair trade.", "That estate of yours: the best bargain I made this year."],
+        "truceBroken": ["*shifts in the saddle* There was a truce. Things happened.", "*not meeting your eye* The truce… well. Men act on their own.", "*gruff* The truce broke. These things do.", "*stiffly* Let us not talk of the truce."],
+        "apology": ["You unsaid your words before my people. That took something.", "Your apology was handsomely made. I accepted it.", "You humbled yourself to me once. I respected it.", "You took your words back before witnesses. I remember."],
+        "captured": ["You took my child on the road. I will never forget it.", "You held my blood captive. Remember that I remember.", "My child in your hands: I dream of it still.", "You laid hands on my kin. There is no forgetting."],
+        "releasedKin": ["You sent my child home unharmed. I will not forget it.", "My child came home whole, thanks to you.", "You could have kept my child. You did not.", "My kin speak well of how you treated them."],
+        "maimedKin": ["*a terrible silence* You know what you did to my child.", "What you did to my child… I will see it paid.", "Every time I see my child, I see you.", "There is no gold for what you did to my blood."]
     },
 
     "parley": {
         "ok": {
-            "haughty": ["*a long pause* …Very well. I will think less ill of you.", "You speak better than I expected. Let it be calmer between us."],
-            "silken": ["*laughs softly* You are charming when you want something. Very well.", "Peace? How refreshing. Let us try it, for a season."],
-            "soft": ["*nods slowly* Perhaps. Perhaps we have both been fools.", "I will remember you said that. In the good way."],
-            "brisk": ["Fine. A feud is bad for trade anyway.", "Fair words. I will take them, they cost me nothing."],
-            "plain": ["*sighs* Aye. Maybe it's gone on long enough.", "That's plain spoken. I can respect that."]
+            "haughty": ["*a long pause* …Very well. I will think less ill of you.", "You speak better than I expected. Let it be calmer between us.", "*inclines the head a fraction* That will do.", "Hm. A reasonable thing, from a {yourHouse}. I'll allow it."],
+            "silken": ["*laughs softly* You are charming when you want something. Very well.", "Peace? How refreshing. Let us try it, for a season.", "*touches your sleeve* Let us be friends again, at least in public.", "Oh, very well. You've talked me round."],
+            "soft": ["*nods slowly* Perhaps. Perhaps we have both been fools.", "I will remember you said that. In the good way.", "*a long breath out* Yes. Enough.", "*quietly* Let it rest a while. We'll see."],
+            "brisk": ["Fine. A feud is bad for trade anyway.", "Fair words. I will take them, they cost me nothing.", "Done. My carts move easier without you on the road.", "Agreed. Quarrels are expensive."],
+            "plain": ["*sighs* Aye. Maybe it's gone on long enough.", "That's plain spoken. I can respect that.", "*grips your hand* Right. Enough of this.", "Fair enough. Let's be done with the worst of it."],
+            "remembersGood": ["After {kindness}, I find I can say yes to you.", "*softening* You were decent to me once: {kindness}. Very well."],
+            "remembersBad": ["I haven't forgotten {grudge}. But… very well. Less ill, from today.", "*grudgingly* Even after {grudge}. Fine."]
         },
         "fail": {
-            "haughty": ["*turns away* You presume too much.", "Words. From you. How touching."],
-            "silken": ["*the smile thins* How very sincere. I am almost moved.", "Darling {you}, you will have to try harder than that."],
-            "soft": ["*silence, then* No.", "You think I don't see what you are doing?"],
-            "brisk": ["Talk is cheap. I don't deal in cheap.", "No. Next."],
-            "plain": ["Pretty words. I've heard them before.", "*shakes their head* No. Not after everything."]
+            "haughty": ["*turns away* You presume too much.", "Words. From you. How touching.", "*cold* {myHouse} is not soothed by talk.", "You mistake me for someone who cares what you say."],
+            "silken": ["*the smile thins* How very sincere. I am almost moved.", "Darling {you}, you will have to try harder than that.", "*laughing* Oh, that was sweet. No.", "How prettily said. How empty."],
+            "soft": ["*silence, then* No.", "You think I don't see what you are doing?", "*shakes the head, very slightly* Not yet.", "*softly* You have not earned that."],
+            "brisk": ["Talk is cheap. I don't deal in cheap.", "No. Next.", "Words don't pay my losses.", "Come back with something worth having."],
+            "plain": ["Pretty words. I've heard them before.", "*shakes their head* No. Not after everything.", "That won't wash, {you}.", "*turns away* Talk's easy."],
+            "remembersBad": ["After {grudge}? Words won't do it.", "*coldly* You think talk mends {grudge}?", "Not while I remember {grudge}."]
         }
     },
 
     "gift": {
         "first": {
-            "haughty": ["*a servant takes it; they do not look at it* Acceptable.", "Gold. How direct of you."],
-            "silken": ["Oh, you shouldn't have. *tucks it away at once*", "How generous. I will speak warmly of you, for a week or two."],
-            "soft": ["*weighs the purse in one hand* And what does this buy, I wonder?", "I'll take it. I won't forget who gave it."],
-            "brisk": ["*counts it, there and then* All there. Good.", "That'll cover the tolls to {place}. My thanks."],
-            "plain": ["That's decent of you. Truly.", "*surprised* I didn't expect that. Thank you."]
+            "haughty": ["*a servant takes it; they do not look at it* Acceptable.", "Gold. How direct of you.", "*weighs it without interest* {myHouse} accepts.", "A gift. I suppose it is meant kindly."],
+            "silken": ["Oh, you shouldn't have. *tucks it away at once*", "How generous. I will speak warmly of you, for a week or two.", "*delighted* You remembered I like gold!", "Such a thoughtful purse. Such a thoughtful {you}."],
+            "soft": ["*weighs the purse in one hand* And what does this buy, I wonder?", "I'll take it. I won't forget who gave it.", "*pockets it without a word, then* Thank you.", "Generous. Interesting."],
+            "brisk": ["*counts it, there and then* All there. Good.", "That'll cover the tolls to {place}. My thanks.", "*bites a coin* Real. Thank you.", "Useful. Very useful."],
+            "plain": ["That's decent of you. Truly.", "*surprised* I didn't expect that. Thank you.", "*a little gruffly* Well. That's good of you.", "You didn't have to. I'm grateful."],
+            "remembersBad": ["*weighs the purse* Gold. It does not undo {grudge}. But it is a start.", "I'll take it. {grudge} is still between us."],
+            "remembersGood": ["First {kindness}, now this. You are making it hard to dislike you."]
         },
         "again": {
-            "haughty": ["Again? You think {myHouse} can be bought by the month?"],
-            "silken": ["Another? My dear, people will talk."],
-            "soft": ["*narrows the eyes* Twice. Now I really wonder what you want."],
-            "brisk": ["I'll take it. But don't think it's buying what you think."],
-            "plain": ["*uneasy* You needn't keep doing this."]
+            "haughty": ["Again? You think {myHouse} can be bought by the month?", "Another purse. How tiresome.", "*the servant takes it; no one says anything*", "You are generous to the point of insult."],
+            "silken": ["Another? My dear, people will talk.", "Twice in a month! Are you courting me?", "*laughing* You'll spoil me.", "Gold again. How… insistent."],
+            "soft": ["*narrows the eyes* Twice. Now I really wonder what you want.", "Another. Hm.", "*turns the purse over, slowly* What do you need, {you}?", "Two gifts make a pattern."],
+            "brisk": ["I'll take it. But don't think it's buying what you think.", "Kind. Diminishing returns, though.", "*counts it anyway* Hm. Thank you.", "Money's money. But I'm not a market stall."],
+            "plain": ["*uneasy* You needn't keep doing this.", "Again? Put it away, {you}. Well — I'll take it.", "*awkward* You're too free with your coin.", "That's twice now. People will think I'm in your pocket."]
         }
     },
 
     "insult": {
-        "haughty": ["*goes white, then red* You will answer for that. By the gods, you will answer for it.", "*a deathly calm* Say that again. I want my men to remember it exactly."],
-        "silken": ["*laughs, too loudly* How droll. Everyone heard that, did they? Good.", "Oh, that will be all over court by Sunday. Thank you."],
-        "soft": ["*smiles, slowly* I will remember that. I will remember it for a very long time.", "*writes something on a wax tablet*"],
-        "brisk": ["Insults cost nothing, and they're worth what they cost.", "You'll pay for that. Not today, but you'll pay."],
-        "plain": ["*fist clenched* Say that again and we'll settle it here.", "That's low. Even for you."]
+        "haughty": ["*goes white, then red* You will answer for that. By the gods, you will answer for it.", "*a deathly calm* Say that again. I want my men to remember it exactly.", "*looks at you as at a dog that has spoken* Remarkable.", "{myHouse} has been insulted by better than you. And they are dead."],
+        "silken": ["*laughs, too loudly* How droll. Everyone heard that, did they? Good.", "Oh, that will be all over court by Sunday. Thank you.", "*smiling widely* How very rude. I'll treasure it.", "*to the crowd* Did you hear? Write it down, someone."],
+        "soft": ["*smiles, slowly* I will remember that. I will remember it for a very long time.", "*writes something on a wax tablet*", "*very quietly* Thank you. Now I know.", "*nods, as if a debt has been entered* Yes."],
+        "brisk": ["Insults cost nothing, and they're worth what they cost.", "You'll pay for that. Not today, but you'll pay.", "*shrugs* Noted. Billed.", "Cheap. Like your goods."],
+        "plain": ["*fist clenched* Say that again and we'll settle it here.", "That's low. Even for you.", "*red to the ears* You'll take that back one day.", "My grandfather would have broken your teeth for that."]
     },
-    "insultAgain": ["Again? You have no other song?", "*wearily* You said that before. It was not clever then, either."],
+    "insultAgain": ["Again? You have no other song?", "*wearily* You said that before. It was not clever then, either.", "The crowd has heard this one, {you}.", "*yawns* The same insult. How poor your stock must be."],
 
     "flatter": {
-        "ok": ["*preens a little despite themselves* Well. You are not wholly without eyes.", "*a reluctant smile* Flattery. And yet I find I don't mind it."],
-        "fail": ["*cold* Flattery? From you? Spare me.", "Do you take me for a child, to be sweetened with honey?"]
+        "ok": {
+            "any": ["*preens a little despite themselves* Well. You are not wholly without eyes.", "*a reluctant smile* Flattery. And yet I find I don't mind it.", "*pleased, and trying to hide it* Hm. Kind of you to say."],
+            "haughty": ["*nods, as one accepting the obvious* At last, someone says it."],
+            "silken": ["*laughs* Oh, go on. No, truly, go on."],
+            "soft": ["*a small, real smile* You noticed. Few do."],
+            "brisk": ["*grins* Flattery and a free lunch. You know how to talk to me."],
+            "plain": ["*reddens* Well. That's kind. Thank you."]
+        },
+        "fail": {
+            "any": ["*cold* Flattery? From you? Spare me.", "Do you take me for a child, to be sweetened with honey?", "*rolls the eyes* Is that the best you have?"],
+            "haughty": ["I know my worth. I need no clerk to tally it for me."],
+            "silken": ["*laughing* Oh, darling. I invented that one."],
+            "soft": ["*watches you, unblinking* Why are you saying that?"],
+            "brisk": ["Words are cheap. Yours cheaper."],
+            "plain": ["Save the honey. I'd sooner you said it straight."],
+            "remembersBad": ["Sweet words, after {grudge}? No.", "*bitter laugh* You remember {grudge}? I do."]
+        }
     },
 
     "threaten": {
-        "cowed": ["*glances at your host and back* …There's no need for that. Let us both keep to our own roads for a while.", "*pales* Very well. I hear you."],
-        "defiant": ["*laughs* Threats? I have more swords than you have friends.", "Come and try it, then. I'll be at {seat}."]
+        "cowed": ["*glances at your host and back* …There's no need for that. Let us both keep to our own roads for a while.", "*pales* Very well. I hear you.", "*swallows* No need for blades. I'll keep my distance.", "*looks at your men, then away* Understood. We'll stay clear."],
+        "defiant": ["*laughs* Threats? I have more swords than you have friends.", "Come and try it, then. I'll be at {seat}.", "*to the retinue* Did you hear? We are to be frightened.", "*leans forward* Do it, then. Or don't waste my time."],
+        "remembersBad": ["Threats, on top of {grudge}? You'll pay for both."]
+    },
+
+    "demand": {
+        "paid": ["*colours, then counts out the coin* There. Now we are quits.", "*throws the purse at your feet* Take it. Choke on it.", "*stiffly* A debt is a debt. Here.", "*grimly, before the retinue* Pay them. Every coin."],
+        "refused": ["*laughs* Take it up with the crown, if you like.", "Owe? I remember no such thing.", "*smirks* Collect it, then. If you can.", "When I have it, you'll have it. Perhaps."]
     },
 
     "farewell": {
-        "warm": ["Go well, {you}. My door at {seat} is open.", "Fair roads. Send word if you need anything."],
-        "civil": ["Fair roads.", "*a curt nod* Until the next time."],
-        "cold": ["*turns the horse without a word*", "We are done here."],
-        "hostile": ["Watch your back on the roads, {you}.", "*to their men, loud enough to hear* Remember that face."]
+        "warm": ["Go well, {you}. My door at {seat} is open.", "Fair roads. Send word if you need anything.", "*clasps your hand* Until next time, friend.", "Ride safe, {you}. These roads are not what they were."],
+        "civil": ["Fair roads.", "*a curt nod* Until the next time.", "Good day, {you}.", "*touches the hat brim* {yourHouse}."],
+        "cold": ["*turns the horse without a word*", "We are done here.", "*to the retinue* On.", "Go, {you}."],
+        "hostile": ["Watch your back on the roads, {you}.", "*to their men, loud enough to hear* Remember that face.", "Next time we meet, it will not be words.", "*spits in the dust* Go."],
+        "remembersGood": ["Go well. And thank you, still, for {kindness}.", "*a nod* I haven't forgotten {kindness}. Fair roads."],
+        "remembersBad": ["Go. And remember that I remember {grudge}.", "*turning away* {grudge}. I think of it every time I see you."]
+    },
+
+    "matchYes": ["*takes your hand in both of theirs* Then let it be. Blood binds better than words.", "*a long look, then a nod* Agreed. Our children will wed.", "*breaks into a smile* A match! The bards will make a song of it.", "*gravely* Done. I will tell {seat} to make ready."],
+
+    "followUps": {
+        "settle": { "icon": "⚖️", "label": "What would settle it between us?" },
+        "loan": { "icon": "💰", "label": "If coin is short, I might help." },
+        "speak": { "icon": "👑", "label": "I could say a word for you at court." },
+        "buyEstate": { "icon": "🌾", "label": "Would land of mine tempt you?" },
+        "match": { "icon": "💍", "label": "Might our children make a match?" },
+        "against": { "icon": "🗡️", "label": "Would you have me act against them?" }
+    },
+
+    "settle": {
+        "blood": ["*a long, hard look* Blood was spilled. Blood has a price.", "*very quietly* There is a price for what you did. Old law. Gold.", "What you did to my people is not unsaid with words.", "*stony* Pay for it. As our grandfathers did."],
+        "words": ["Words did it. Words can mend it, if you have the stomach.", "*arms folded* Unsay it. Before my people, as you said it before them.", "Take it back, {you}. Publicly.", "An insult in public wants an apology in public."],
+        "want": ["*considers* There is something I need. Help me with it and we'll see.", "Do me a turn, and much is forgotten.", "*shrewdly* I can think of a way you could make it up to me.", "Everything has a price. Here is mine."],
+        "enemy": ["*leans close* There is a House that has wronged us both.", "Help me against my enemy and we are square.", "{other} have earned what's coming. Be the one who brings it.", "*smiles thinly* Strike {other} for me, and I forget a great deal."],
+        "steel": ["Words will not settle this. Steel will.", "*a hand on the hilt* There is one way.", "Let us end it the old way, before witnesses.", "First blood, and it is finished."],
+        "nothing": ["*shrugs* Nothing you could give. Time, perhaps.", "Settle it? There is nothing to settle that gold or words can reach.", "Leave it be a while. That's all.", "*shakes the head* Not today. Perhaps not this year."],
+        "nothingWarm": ["Settle what? We are well enough, you and I.", "*laughs* There is nothing between us that needs settling.", "Keep doing as you've done, {you}. That settles it.", "Nothing. Truly. We are at peace, or near it."]
     },
 
     "topics": {
         "business": {
-            "trade": "I'm carrying {good} to {place}. Prices there are a scandal, which is to say: good for me.",
-            "buying": "I'm bound for {place} to buy {good}. Don't you dare get there first.",
-            "court": "I'm for court at {place}. One must be seen, or one is forgotten.",
-            "shadow": "*evasively* I have business in {place}. Private business.",
-            "home": "Home to {seat}. My bed, my dogs, my own roof.",
-            "invest": "There's land for sale near {place}. Good land. Mine, soon.",
-            "waylay": "*a hard look* Looking for someone.",
-            "none": "Deciding where to go next. The roads are long."
+            "trade": {
+                "any": ["I'm carrying {good} to {place}. Prices there are a scandal, which is to say: good for me.", "{good}, bound for {place}. If the weather holds, a fat week.", "Selling {good} in {place}. The carts are behind me; mind your horse.", "Trade. {good} to {place}. You'll not undercut me there, I hope."],
+                "brisk": ["{good} to {place}. Bought for a song, selling for a hymn.", "*pats a ledger* {good}, {place}, a third over cost. That is what brings me."],
+                "!hostile": ["*curtly* Trade. Mine. Stay out of it.", "{good}. {place}. And no, I won't tell you the price.", "My business is my own. Keep off my road.", "*a cold look* I'm going where you're not."]
+            },
+            "buying": {
+                "any": ["I'm bound for {place} to buy {good}. Don't you dare get there first.", "{place}. There's {good} there going cheap, they say.", "Buying {good} in {place}. My factor wrote that it's a glut.", "To {place}, for {good}. I mean to empty their stalls."],
+                "!hostile": ["*grimly* Buying. Where, is my affair.", "{place}. Don't follow me.", "*eyes narrow* You'd like to know, wouldn't you?", "Shopping. Leave it at that."]
+            },
+            "court": {
+                "any": ["I'm for court at {place}. One must be seen, or one is forgotten.", "Court, at {place}. A new cloak, a sore back, and smiles all day.", "{place}, to pay my respects. And to remind them I exist.", "To court at {place}. Someone has to keep an eye on the crown."],
+                "silken": ["Court, darling. {place}. Where else does one go?", "*brightly* {place}! The gossip is better than the wine."],
+                "!hostile": ["Court. Where my words carry further than yours.", "*smiling coldly* To court, at {place}. We'll talk about you, I expect.", "{place}. Business with the crown. None of yours.", "Court. Pray I don't mention your name."]
+            },
+            "shadow": {
+                "any": ["*evasively* I have business in {place}. Private business.", "{place}. Some matters there want my eye.", "*vaguely* Oh, here and there. {place}, mostly.", "Things to see to in {place}. Dull things."],
+                "soft": ["*smiles* I go where I'm needed. {place}, today.", "*says nothing for a breath, then* {place}. Visiting friends."]
+            },
+            "home": {
+                "any": ["Home to {seat}. My bed, my dogs, my own roof.", "{seat}. I've been away too long.", "Home. There's a roof at {seat} that wants mending.", "Back to {seat}. The steward's letters grow shrill."],
+                "plain": ["Home to {seat}, and my own fire, and my own bad beer.", "*grins* {seat}. I miss the dogs more than the people."]
+            },
+            "invest": {
+                "any": ["There's land for sale near {place}. Good land. Mine, soon.", "{place}. Acres for sale, and I have the coin.", "Riding to look over an estate near {place}.", "Land near {place}. Don't bid against me."],
+                "!hostile": ["Land. Don't trouble yourself where.", "*cold* Buying land. Not from you, and not near you.", "Investing. Mind your own coin.", "Business. The kind you'd ruin if you knew."]
+            },
+            "waylay": ["*a hard look* Looking for someone.", "*the retinue shifts* Hunting.", "*smiles without warmth* Oh, I think you know.", "*softly* I was riding to find you. And here you are."],
+            "law": ["To the court of law. You'll hear about it, I expect.", "*thin smile* I have a suit to bring. Against you, as it happens.", "Law, {you}. The judges will settle what we couldn't.", "To the assizes. Bring a good advocate."],
+            "none": ["Deciding where to go next. The roads are long.", "Nowhere in particular. A rare thing.", "*shrugs* Thinking. Planning. Riding.", "I haven't decided. Perhaps {seat}, perhaps not."]
         },
         "ambition": {
-            "wealth": "I mean to see {myHouse} rich again, as rich as my grandfather's day. Richer.",
-            "land": "Land is the only wealth that stays. I want more of it.",
-            "favour": "A House without a crown's ear is a House no one remembers. I will be heard at court.",
-            "revenge": "*looks straight at you* I have one ambition left, {you}. You know what it is."
+            "wealth": ["I mean to see {myHouse} rich again, as rich as my grandfather's day. Richer.", "Gold, {you}. A full treasury is the only friend that doesn't lie.", "I want {myHouse}'s coffers full before I die. Full to the lid.", "Money. I'm honest about it, at least."],
+            "land": ["Land is the only wealth that stays. I want more of it.", "Acres, {you}. I mean to leave my {child} more land than I was left.", "Every year a new field. That is my aim.", "I want land. Good land, with tenants who pay."],
+            "favour": ["A House without a crown's ear is a House no one remembers. I will be heard at court.", "I want to stand at the crown's right hand. Is that so strange?", "The court, {you}. I mean to matter there.", "Favour. Without it, a House withers."],
+            "revenge": ["*looks straight at you* I have one ambition left, {you}. You know what it is.", "*very calmly* To see you brought low. That is all.", "*quietly* My aim? It is standing in front of me.", "I want what you owe me. All of it."]
         },
-        "noNews": "Nothing worth telling. The roads, the weather, the price of bread.",
-        "familyNone": "I have no wife, no children. Only the House.",
-        "heirLine": "{child} will have it all after me. Pray the gods give them better sense than I had.",
-        "askYours": "And your {child}? I hear they are coming along.",
+        "noNews": ["Nothing worth telling. The roads, the weather, the price of bread.", "Quiet weeks. I've done nothing worth a song.", "News? None. Which is good news, they say.", "Nothing much. My horse threw a shoe. That's the whole of it."],
+        "familyNone": ["I have no wife, no children. Only the House.", "No spouse, no heirs. The House is my child.", "I am alone. The House is enough, most days.", "No family. Cousins, somewhere. They wait for me to die."],
+        "heirLine": ["{child} will have it all after me. Pray the gods give them better sense than I had.", "{child} is my heir. Sharp, and stubborn. Like me.", "{child} takes after my {parent}, they say. Good.", "When I'm gone, {child} holds {myHouse}. I sleep easier knowing it."],
+        "askYours": ["And your {child}? I hear they are coming along.", "How is your {child}? Growing tall, I'd guess.", "Your {child} — I heard something of them at court. Well, mostly.", "And {child}? Children are the only things that matter, in the end."],
+        "family": {
+            "spouse": ["{spouse}, my {spouseWord}, keeps well.", "{spouse} keeps well, thank you. My {spouseWord} is the better half of {myHouse}.", "My {spouseWord}, {spouse}, is at {seat}, ruling it better than I do.", "{spouse} is well. My {spouseWord} sends no greetings; we didn't know we'd see you."],
+            "alone": ["I am alone now.", "My {spouseWord} is gone. I am alone now.", "There's no one at my side these days.", "I rule {seat} alone."],
+            "children": ["My children: {kids}.", "{kids}. My children, the gods keep them.", "The children: {kids}. Loud, all of them.", "My brood: {kids}."]
+        },
         "you": {
-            "warm": "I think you are better than your House's name, {you}. I didn't always.",
-            "civil": "I think you are a rival. Nothing personal. Mostly.",
-            "cold": "I think you have done {myHouse} more harm than you know.",
-            "hostile": "I think about you more than I think about my own children. That should tell you."
+            "warm": ["I think you are better than your House's name, {you}. I didn't always.", "I like you, {you}. I would not say so at court.", "I think you are one of the few honest folk on these roads.", "I think, if we were not rivals, we'd be friends. Perhaps we are anyway."],
+            "civil": ["I think you are a rival. Nothing personal. Mostly.", "I think you're ambitious. So am I. It makes us awkward company.", "I don't think of you much, {you}. Is that honest enough?", "I think you could be worse. You could be better."],
+            "cold": ["I think you have done {myHouse} more harm than you know.", "I think you are a problem I have not yet solved.", "I think the roads would be pleasanter without you on them.", "I think you'd sell my House for a song if you could."],
+            "hostile": ["I think about you more than I think about my own children. That should tell you.", "*very quietly* I think you'll die badly, {you}.", "I think of you when I sharpen my sword.", "What do I think? I think you know."]
         },
-        "reasons": "Shall I tell you why? {reasons}.",
-        "reasonsGood": "I have not forgotten {reasons}.",
-        "butGood": "Though I grant you {reasons}.",
-        "butBad": "But I have not forgotten {reasons}, either.",
+        "reasons": ["Shall I tell you why? {reasons}.", "You want reasons? {reasons}.", "Why? {reasons}. That's why.", "I'll tell you why. {reasons}."],
+        "reasonsGood": ["I have not forgotten {reasons}.", "There is {reasons}. I remember that.", "I keep {reasons} in mind.", "Because of {reasons}, mostly."],
+        "butGood": ["Though I grant you {reasons}.", "I'll give you {reasons}, though.", "There was {reasons}, I know. It weighs a little.", "Still. There was {reasons}."],
+        "butBad": ["But I have not forgotten {reasons}, either.", "But there's {reasons}. That still rankles.", "Though {reasons} still sits ill with me.", "Mind, there's still {reasons}."],
         "otherHouse": {
-            "ally": "{other}? Family, now, near enough. Speak ill of them and you speak ill of me.",
-            "friend": "{other} are decent people. We understand one another.",
-            "neutral": "{other}? I don't think about them much.",
-            "cold": "{other} have been getting above themselves.",
-            "enemy": "{other} are snakes. I'd sooner deal with you than with them, and that's saying something."
+            "ally": ["{other}? Family, now, near enough. Speak ill of them and you speak ill of me.", "{other} are our friends. Our oldest.", "*warmly* {other}. I'd ride for them, and they for me.", "We are close with {other}. Remember it."],
+            "friend": ["{other} are decent people. We understand one another.", "{other}? Good folk. Honest in trade, mostly.", "I like {other}. Their head keeps a good table.", "{other} and we get on well enough."],
+            "neutral": ["{other}? I don't think about them much.", "{other}. Neither friend nor foe.", "*shrugs* {other} keep to themselves, and so do we.", "{other}? A House like any other."],
+            "cold": ["{other} have been getting above themselves.", "{other} want watching.", "*mouth tightens* {other}. Don't mention them at {seat}.", "{other} have been a thorn this year."],
+            "enemy": ["{other} are snakes. I'd sooner deal with you than with them, and that's saying something.", "*spits* {other}. One day.", "{other} would knife their own mothers for a market stall.", "Don't speak to me of {other}. I'll lose my temper."]
+        },
+        "passion": {
+            "falconry": ["My falcon took a heron on the wing last week. You should have seen it stoop.", "Falconry. There's nothing like the moment the hood comes off.", "*strokes the jesses at the belt* My tiercel is moulting. I'm lost without him.", "I've a new eyas from the north cliffs. Wild as fire."],
+            "hunting": ["There is a boar in the woods above {seat} that has killed two of my hounds. I mean to have him.", "The hunt. A good horse, good hounds, a long day.", "I took a stag of twelve points in the autumn. The antlers are over my hearth.", "*grins* Hunting. It's the only time my steward can't find me."],
+            "verse": ["I have been writing verses. Badly, my wife says. She is right.", "Verse. I'm working on a lay about my grandfather. It runs long.", "*a little shy* I write. Rhymes, mostly. Don't tell anyone.", "I've a book of verse from the south. Better than mine."],
+            "dice": ["I lost forty gold at dice last night to a tanner. A tanner!", "Dice. I'm owed a fortune by men who'll never pay.", "*rattles a pair of bones in a pouch* Fancy a throw?", "Dice. Luck's the only honest lord."],
+            "horses": ["I have a grey mare out of the southern studs. Fastest thing on four legs between here and the sea.", "Horses. I breed them at {seat}. The best in the realm.", "My stallion's sired six foals this spring.", "*pats the horse's neck* This one? Nothing. Wait till you see my grey."],
+            "faith": ["I have endowed a chapel at {seat}. A man should think of his soul.", "Prayer. More of it, these days. Age does that.", "I've a relic coming from the south. A finger-bone. Very holy.", "The faith. It's a comfort, on long roads."],
+            "chess": ["Do you play chess? No? A pity. You would understand me better.", "Chess. I've a board of ivory and jet at {seat}.", "*smiles* I play by letter with a bishop. He's winning.", "Chess, {you}. Every game is a little war with no widows."],
+            "building": ["I am raising a new hall at {seat}. Oak beams, a gallery for the musicians.", "Building. The masons are robbing me blind, but the tower rises.", "I've a new bridge going up near {seat}. Stone, not timber.", "*pleased* Building. A House should leave stones behind it."],
+            "the_sea": ["I would sooner be on a deck than in a saddle. The sea is honest.", "The sea. I keep a cog at the coast and sail when I can.", "*squints at the horizon* I miss salt air.", "Sailing. Out past the headland, with nothing but wind."],
+            "books": ["I bought a chronicle of the old kings from a monk. Half of it is lies, the best half.", "Books. I've forty now. A library, nearly.", "*taps a satchel* A herbal. Copied by hand. Cost me a horse.", "Reading. It keeps the mind sharper than the sword."]
         }
     },
 
     "offers": {
         "bloodPrice": {
-            "pitch": "*looks at you a long while* There is a way to end the worst of this. {gold} gold, a blood price, paid now. And I call off my men for {days} days.",
-            "accept": "*takes the purse* It is done. For {days} days, {myHouse} keeps its blades sheathed. You have my word.",
-            "decline": "Then we go on as we are."
+            "pitch": ["*looks at you a long while* There is a way to end the worst of this. {gold} gold, a blood price, paid now. And I call off my men for {days} days.", "*flatly* {gold} gold. The old price for old wrongs. Pay it, and my men keep their blades sheathed for {days} days.", "Blood price, {you}. {gold} gold, and {days} days of peace from {myHouse}.", "*after a silence* {gold}. In gold, today. Then {days} days without a knife from me."],
+            "accept": ["*takes the purse* It is done. For {days} days, {myHouse} keeps its blades sheathed. You have my word.", "*hands the purse to a steward* Paid. My word on the truce.", "*nods once* So. {days} days. Keep your side and I'll keep mine.", "*the retinue relaxes* Done. The old law is satisfied, for now."],
+            "decline": ["Then we go on as we are.", "*shrugs* Your choice. Your risk.", "Then nothing has changed.", "*coldly* I offered. Remember that."]
         },
         "loan": {
-            "pitch": "*lowers the voice* I am short of coin this season. Lend me {gold} gold, and I'll repay {owed} in {days} days.",
-            "accept": "*clasps your forearm* I'll not forget this. {days} days.",
-            "decline": "*stiffly* Of course. Forget I asked."
+            "pitch": ["*lowers the voice* I am short of coin this season. Lend me {gold} gold, and I'll repay {owed} in {days} days.", "A loan, {you}. {gold} gold now, {owed} back in {days} days. Fair interest.", "*awkwardly* {gold} gold would see me through. I'd pay {owed}, in {days} days.", "I need {gold}. You'll have {owed} back before {days} days are out."],
+            "accept": ["*clasps your forearm* I'll not forget this. {days} days.", "*relieved* Thank you. {owed} in {days} days, my word.", "*counting it* Good. You'll be repaid.", "That's a weight off. {days} days, then."],
+            "decline": ["*stiffly* Of course. Forget I asked.", "*a tight smile* Naturally.", "I'll find it elsewhere.", "*colouring* No matter."]
         },
         "speak": {
-            "pitch": "The court of {realm} listens to you. Speak for me there. It will cost you a little of their good opinion, and earn you a great deal of mine.",
-            "accept": "*genuinely moved* That's a real kindness. I won't forget it.",
-            "decline": "I see. Your own name first. As it should be, I suppose."
+            "pitch": ["The court of {realm} listens to you. Speak for me there. It will cost you a little of their good opinion, and earn you a great deal of mine.", "A word from you at {realm}'s court would open doors for me. Will you say it?", "*hesitant* {realm}'s court trusts you. Put my name in their ear.", "Speak for {myHouse} at {realm}. I'll owe you for it."],
+            "accept": ["*genuinely moved* That's a real kindness. I won't forget it.", "*surprised* You'll do it? Then I'm in your debt.", "Thank you. Truly.", "*bows, lower than they need to* Gracious of you."],
+            "decline": ["I see. Your own name first. As it should be, I suppose.", "*cooling* Of course.", "No. I understand. I don't like it, but I understand.", "Then I'll make my own way at court."]
         },
         "buyEstate": {
-            "pitch": "You hold {estate}, near {place}. I'll give you {gold} gold for it. More than it's worth.",
-            "accept": "*shakes your hand* Good land. A good bargain for both of us.",
-            "decline": "Your loss. The offer won't come again soon."
+            "pitch": ["You hold {estate}, near {place}. I'll give you {gold} gold for it. More than it's worth.", "{estate}. Sell it to me: {gold} gold, today.", "*casually* That estate of yours, {estate}. {gold} gold. Think on it.", "I want {estate}. {gold} gold, which you know is generous."],
+            "accept": ["*shakes your hand* Good land. A good bargain for both of us.", "*pleased* Done. The deed to my steward, then.", "{estate} is mine. You won't regret it. Well, perhaps.", "*grinning* A fair trade."],
+            "decline": ["Your loss. The offer won't come again soon.", "*shrugs* Keep it, then.", "Pity. I'd have treated it well.", "As you like. Land changes hands sooner or later."]
         },
         "match": {
-            "pitch": "My {theirChild} is of an age, and so is your {yourChild}. Let them wed. I'll waive the dowry. Blood binds better than words.",
-            "accept": "*embraces you, to everyone's surprise* Then we are kin, or near it!",
-            "decline": "*hurt, then hiding it* As you like."
+            "pitch": ["My {theirChild} is of an age, and so is your {yourChild}. Let them wed. I'll waive the dowry. Blood binds better than words.", "{theirChild} and your {yourChild}. A match, no dowry. What say you?", "*earnestly* Wed your {yourChild} to my {theirChild}. No dowry asked.", "Let our children end this. {theirChild} for your {yourChild}, and no gold changes hands."],
+            "accept": ["*embraces you, to everyone's surprise* Then we are kin, or near it!", "*beaming* A wedding! {seat} will dance for a week.", "*gravely* Done. Our blood together.", "*claps their hands* Good! I'll send word home."],
+            "decline": ["*hurt, then hiding it* As you like.", "*cool* Your {yourChild} is too good for mine, then.", "*shrugs* Another time, perhaps.", "I see. Well."]
         },
         "against": {
-            "pitch": "{other} wrong us both. Shame their lord to their face, or fall on their retinue. Do that, and our quarrel is all but done.",
-            "accept": "*a slow smile* Good. I'll hear of it, wherever I am.",
-            "decline": "Then you're no use to me in that."
+            "pitch": ["{other} wrong us both. Shame their lord to their face, or fall on their retinue. Do that, and our quarrel is all but done.", "*low* Humble {other}. Insult their head before witnesses, or strike their retinue. Then we are friends.", "{other} have it coming. Be the one who gives it to them, and I'll forget much.", "Do this for me: shame {other}, or bloody them. Our feud cools the day I hear of it."],
+            "accept": ["*a slow smile* Good. I'll hear of it, wherever I am.", "*grim pleasure* Then go. I'll be listening.", "Excellent. Don't keep me waiting.", "*nods* Do it well."],
+            "decline": ["Then you're no use to me in that.", "*disappointed* Pity.", "Hm. I'd thought you braver.", "Then keep to your own quarrels."]
+        },
+        "apology": {
+            "pitch": ["*arms folded* Unsay it. Here, before my people, as you said it before them.", "An apology, {you}, on your knee if you like, in front of my retinue. Then we'll talk.", "*cold* Words before witnesses. Take them back the same way.", "Humble yourself before my men, as you humbled me."],
+            "accept": ["*a long breath* …Accepted. That took something.", "*nods slowly* Well said. I'll hold you to it.", "*to the retinue* You heard. It's unsaid.", "*the hard face eases* Good. Let us leave it there."],
+            "decline": ["*contemptuously* I thought not.", "Then nothing's mended.", "*shrugs* Your pride, your choice.", "Then the words stand."]
         },
         "duel": {
-            "pitch": "*draws the sword halfway* Enough words. Let us settle this with steel, first blood. Here, now, before both our people.",
-            "decline": "*sheathes the blade with contempt* I thought as much."
+            "pitch": ["*draws the sword halfway* Enough words. Let us settle this with steel, first blood. Here, now, before both our people.", "*throws down a glove* First blood. Before witnesses.", "*steps down from the horse* Draw. First blood ends it.", "There is one cure for this. Steel. First blood."],
+            "accept": ["*the circle of retainers widens*", "*a slow smile* Gladly.", "*salutes with the blade*", "*the retinue steps back to make room*"],
+            "decline": ["*sheathes the blade with contempt* I thought as much.", "*laughs* Coward.", "*to the crowd* You saw. They refused.", "*spits* So that's what you are."]
         }
     }
 }

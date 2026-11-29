@@ -66,7 +66,6 @@ import { Technology } from './technology.js';
 import { MarketDynamics } from './marketDynamics.js';
 import { LossBook } from './lossBook.js';
 import { Ledger } from './ledger.js';
-import { MoneySupply } from '../world/moneySupply.js';
 
 const _num = (v, d = 0) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
 const _obj = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : null);
@@ -270,27 +269,27 @@ export const Underwriting = {
 
     /**
      * The capital of a guild that was there before the game began, on the world's
-     * first day: part of the world's opening coin, as the towns' first purses are
-     * (Economy.initSettlement), not drawn out of them — raised from the realm's
-     * towns, the capital alone paid about 30% of its purse on day one, and the
-     * rival houses' capital as much again. Booked as opening coin
-     * (MoneySupply.leak 'endowment'), so the census closes from before it. Not at
-     * the opening, or in a realm that keeps no coin yet (the dawn): null.
+     * first day: put up by the realm's merchants out of all its towns' purses, each
+     * in proportion to what it holds and none more than a quarter of it (so the
+     * capital alone isn't drained on day one). → what was raised; null when not at
+     * the opening, or in a realm that keeps no coin yet (the dawn).
      */
     _openingCapital(world, s, want) {
         if (!(want > 0) || !(_day(world) <= OPENING_DAY)) return null;
         const k = _kingdom(world, s.kingdom);
         const towns = k && k.isAlive !== false ? Economy.realmTowns(k, world).map(t => t.settlement) : [];
         if (!towns.length) towns.push(s);
-        let coin = 0;
+        const list = [];
         for (const t of towns) {
             if (!t.economy && !t.inKind && _num(t.population) > 0) Economy.initSettlement(t);
-            coin += _num(Economy.townPurse(t));
+            const have = _num(Economy.townPurse(t));
+            if (have > 0) list.push({ settlement: t, weight: have });
         }
-        if (!(coin > 0)) return null;
-        const a = _r2(want);
-        MoneySupply.leak(world, a, 'endowment');
-        return a;
+        if (!list.length) return null;
+        // (drawn out of the purses in proportion to what each holds, none giving more than a
+        // quarter of it, so no single town is emptied: the capital is real coin, not new coin)
+        const raised = _r2(_num(Economy.drawTowns(list, want, 0.25).paid));
+        return raised > 0 ? raised : null;
     },
 
     /**
@@ -847,6 +846,10 @@ export const Underwriting = {
             cover.lastBilled = day;
             if (due <= 0) continue;
             const uw = Underwriting.underwriter(player, cover.uwId);
+            // (who takes the premium: the underwriter's capital, else the nearest town's purse;
+            // with neither there is no one to pay — none is charged today, nothing vanishes)
+            const town = uw && uw.ref ? null : Economy.nearestPurse(world, player.q, player.r);
+            if (!(uw && uw.ref) && !town) continue;
             if (_num(player.gold) >= due) {
                 player.gold -= due;
                 Ledger.record(player, 'insurance', -due);
@@ -856,7 +859,7 @@ export const Underwriting = {
                 Underwriting._kindStat(st, kind, 'premium', due);
                 out.premium = _r2(out.premium + due);
                 if (uw && uw.ref) uw.ref.capital = _r2(_num(uw.ref.capital) + due);
-                else if (!Economy.payNearest(world, player.q, player.r, due)) MoneySupply.leak(world, -due, 'insurance');
+                else Economy.payTown(town, due);
             } else if (++cover.unpaid >= _num(Underwriting.config().unpaidDays, 3)) {
                 delete st.covers[kind];
                 out.notices.push({ icon: '🛡️', title: 'Cover Lapsed', text: `Your ${Underwriting.kind(kind).name.toLowerCase()} cover lapsed: the premiums went unpaid.`, type: 'warning' });

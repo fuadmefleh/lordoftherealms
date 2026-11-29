@@ -8,7 +8,7 @@
             "icon": "🧭",
             "title": "Scout the land",
             "why": "The map is dark until you walk it. Every hex you uncover shows roads, towns, resources and danger. The open road is where bands rob travellers: make for a town first.",
-            "how": "Click a town near you on the map to walk there: the hexes you cross are uncovered, and inside a town no raider band can fall on you. Uncover two new hexes to finish ‘A New Beginning’ (Quests tab).",
+            "how": "Right-click a town near you on the map to walk there: the hexes you cross are uncovered, and inside a town no raider band can fall on you. Uncover two new hexes to finish ‘A New Beginning’ (Quests tab).",
             "go": { "panel": "map", "label": "Show the nearest town" },
             "reward": { "gold": 15 }
         },
@@ -112,7 +112,7 @@
         {
             "id": "scout", "check": "starterQuest", "icon": "🧭", "title": "Scout the land",
             "why": "Good ground is near fresh water: a river, a lake, the shore. Fertile plains feed more mouths than forest or hills.",
-            "how": "Click a hex next to you on the map to walk there; your clan follows. Uncover two new hexes to finish ‘A New Beginning’.",
+            "how": "Right-click a hex next to you on the map to walk there; your clan follows. Uncover two new hexes to finish ‘A New Beginning’.",
             "go": { "panel": "quests", "label": "Open Quests" },
             "reward": { "gold": 15 }
         },

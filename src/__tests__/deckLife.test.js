@@ -244,8 +244,11 @@ describe('events on deck', () => {
         expect(Ships.getVoyageEvent('whales')).toBeTruthy();
     });
 
-    it('pirates met on deck wait to be fought hand to hand; the fight settles by the event\'s own outcomes', () => {
+    it('pirates met on deck wait to be fought hand to hand; the fight settles by the event\'s own outcomes', async () => {
         const { w, s, p } = underWay();
+        // (the win's gold is coin that went down in these waters: some lies here — systems/seaWrecks.js)
+        const { SeaWrecks } = await import('../systems/seaWrecks.js');
+        SeaWrecks.sinkCoin(w, s.q, s.r, 1000);
         pend(s, 'sighted_sail', w);
         // run, and she is faster (force the chance to fail): pirates
         const ev = Ships.getVoyageEvent('sighted_sail');
@@ -365,8 +368,10 @@ describe('the deck scene (ui/innerMapDeck.js)', () => {
         expect(InnerMapDeck.onVoyageDay(game, { log: [], notable: false })).toBe(true);
     });
 
-    it('boarders fought on deck: a pirate hull alongside, the fight to its end, the event\'s outcome', () => {
+    it('boarders fought on deck: a pirate hull alongside, the fight to its end, the event\'s outcome', async () => {
         const { game, s, p, w } = sceneGame('galleon');
+        const { SeaWrecks } = await import('../systems/seaWrecks.js');
+        SeaWrecks.sinkCoin(w, s.q, s.r, 1000);
         s.voyage.boarding = { enemy: 12, fight: { pirates: true, win: { text: 'Driven off.', gold: [50, 50] }, lose: { text: 'Taken.', hull: 5 } }, eventId: 'sighted_sail', icon: '⛵', title: 'Sail Ho!' };
         InnerMapDeck._startBoarding(game, true);
         const f = InnerMapDeck._fight;
@@ -489,10 +494,13 @@ describe('the deck on the inner map', () => {
     it('lays a pirate ship alongside and sends boarders over the rail facing it; clears it after', () => {
         const { s } = goAboard('brig');
         InnerMap._manDeck(DeckLife.roster(s));
-        const pir = InnerMap._layPirateHull('hull_sloop');
+        // (she is a real band's hull: whose, written on her — breaking her up takes it from them, ui/game/gameLoop.js)
+        const pir = InnerMap._layPirateHull('hull_sloop', { band: 'cap_1' });
         expect(pir).toBeTruthy();
         const o = InnerMap.tiles[pir.r][pir.q].customObject;
         expect(o.pirateShip).toBe(true);
+        expect(o.band).toBe('cap_1');
+        expect(o.realm).toBe(null);
         const party = DeckLife.boardingParty({ enemy: 20 });
         const boarders = InnerMap._spawnBoarders(party.names.map(name => ({ name, hp: party.hp })));
         expect(boarders.length).toBe(party.count);

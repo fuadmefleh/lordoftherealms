@@ -248,6 +248,8 @@ export const VillageFounding = {
     travel(unit, world, player = null) {
         const ex = unit.expedition;
         if (!ex) return;
+        // (word sent to a town afar: the party gathers there before it sets out — systems/founding.js)
+        if (_num(ex.waitDays, 0) > 0) { ex.waitDays = _num(ex.waitDays, 0) - 1; return; }
         ex.daysOut = (ex.daysOut || 0) + 1;
         const steps = typeof unit.stepsToday === 'function' ? unit.stepsToday(world) : Math.max(1, unit.speed || 1);
         for (let i = 0; i < steps; i++) {
@@ -332,6 +334,11 @@ export const VillageFounding = {
             // (no coin or grain but what the settlers carried: Economy.initSettlement)
             freshPurse: true,
         };
+        // The named households who came (their town's roster: systems/founding.js) — the
+        // village's roster is made of them when it is first reckoned (Townsfolk.seed / attach)
+        if (ex.folk && Array.isArray(ex.folk.ids) && ex.folk.ids.length) {
+            tile.settlement.settlers = { q: ex.folk.q, r: ex.folk.r, ids: ex.folk.ids.slice(), key: ex.folk.key || null, d: world.day || 0, from: ex.sourceName || null };
+        }
         if (typeof world.invalidateSettlements === 'function') world.invalidateSettlements();
         const s = tile.settlement;
         Economy.initSettlement(s, { fresh: true });
@@ -418,6 +425,10 @@ export const VillageFounding = {
         const s = home && home.settlement;
         if (s) {
             s.population = Math.round(_num(s.population, 0) + _num(unit.population, 0));
+            // (the named households who went with them are at home again)
+            const f = s.folk && Array.isArray(s.folk.people) ? s.folk : null;
+            const key = ex.folk && ex.folk.key;
+            if (f && key) for (const p of f.people) if (p && p.away && p.away.settling === key) p.away = null;
             for (const [id, n] of Object.entries(unit.inventory || {})) {
                 if (!(n > 0)) continue;
                 if (id === 'grain' || id === 'food') { Economy.initSettlement(s); s.economy.food = _num(s.economy.food, 0) + n; } else SettlementMarket.add(s, id, n);
@@ -595,6 +606,8 @@ export const VillageFounding = {
             // a barter town's settlers are paid in goods, carried as their purse (world/barter.js)
             purseGoods: o.purseGoods && Object.keys(o.purseGoods).length ? { ...o.purseGoods } : null,
             founder: o.founder || null, bud: !!o.bud, route,
+            folk: o.folk && Array.isArray(o.folk.ids) ? { q: o.folk.q, r: o.folk.r, ids: o.folk.ids.slice(), key: o.folk.key || null } : null,
+            waitDays: Math.max(0, Math.round(_num(o.waitDays, 0))),
             days: Math.max(1, Math.ceil(((route ? route.length : 2) - 1) / speed)),
             setOut: world.day || 0, daysOut: 0,
         };

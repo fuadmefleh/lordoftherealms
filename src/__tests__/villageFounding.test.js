@@ -15,6 +15,7 @@ import { SaveLoad } from '../systems/saveLoad.js';
 import { Economy } from '../world/economy.js';
 import { World } from '../world/world.js';
 import { PlayerActions } from '../player/playerActions.js';
+import { Townsfolk } from '../systems/townsfolk.js';
 
 beforeAll(async () => {
     await loadData();
@@ -160,9 +161,12 @@ describe('founding a village from a town you hold', () => {
             const sites = VillageFounding.bestSites(world, t, { player, maxRange: 10, limit: 1 });
             if (sites.length && t.settlement.population > 400) { tile = t; site = sites[0]; break; }
         }
-        // away from the town it won't send anyone
+        // away from the town, word must be sent ahead: a rider's fare and days of gathering first
         player.q = site.q; player.r = site.r;
-        expect(Founding.source(player, world, tile.q, tile.r).ok).toBe(false);
+        if (tile.settlement.kingdom) player.reputation = { ...(player.reputation || {}), [tile.settlement.kingdom]: 0 };
+        const afar = Founding.source(player, world, tile.q, tile.r);
+        expect(afar.far).toBeTruthy();
+        expect(afar.far.days).toBeGreaterThan(0);
         player.q = tile.q; player.r = tile.r;
         if (tile.settlement.kingdom) player.reputation = { ...(player.reputation || {}), [tile.settlement.kingdom]: 0 };
         const src = Founding.source(player, world, tile.q, tile.r);
@@ -229,6 +233,51 @@ describe('the village over the years', () => {
         expect(town).toBeGreaterThanOrEqual(12);
         expect(budded).toBe(true);
         expect(VillageFounding.state(player).budded).toBeGreaterThan(0);
+    });
+
+    it("a daughter village's settlers are named households of its mother's roster", () => {
+        const game = newGame(9108, { kingdomCount: 4 });
+        const { world, player } = game;
+        const { tile, sites } = holdATown(game);
+        player.allegiance = null;
+        expect(Founding.dispatch(player, world, tile, sites[0], 30, { name: 'Motherfield' }).reason || 'ok').toBe('ok');
+        walk(game, 80);
+        const vt = world.getTile(sites[0].q, sites[0].r);
+        const v = vt.settlement;
+        v.kingdom = null; vt.kingdom = null;
+        v.population = 900;
+        // (the mother village's roster: the households who founded it, and a few more of its own)
+        const mf = Townsfolk.seed(v, world, { q: vt.q, r: vt.r });
+        expect(mf).toBeTruthy();
+        const res0 = Townsfolk.residents(mf).length;
+        const pop0 = v.population;
+        const spy = vi.spyOn(Utils, 'random').mockReturnValue(0.01);
+        try {
+            VillageFounding._bud(world, player, VillageFounding._held(world, player).filter(h => h.tile === vt));
+        } finally { spy.mockRestore(); }
+        const party = world.units.find(u => !u.destroyed && u.expedition && u.expedition.bud && u.expedition.sourceQ === vt.q && u.expedition.sourceR === vt.r);
+        expect(party).toBeTruthy();
+        expect(v.population).toBe(pop0 - party.population);
+        // The world layer moved a head count; the systems' day names who they are
+        expect(Founding.nameBudSettlers(world)).toBe(1);
+        const ids = party.expedition.folk && party.expedition.folk.ids;
+        expect(ids && ids.length).toBeGreaterThan(0);
+        expect(Townsfolk.residents(mf).length).toBe(res0 - ids.length);
+        for (const id of ids) expect(Townsfolk.get(mf, id).away.settling).toBe(party.expedition.folk.key);
+        // (once only)
+        expect(Founding.nameBudSettlers(world)).toBe(0);
+        walk(game, 80);
+        const daughter = world.tiles.flat().find(t => t.settlement && t.settlement.motherTown === v.name && t !== vt);
+        expect(daughter).toBeTruthy();
+        const df = Townsfolk.seed(daughter.settlement, world, { q: daughter.q, r: daughter.r });
+        const here = Townsfolk.residents(df);
+        expect(here.length).toBe(ids.length);
+        for (const p of here) {
+            expect(p.from.town).toBe(v.name);
+            const old = Townsfolk.get(mf, p.from.id);
+            expect(old.away.nid).toBe(p.id);
+            expect(old.first).toBe(p.first);
+        }
     });
 });
 

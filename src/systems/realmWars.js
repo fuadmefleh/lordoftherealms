@@ -26,6 +26,7 @@ import { MoneySupply } from '../world/moneySupply.js';
 import { CrownBooks } from '../world/crownBooks.js';
 import { RealmArms } from '../world/realmArms.js';
 import { Kingdom } from '../world/kingdom.js';
+import { RealmMuster } from '../world/realmMuster.js';
 import { House } from './house.js';
 import { NPCLords } from '../world/npcLords.js';
 import { Technology } from './technology.js';
@@ -70,6 +71,10 @@ const CONFIG = {
     reparationsPerMilitary: 0.2,
     musterPerMan: 1,           // gold a host's muster costs its crown per man (paid into the capital)
     chestPerMan: 2,            // gold a host carries per man, out of the treasury (back when it comes home)
+    foodPerMan: 1,             // victuals a host carries per man, out of its realm's granaries (back when it comes home)
+    hostKeptShare: 0.8,        // of a host home from a strike: rejoin the army...
+    hostDeadShare: 0.1,        // ...fell storming or sacking; the rest go home to the realm's towns
+    brokenHomeShare: 0.3,      // of a host the player breaks: flee home to the realm's towns (the rest fell)
     peaceReputation: -10,      // standing with a realm once a war with it ends (at least)
     // Old wrongs fade: a realm's grudge against the player eases a point at a
     // time, so a war or a slander from a generation ago is not held forever.
@@ -237,9 +242,16 @@ export const RealmWars = {
         const kingdom = world.getKingdom ? world.getKingdom(kingdomId) : null;
         for (const h of war.hosts) {
             const unit = (world.units || []).find(u => u.id === h.id);
-            if (unit) { RealmWars._homeChest(kingdom, unit, h); unit.destroyed = true; }
+            if (unit) { RealmWars._homeChest(kingdom, unit, h, world); unit.destroyed = true; }
+            // (peace: the host marches home under arms — its men are not lost to the realm)
+            if (kingdom && kingdom.isAlive !== false) {
+                kingdom.military = (kingdom.military || 0) + Math.max(0, Math.round(Number(h.strength) || 0));
+                if (h.arms) RealmArms.attach(kingdom, { stock: h.arms }, 1);
+            } else RealmMuster.release(kingdom, world, Math.max(0, Math.round(Number(h.strength) || 0)), { q: h.q, r: h.r });
         }
+        war.hosts = [];
         delete s.wars[kingdomId];
+        RealmWars.bookHosts(player, world);
         s.truces[kingdomId] = world.day + CONFIG.truceDays;
         if (player.reputation) player.reputation[kingdomId] = Math.max(player.reputation[kingdomId] || 0, CONFIG.peaceReputation);
         House.accrueRivalFeud(player, world, kingdomId, -30);
@@ -310,10 +322,17 @@ export const RealmWars = {
      * the war over, beaten and its survivors fled): what is left in the unit's
      * bags back into its crown's treasury. → the coin returned.
      */
-    _homeChest(kingdom, unit, rec = null) {
+    _homeChest(kingdom, unit, rec = null, world = null) {
         const inv = unit && unit.inventory;
         const coin = inv ? Math.max(0, Number(inv.gold) || 0) : 0;
         if (rec) rec.chest = 0;
+        // (with `world`: the victuals it carried back into the granaries it was fed from)
+        const food = inv ? Math.max(0, Math.floor(Number(inv.food) || 0)) : 0;
+        if (world && food > 0) {
+            const towns = RealmMuster.towns(kingdom, world);
+            const near = towns.length ? towns : [RealmMuster.nearestTown(world, unit.q, unit.r)];
+            if (RealmMuster.restock(near, food) > 0) { inv.food = 0; if (rec) rec.food = 0; }
+        }
         // (a fallen crown's host: the bags stay on the unit, paid into the nearest town when it leaves the map)
         if (!kingdom || kingdom.isAlive === false) return 0;
         if (inv) inv.gold = 0;
@@ -337,7 +356,8 @@ export const RealmWars = {
         unit.objectiveR = rec.targetR;
         unit.maxAge = 100000;
         // (its war chest, drawn from the treasury when it marched: rec.chest)
-        unit.inventory = { gold: Math.max(0, Math.floor(Number(rec.chest) || 0)), food: rec.strength };
+        // (its victuals, drawn from its realm's granaries when it marched: rec.food)
+        unit.inventory = { gold: Math.max(0, Math.floor(Number(rec.chest) || 0)), food: Math.max(0, Math.floor(Number(rec.food) || 0)) };
         if (rec.besieging) unit.besieging = rec.besieging;
         // (men sworn to the player never to bear arms against them, marching anyway: player/prisonerFates.js)
         if (rec.oathBreakers > 0) unit.oathBreakers = rec.oathBreakers;
@@ -396,6 +416,8 @@ export const RealmWars = {
         kingdom.military = Math.max(0, (kingdom.military || 0) - strength);
         // The host takes its share of the realm's armoury (and quivers) with it
         const arms = RealmArms.detach(kingdom, strength);
+        // ...and its victuals out of the realm's granaries, each keeping half its stock (world/realmMuster.js)
+        const food = RealmMuster.victual(kingdom, world, Math.round(strength * CONFIG.foodPerMan));
         const rec = {
             id: `wh_${kingdom.id}_${world.day}_${war.hosts.length}`,
             name: `${kingdom.name} War Host`,
@@ -406,6 +428,7 @@ export const RealmWars = {
             arms: arms ? arms.stock : null,
             armed: arms ? arms.armed : 1,
             chest,
+            food,
             // (oath-breakers in its ranks, found out when the player meets it: player/prisonerFates.js)
             ...(oathBreakers > 0 ? { oathBreakers: Math.min(oathBreakers, Math.round(strength * 2 * (Number(O.breakShare) || 0.5))) } : {}),
         };
@@ -438,8 +461,12 @@ export const RealmWars = {
         const war = player.realmWars && player.realmWars.wars && player.realmWars.wars[unit.kingdomId];
         if (!war) return null;
         const before = war.hosts.length;
+        const rec = war.hosts.find(h => h.id === unit.id);
         war.hosts = war.hosts.filter(h => h.id !== unit.id);
         if (war.hosts.length === before) return null;
+        // (broken, not all slain: brokenHomeShare of its men flee home to the realm's towns)
+        const men = Math.max(0, Math.round(Number(rec && rec.strength) || 0));
+        RealmMuster.release(world.getKingdom ? world.getKingdom(unit.kingdomId) : null, world, Math.round(men * CONFIG.brokenHomeShare), { q: unit.q, r: unit.r });
         war.score += CONFIG.scorePerHostDefeated;
         war.hostsDefeated++;
         House.recordPlayerDeed(player, world, 'battleWon', { reason: `broke the ${unit.name}` });
@@ -491,12 +518,17 @@ export const RealmWars = {
             }
         }
         // The host goes home either way (with what is left of its chest).
-        RealmWars._homeChest(kingdom, unit, rec);
+        RealmWars._homeChest(kingdom, unit, rec, world);
         unit.destroyed = true;
         war.hosts = war.hosts.filter(h => h.id !== rec.id);
-        kingdom.military = (kingdom.military || 0) + Math.round(rec.strength * 0.8);
+        // Most rejoin the army, some fell at the walls, the rest go home to the realm's towns
+        const men = Math.max(0, Math.round(rec.strength || 0));
+        const kept = Math.round(men * CONFIG.hostKeptShare);
+        const dead = Math.min(men - kept, Math.round(men * CONFIG.hostDeadShare));
+        kingdom.military = (kingdom.military || 0) + kept;
+        RealmMuster.release(kingdom, world, men - kept - dead, { q: unit.q, r: unit.r });
         // ...and the survivors' arms back into the armoury
-        RealmArms.attach(kingdom, { stock: rec.arms }, 0.8);
+        RealmArms.attach(kingdom, { stock: rec.arms }, CONFIG.hostKeptShare);
         if (lost) {
             war.score += CONFIG.scorePerHoldingLost;
             war.holdingsLost++;
@@ -541,11 +573,12 @@ export const RealmWars = {
             // Dry country on the march: the host thirsts and thins (systems/water.js)
             Water.armyUnitDay(world, unit, rec);
             rec.chest = unit.inventory ? Math.max(0, Math.floor(Number(unit.inventory.gold) || 0)) : 0;
+            rec.food = unit.inventory ? Math.max(0, Math.floor(Number(unit.inventory.food) || 0)) : 0;
             // The player's stakes along the road: the host may turn back (player/prisonerFates.js)
             const I = _pf('impale');
             const dread = WarStakes.dreadAt(world, unit.q, unit.r, Number(I.deterRadius) || 6);
             if (dread > 0 && _pfRoll(world, `turn|${rec.id}|${world.day}`) < (Number(I.turnBack) || 0.35) * dread) {
-                RealmWars._homeChest(kingdom, unit, rec);
+                RealmWars._homeChest(kingdom, unit, rec, world);
                 unit.destroyed = true;
                 war.hosts = war.hosts.filter(h => h.id !== rec.id);
                 kingdom.military = (kingdom.military || 0) + rec.strength;
@@ -556,7 +589,7 @@ export const RealmWars = {
             }
             if (rec.stuckDays >= 8) {
                 // No way through — the host gives up and marches home.
-                RealmWars._homeChest(kingdom, unit, rec);
+                RealmWars._homeChest(kingdom, unit, rec, world);
                 unit.destroyed = true;
                 war.hosts = war.hosts.filter(h => h.id !== rec.id);
                 kingdom.military = (kingdom.military || 0) + rec.strength;

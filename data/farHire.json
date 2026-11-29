@@ -1,0 +1,13 @@
+{
+    "_doc": "Sending for a person of another town (systems/farHire.js; the day's arrivals player/farCalls.js): the nearest towns (any distance, maxHexes 0 = no limit; up to `towns` of them), the seedTowns nearest within seedHexes not yet walked through have their people reckoned so there is someone to ask; up to `candidates` offered, aged minAge..maxAge. The journey costs travelPerHex a hex (at least travelMin), paid into the person's purse, and takes a day per hexesPerDay hexes. On arrival they move to the new town with spouse and children (systems/migration.js). Each order (school, trade, tutor, steward, servant) adds its own wage or inducement, tuned in its own file.",
+    "maxHexes": 0,
+    "towns": 12,
+    "candidates": 8,
+    "minAge": 18,
+    "maxAge": 68,
+    "travelPerHex": 0.4,
+    "travelMin": 3,
+    "hexesPerDay": 4,
+    "seedHexes": 14,
+    "seedTowns": 4
+}

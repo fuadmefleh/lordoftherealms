@@ -690,6 +690,10 @@ export const PenalLabour = {
             if (p.away) p.away = null;
             Townsfolk.slay(folk, p, day, c.kind === 'mines' ? 'the mines' : 'the galleys', world);
             Townsfolk.record(folk, world, day, { k: 'townMemory', x: `${_pname(p)} died at ${c.siteLabel} {when}` });
+        } else if (how === 'freed') {
+            p.away = null;
+            Townsfolk.note(p, day, 'penal', null, `I was let go from ${c.siteLabel} before my term was out, and walked home`);
+            Townsfolk.record(folk, world, day, { k: 'townMemory', x: `${_pname(p)} came home free from ${c.siteLabel} {when}` });
         } else {
             p.away = { d: day, to: 'the hills', escaped: true };
             Townsfolk.note(p, day, 'penal', null, `I broke out of ${c.siteLabel}`);
@@ -700,7 +704,7 @@ export const PenalLabour = {
     _endConvict(world, player, c, how, day, out) {
         const W = PenalLabour.worldState(world);
         const { p, folk } = PenalLabour._release(world, c, how, day);
-        PenalLabour._stat(W.stats, how === 'served' ? 'served' : how === 'died' ? 'died' : 'escaped');
+        PenalLabour._stat(W.stats, how === 'served' || how === 'died' || how === 'freed' ? how : 'escaped');
         const mine = c.by === 'player' || c.by === 'player-crown';
         if (mine && player) {
             const st = PenalLabour.state(player);
@@ -708,12 +712,61 @@ export const PenalLabour = {
             if (how === 'died' && folk && p) NpcMemory.rememberKin(world, { folk, person: p }, { kind: 'died_labour', player });
             const home = _tile(world, c.q, c.r);
             const vars = { name: c.name, town: (home && home.settlement && home.settlement.name) || 'their town', site: c.siteLabel };
-            const text = PenalLabour.line(how === 'served' ? 'returned' : how === 'died' ? 'diedAway' : 'escaped', vars, c.id);
+            const text = how === 'freed'
+                ? (PenalLabour.line('freed', vars, c.id) || `${c.name} is let go from ${c.siteLabel}, with no court here to keep them, and walks home to ${vars.town}.`)
+                : PenalLabour.line(how === 'served' ? 'returned' : how === 'died' ? 'diedAway' : 'escaped', vars, c.id);
             if (text) {
                 PenalLabour._log(player, world, text);
-                if (out && c.by === 'player') out.notices.push({ icon: how === 'served' ? '🚶' : how === 'died' ? '⚰️' : '🏃', title: how === 'served' ? 'A Term Served' : how === 'died' ? 'A Convict Dead' : 'A Convict Escaped', text, type: how === 'served' ? 'info' : 'warning' });
+                if (out && c.by === 'player') out.notices.push({ icon: how === 'served' || how === 'freed' ? '🚶' : how === 'died' ? '⚰️' : '🏃', title: how === 'served' ? 'A Term Served' : how === 'freed' ? 'A Convict Let Go' : how === 'died' ? 'A Convict Dead' : 'A Convict Escaped', text, type: how === 'served' || how === 'freed' ? 'info' : 'warning' });
             }
         }
+    },
+
+    /**
+     * A convict whose site is gone from the player (a mine sold, a ship sold
+     * or seized, a galley disbanded): into the crown's gang of the realm
+     * where it happened (`kidHere`), else of the realm that sentenced them,
+     * where its law keeps convict labour; else let go, and they walk home.
+     * → 'crown' | 'freed'.
+     */
+    _handOver(world, player, c, day, out, kidHere = null) {
+        const kid = [kidHere, c.kid].find(k => k != null && PenalLabour.allowed(world, k, c.kind).ok);
+        if (kid != null) {
+            PenalLabour.worldState(world).crown.push({ ...c, kid, site: `crown:${kid}:${c.kind}`, siteLabel: PenalLabour._siteLabel(world, c.kind, kid), by: 'player-crown' });
+            return 'crown';
+        }
+        PenalLabour._endConvict(world, player, c, 'freed', day, out);
+        return 'freed';
+    },
+
+    /**
+     * The player's ship is gone from them with convicts at her oars: sold or
+     * seized in a port (`how` 'sold' | 'seized' | 'wrecked'), they are
+     * marched off to the crown's gang of the realm that holds the shore, or
+     * let go where no law keeps them; taken at sea by a realm (`how`
+     * 'seized', `kid` that realm), to its gang; taken by rovers (`how`
+     * 'freedAtSea'), struck off the chain to go with them; sunk at sea
+     * (`how` 'lost'), chained to the benches, they drown with her.
+     * → { crown, freed, died, escaped }.
+     */
+    shipGone(world, player, ship, how = 'sold', kid = null) {
+        const res = { crown: 0, freed: 0, died: 0, escaped: 0 };
+        if (!world || !player || !ship) return res;
+        const st = PenalLabour.state(player);
+        const key = `ship:${ship.id}`;
+        const list = st.convicts.filter(c => c.site === key);
+        if (!list.length) return res;
+        const day = _day(world);
+        const t = _tile(world, ship.q, ship.r);
+        const kidHere = kid != null ? kid : t ? (t.kingdom != null ? t.kingdom : (t.settlement && t.settlement.kingdom != null ? t.settlement.kingdom : null)) : null;
+        for (const c of list) {
+            if (how === 'lost') { PenalLabour._endConvict(world, player, c, 'died', day, null); res.died++; continue; }
+            if (how === 'freedAtSea') { PenalLabour._endConvict(world, player, c, 'escaped', day, null); res.escaped++; continue; }
+            res[PenalLabour._handOver(world, player, c, day, null, kidHere)]++;
+        }
+        st.convicts = st.convicts.filter(c => c.site !== key);
+        delete ship.convictOars;
+        return res;
     },
 
     /** The player's own sites: rations, the ships' benches (losses, mutiny, the port), the days' rolls, terms ending. */
@@ -729,12 +782,9 @@ export const PenalLabour = {
         for (const [key, list] of bySite) {
             const so = PenalLabour._siteObj(player, world, key);
             if (!so || so.type === 'crown') {
-                // The mine sold, the ship lost, the galley disbanded: the crown takes them, or (no realm's law) they go free
+                // The mine sold, the ship lost, the galley disbanded: the crown takes them, or (no realm's law) they are let go home
                 for (const c of list) {
-                    if (c.kid != null && PenalLabour.allowed(world, c.kid, c.kind).ok) {
-                        const site = `crown:${c.kid}:${c.kind}`;
-                        PenalLabour.worldState(world).crown.push({ ...c, site, siteLabel: PenalLabour._siteLabel(world, c.kind, c.kid), by: 'player-crown' });
-                    } else PenalLabour._endConvict(world, player, c, 'escaped', day, out);
+                    PenalLabour._handOver(world, player, c, day, out);
                     gone.add(c.id);
                 }
                 continue;

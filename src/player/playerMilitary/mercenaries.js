@@ -4,6 +4,8 @@ import { Utils, Technology, Quests, Kingdom } from './_imports.js';
 import { MercContracts } from '../mercContracts.js';
 import { SocialSkills } from '../../systems/socialSkills.js';
 import { PlayerCoin } from '../playerCoin.js';
+import { Manpower } from '../../systems/manpower.js';
+import { Economy } from '../../world/economy.js';
 
 Object.assign(PlayerMilitary, {
     /**
@@ -237,6 +239,26 @@ Object.assign(PlayerMilitary, {
         }
 
         const companyId = `merc_${Utils.nextId()}_${Math.floor(Utils.random() * 999)}`;
+        // The company's men are sellswords of this town and the towns about it —
+        // out of their head counts (the named off their rosters), not a template's
+        // conjuring. Their savings stay at home (the town's purse); a company the
+        // country cannot fill marches short-handed.
+        const roster = PlayerMilitary._cloneRoster(offer.roster);
+        const wanted = roster.reduce((n, row) => n + Math.max(0, row.count || 0), 0);
+        const part = world ? Manpower.draw(world, tile.q, tile.r, wanted, {
+            radius: 6, share: 0.03, minPop: 100, mode: 'away', tag: companyId,
+            to: offer.name, gender: 'male', day: world.day || 1, minAge: 18, maxAge: 45,
+        }) : null;
+        if (part) {
+            if (!(part.n > 0)) return { success: false, reason: `There are no men to be had about ${tile.settlement.name} to fill ${offer.name}'s ranks.` };
+            if (part.carried > 0 && !Economy.payTown(tile.settlement, part.carried)) Economy.payNearest(world, tile.q, tile.r, part.carried);
+            let short = wanted - part.n;
+            for (let i = roster.length - 1; i >= 0 && short > 0; i--) {
+                const cut = Math.min(short, roster[i].count);
+                roster[i].count -= cut;
+                short -= cut;
+            }
+        }
         const company = {
             id: companyId,
             templateId: offer.templateId,
@@ -249,9 +271,11 @@ Object.assign(PlayerMilitary, {
             dailyWage: offer.dailyWage,
             loyalty: offer.loyalty,
             outbidRisk: offer.outbidRisk,
-            roster: PlayerMilitary._cloneRoster(offer.roster),
+            roster: roster.filter(row => row.count > 0),
             initialHireCost: offer.hireCost,
             lastEvent: 'hired',
+            home: { q: tile.q, r: tile.r, name: tile.settlement.name },
+            men: part ? part.from : null,
         };
 
         if (!Array.isArray(player.army)) player.army = [];
@@ -309,8 +333,84 @@ Object.assign(PlayerMilitary, {
 
         const [company] = player.mercenaryCompanies.splice(index, 1);
         const unitsRemoved = PlayerMilitary._removeMercenaryCompanyUnits(player, companyId);
+        // (paid off, the men march home: on the next day's reckoning, which has the world to hand)
+        PlayerMilitary._mercMenHome(player, null, company, unitsRemoved);
 
         return { success: true, company, unitsRemoved };
+    },
+
+    /**
+     * A company that has lost men in the player's fights fills its ranks out of
+     * its home town and the towns about it (Manpower.draw): the fallen on its
+     * book are buried, the new men come off the towns' head counts (their
+     * savings left at home), as many as can be had. At most once a week. → men taken on
+     */
+    _refillCompany(player, world, company) {
+        if (!world || !company || !company.home || !Array.isArray(company.men)) return 0;
+        const day = world.day || 1;
+        if (day - (company.lastRefill || -1e9) < 7) return 0;
+        const units = (player.army || []).filter(u => u && u.mercenaryCompanyId === company.id);
+        const want = (company.roster || []).reduce((n, row) => n + Math.max(0, row.count || 0), 0);
+        const short = want - units.length;
+        if (!(short > 0)) return 0;
+        company.lastRefill = day;
+        const fell = Math.max(0, Manpower.count(company.men) - units.length);
+        if (fell > 0) Manpower.bury(world, Manpower.split(company.men, fell), `fell in ${company.name}`);
+        const part = Manpower.draw(world, company.home.q, company.home.r, short, {
+            radius: 6, share: 0.03, minPop: 100, mode: 'away', tag: company.id,
+            to: company.name, gender: 'male', day, minAge: 18, maxAge: 45,
+        });
+        if (!(part.n > 0)) return 0;
+        if (part.carried > 0) Economy.payNearest(world, company.home.q, company.home.r, part.carried);
+        Manpower.add(company.men, part);
+        // (the gaps in the ranks, by kind, in the roster's order)
+        let left = part.n;
+        for (const row of company.roster) {
+            const have = units.filter(u => u.type === PlayerMilitary._getMercenaryUnitDefinition(row.type).id).length;
+            for (let k = have; k < row.count && left > 0; k++, left--) player.army.push(PlayerMilitary._mercUnit(row.type, company));
+        }
+        // (every man taken on stands in the ranks: the book and the ranks agree)
+        for (; left > 0 && company.roster.length; left--) player.army.push(PlayerMilitary._mercUnit(company.roster[0].type, company));
+        company.lastEvent = 'refilled';
+        return part.n;
+    },
+
+    /** One soldier of a company, as the player's army carries him. */
+    _mercUnit(type, company) {
+        const definition = PlayerMilitary._getMercenaryUnitDefinition(type);
+        return {
+            type: definition.id,
+            name: definition.name,
+            icon: definition.icon,
+            strength: definition.strength,
+            upkeep: 0,
+            experience: Utils.randInt(10, 35),
+            level: 1,
+            mercenary: true,
+            mercenaryCompanyId: company.id,
+            mercenaryCompanyName: company.name,
+        };
+    },
+
+    /**
+     * A company's men leave the player's service: those still in the ranks
+     * (`alive`) go home to their towns, the rest of its ledger fell in the
+     * player's battles and die on their rosters. Without the world (dismissed
+     * from a menu) they are queued and sent on the next daily reckoning.
+     */
+    _mercMenHome(player, world, company, alive) {
+        if (!company || !Array.isArray(company.men) || !company.men.length) return;
+        if (!world) {
+            if (!Array.isArray(player._mercHomebound)) player._mercHomebound = [];
+            player._mercHomebound.push({ name: company.name, home: company.home || null, men: company.men, alive: Math.max(0, alive || 0) });
+            company.men = [];
+            return;
+        }
+        const men = company.men;
+        const fell = Math.max(0, Manpower.count(men) - Math.max(0, alive || 0));
+        if (fell > 0) Manpower.bury(world, Manpower.split(men, fell), `fell in ${company.name}`);
+        Manpower.home(world, men, { near: company.home || null, from: company.name });
+        company.men = [];
     },
 
     _processMercenaryCompanies(player, world) {
@@ -319,6 +419,10 @@ Object.assign(PlayerMilitary, {
         let wagesPaid = 0;
         // Leadership: companies under a commander they follow lose less loyalty and are harder to buy off (systems/socialSkills.js)
         const steady = player.mercenaryCompanies.length ? Math.max(0, Math.min(0.9, SocialSkills.frac(player, 'leadership', 'loyalty'))) : 0;
+        // Companies paid off from a menu yesterday: their men reach home now
+        if (world && Array.isArray(player._mercHomebound) && player._mercHomebound.length) {
+            for (const q of player._mercHomebound.splice(0)) PlayerMilitary._mercMenHome(player, world, q, q.alive);
+        }
 
         for (let i = player.mercenaryCompanies.length - 1; i >= 0; i--) {
             const company = player.mercenaryCompanies[i];
@@ -339,6 +443,8 @@ Object.assign(PlayerMilitary, {
             if (company.daysRemaining <= 0) {
                 const unitsRemoved = PlayerMilitary._removeMercenaryCompanyUnits(player, company.id);
                 player.mercenaryCompanies.splice(i, 1);
+                // (the contract done, the men go home; the missing fell in the player's fights)
+                PlayerMilitary._mercMenHome(player, world, company, unitsRemoved);
                 events.push({
                     type: 'contract_expired',
                     companyName: company.name,
@@ -356,6 +462,12 @@ Object.assign(PlayerMilitary, {
             if (Utils.random() < switchChance) {
                 const unitsRemoved = PlayerMilitary._removeMercenaryCompanyUnits(player, company.id);
                 player.mercenaryCompanies.splice(i, 1);
+                // (the fallen are dead; the rest ride on under another banner, still away from home)
+                if (Array.isArray(company.men)) {
+                    const fell = Math.max(0, Manpower.count(company.men) - unitsRemoved);
+                    if (world && fell > 0) Manpower.bury(world, Manpower.split(company.men, fell), `fell in ${company.name}`);
+                    company.men = [];
+                }
 
                 let rivalName = 'a rival banner';
                 if (world && Array.isArray(world.kingdoms)) {
@@ -379,6 +491,9 @@ Object.assign(PlayerMilitary, {
                 });
                 continue;
             }
+
+            // A company short of men sends to its home town for more (weekly, while paid)
+            if (paidWage) PlayerMilitary._refillCompany(player, world, company);
 
             if (company.loyalty < 45) {
                 events.push({

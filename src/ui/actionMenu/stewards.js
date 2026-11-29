@@ -80,6 +80,28 @@ Object.assign(ActionMenu, {
                 note: `<span style="color:${c.reference.tone === 'good' ? '#8fd18a' : c.reference.tone === 'warn' ? '#f0b35a' : '#e0846a'};">${esc(c.reference.label)}</span> <span style="color:#9d937c;">· ${Stewards.ambitionLabel(c.ambition)} · loyalty ~${c.loyalty}${c.wage ? ` · ${Utils.formatGold(c.wage)}g a day` : ''}</span>`,
                 act: 'stewardsAct', args: ['appoint', seat.id, c.key], side: 'Appoint ›', tone: 'gold',
             })), 'Candidates');
+            // Sent for from another town (systems/farHire.js): on the way, or who would come
+            const coming = Stewards.coming(player, seat.id);
+            if (coming) {
+                const left = Math.max(0, (coming.arrives || 0) - (world.day || 0));
+                html += rowList([
+                    { icon: '🧳', name: `${esc(coming.name)} is on the way`, desc: `Sent for from ${esc(coming.from.town)} · due ${left ? `in ${left} day${left === 1 ? '' : 's'}` : 'today'} · the seat stays as it is until then`, side: 'coming', tone: 'gold' },
+                    { icon: '✋', name: 'Call it off', desc: 'They stay at home; what was paid is theirs', act: 'stewardsAct', args: ['callOff', seat.id], side: '›', tone: 'bad' },
+                ], 'From afar');
+            } else {
+                const far = Stewards.farCandidates(player, world, seat.id);
+                if (far.length && !list.length) html += lede('🧳 No one here will do. Send for someone from another town: they come with their household and take the office on the day they arrive.');
+                html += rowList(far.map(c => {
+                    const ok = (player.gold || 0) >= c.cost;
+                    return {
+                        icon: '🧳', name: `Send for ${esc(c.name)}`,
+                        desc: `${esc(c.blurb || '')} · ${skills(c)}`,
+                        note: `<span style="color:${c.reference.tone === 'good' ? '#8fd18a' : c.reference.tone === 'warn' ? '#f0b35a' : '#e0846a'};">${esc(c.reference.label)}</span> <span style="color:#9d937c;">· ${Stewards.ambitionLabel(c.ambition)} · loyalty ~${c.loyalty} · then ${Utils.formatGold(c.wage)}g a day</span>`,
+                        off: !ok, why: `The journey and a week's earnest: ${Utils.formatGold(c.cost)}g`,
+                        act: 'stewardsAct', args: ['sendFor', seat.id, c.key], side: price(c.cost, ok),
+                    };
+                }), '🧳 Send for one from afar');
+            }
             html += rowList([back]);
         } else if (view === 'reports') {
             html += lede('The seasons\' dispatches from your stewards. A crooked one\'s account is rosier than the truth.');
@@ -115,7 +137,8 @@ Object.assign(ActionMenu, {
                     act: 'showStewards', args: ['seat', s.id], side: '›', tone: tone(o.loyalty),
                 } : {
                     icon: KIND_ICON[s.kind], name: `${esc(s.place)} <span style="color:#9d937c; font-size:11px;">no ${esc(s.title.toLowerCase())}</span>`,
-                    desc: s.kind === 'holding' ? 'Ungoverned: it drifts while you are away' : 'No one runs it for you',
+                    desc: Stewards.coming(player, s.id) ? `🧳 ${esc(Stewards.coming(player, s.id).name)} is on the way from ${esc(Stewards.coming(player, s.id).from.town)}`
+                        : s.kind === 'holding' ? 'Ungoverned: it drifts while you are away' : 'No one runs it for you',
                     act: 'showStewards', args: ['appoint', s.id], side: 'Appoint ›', tone: 'warn',
                 };
             }), 'Seats');
@@ -140,6 +163,8 @@ Object.assign(ActionMenu, {
         };
         switch (op) {
             case 'appoint': say(Stewards.appoint(player, world, a, b), '🏛️ Appointed'); return ActionMenu.showStewards(game, 'seat', a);
+            case 'sendFor': say(Stewards.sendFor(player, world, a, b), '🧳 Sent for'); return ActionMenu.showStewards(game, 'appoint', a);
+            case 'callOff': say(Stewards.callOff(player, world, a), '✋ Called off', 'info'); return ActionMenu.showStewards(game, 'appoint', a);
             case 'order': say(Stewards.setOrders(player, world, a, b), '📜 Orders'); return ActionMenu.showStewards(game, 'seat', a);
             case 'allowance': {
                 const steps = Stewards.config().allowanceSteps;

@@ -18,8 +18,10 @@
 //   check     base odds + attribute/skill/craft rank, carried items,
 //             companions in the party, earned traits, treasure effects
 //   success / failure outcomes, drawn from the existing systems:
-//     gold (Ledger 'exploration'), items (PlayerInventory.addItem — the slot
-//     cap holds), forage / hunt (player/foraging.js loot tables for the
+//     gold (Ledger 'exploration': a person's out of the nearest town's purse,
+//     any other out of the coin lost in the land, world/lostHoards.js — never
+//     struck from nothing), items (PlayerInventory.addItem — the slot cap
+//     holds; what won't fit lies on the ground there, systems/groundGoods.js), forage / hunt (player/foraging.js loot tables for the
 //     terrain; the trip counts toward the craft rank), health, stamina,
 //     ailment / wound (systems/ailments.js), skills, deeds and traits
 //     (systems/traits.js — companions react to deeds), renown, karma, lore
@@ -44,6 +46,8 @@ import { Traits } from '../systems/traits.js';
 import { Ailments } from '../systems/ailments.js';
 import { Ledger } from '../systems/ledger.js';
 import { PlayerCoin } from './playerCoin.js';
+import { LostHoards } from '../world/lostHoards.js';
+import { GroundGoods } from '../systems/groundGoods.js';
 import { Peoples } from '../systems/peoples.js';
 import { Cartography } from '../systems/cartography.js';
 import { PriceKnowledge } from '../systems/priceKnowledge.js';
@@ -68,6 +72,16 @@ const DEFAULT_CONFIG = {
     leadRadius: 18,
     priceTowns: 2,
     journal: 20,
+    // Encounters (id, or id.choice) whose coin is a person's — a grateful traveller, a buyer
+    // for what you caught or drew, a caravan master, the outlaws' week's take off the roads:
+    // paid out of the nearest town's purse (where it was earned), as far as it holds. All other
+    // coin found in the wilds is coin lost in the land, out of its finite stock (world/lostHoards.js).
+    fromPeople: [
+        'traveler', 'parrot', 'scorpion', 'giant_frog', 'arctic_fox.trap', 'ancient_carving', 'prospector',
+        'ore_deposit', 'cave_bats.guano', 'monument_toppled_colossus.salvage', 'oasis_caravan_rest',
+        'oasis_water_thief', 'hawk.lure', 'wreck_survivor', 'message_bottle.sell', 'abandoned_cart.track',
+        'rockslide', 'castaway', 'leech_swarm', 'rare_orchid', 'bandit_camp', 'bandit_lookout',
+    ],
 };
 
 export const WILDS_STATS = ['strength', 'charisma', 'intelligence', 'faith', 'luck'];
@@ -389,7 +403,7 @@ export const Wilds = {
         const passed = chance === null ? true : Utils.random() < chance;
         const outcome = (passed ? choice.success : choice.failure) || {};
         ctx.hours = 0;
-        lines.push(...Wilds._applyOutcome(player, world, ctx, enc, outcome, { fight: Wilds.isFight(choice) }));
+        lines.push(...Wilds._applyOutcome(player, world, ctx, enc, outcome, { fight: Wilds.isFight(choice), key: `${ctx.id}.${choice.id}` }));
         hours += _num(ctx.hours);
         ctx.hours = 0;
         if (hours > 0) lines.push(`⏳ ${hours} hour${hours === 1 ? '' : 's'} of the day`);
@@ -423,14 +437,35 @@ export const Wilds = {
         return { success: true, passed, chance, text: outcome.text || '', lines, encounter: enc, choice, resolved: resolvedNow, usesLeft, hours };
     },
 
+    /** Is this encounter's coin a person's (CONFIG.fromPeople: the id, or id.choice)? */
+    _fromPeople(key) {
+        if (!key) return false;
+        const list = Wilds.CONFIG.fromPeople || [];
+        return list.includes(key) || list.includes(String(key).split('.')[0]);
+    },
+
+    /**
+     * Coin an encounter gives: a person's out of the nearest town's purse; any
+     * other — a cache, a dead man's purse, old offerings — out of the coin lost
+     * in the land (world/lostHoards.js: lost in play first, then the old world's
+     * finite stock), as far as there is any. → what the player got
+     */
+    _coin(player, world, g, key = null) {
+        if (!world) return PlayerCoin.found(world, player, g, 'wildFinds', 'exploration');
+        if (Wilds._fromPeople(key)) return PlayerCoin.receive(world, player, g, null, 'exploration');
+        const got = LostHoards.takeLoose(world, g);
+        // (booked found by LostHoards; here it only lands in the purse)
+        return got > 0 ? PlayerCoin.receive(world, player, got, { purse: { gold: got } }, 'exploration') : 0;
+    },
+
     _applyOutcome(player, world, ctx, enc, o, opts = {}) {
         const lines = [];
         if (o.gold) {
             const g = Math.round(_roll(o.gold));
             if (g > 0) {
-                // (a cache, a dead man's purse, old offerings: coin in no one's purse, found)
-                PlayerCoin.found(world, player, g, 'wildFinds', 'exploration');
-                lines.push(`+${Utils.formatGold(g)} gold`);
+                const got = Wilds._coin(player, world, g, opts.key);
+                if (got > 0) lines.push(`+${Utils.formatGold(got)} gold`);
+                else lines.push(Wilds._fromPeople(opts.key) ? 'They have no coin to give you.' : 'Someone was here before you: the coin is gone.');
             } else if (g < 0) {
                 const lost = Math.min(_num(player.gold), -g);
                 // (the bandits and pirates who take it spend it in the nearest town)
@@ -444,6 +479,8 @@ export const Wilds = {
         for (const [item, range] of Object.entries(o.items || {})) {
             const qty = Math.max(1, Math.round(_roll(range)));
             const r = PlayerInventory.addItem(player, item, qty);
+            // (what the packs won't take lies where it was found, on the ground — systems/groundGoods.js)
+            if (!r.success && world && ctx && Number.isFinite(ctx.wq)) GroundGoods.leave(world, ctx.wq, ctx.wr, item, qty, { by: 'wilds', byName: (enc && enc.name) || 'the wilds', src: 'wilds' });
             lines.push(r.success ? `+${qty} ${_name(item)}` : `${qty} ${_name(item)} left behind — your packs are full`);
         }
         if (o.forage) lines.push(...Wilds._forage(player, ctx, _roll(o.forage)));

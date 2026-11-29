@@ -8,6 +8,7 @@
 import { ActionMenu } from './_ref.js';
 import { TownPoor } from '../../systems/townPoor.js';
 import { TownHousing } from '../../world/townHousing.js';
+import { TownLand } from '../../world/townLand.js';
 import { Taxation } from '../../systems/marketDynamics.js';
 import { Laws } from '../../systems/laws.js';
 import { CARD, rowList, price } from './uiKit.js';
@@ -58,7 +59,7 @@ export function poorHtml(game, s) {
             html += `<div style="margin-top:3px; color:${hc};">🥖 About ${pct(P.hunger)} of the people go short of bread${P.cut && P.cut.food ? ` (${pct(P.cut.food)} of the town's bread unbought)` : ''}.${P.dead ? ` ${P.dead.toLocaleString()} have died of hunger here.` : ''}</div>`;
         } else if (P.dead) html += `<div style="${NOTE}">${P.dead.toLocaleString()} died of hunger here in leaner days.</div>`;
         const law = s.kingdom != null ? Laws.value(world, s.kingdom, 'poorRelief') : null;
-        html += `<div style="${NOTE} margin-top:4px;">Poor relief: <b>${RELIEF[P.relief] || P.relief}</b>${law && law !== P.relief ? ' (the town\'s own rate)' : ''} · savings put by ${Utils.formatGold(P.sav)}g · ${P.almshouse ? `the almshouse ${P.almshouse.by === 'player' ? 'you endowed ' : ''}` : 'the poor box '}holds <b>${Utils.formatGold(P.box)}g</b>${P.boxDays ? ` (about ${P.boxDays} days of their want)` : ''}${P.boxOut ? `, ${Utils.formatGold(P.boxOut)}g given out` : ''}.</div>`;
+        html += `<div style="${NOTE} margin-top:4px;">Poor relief: <b>${RELIEF[P.relief] || P.relief}</b>${law && law !== P.relief ? ' (the town\'s own rate)' : ''} · savings put by ${Utils.formatGold(P.sav)}g · ${P.almshouse ? `the almshouse ${P.almshouse.by === 'player' ? 'you endowed ' : ''}` : 'the poor box '}holds <b>${Utils.formatGold(P.box)}g</b>${P.boxDays ? ` (about ${P.boxDays} days of their want)` : ''}${P.boxOut ? `, ${Utils.formatGold(P.boxOut)}g given out` : ''}${P.rentAid ? `; ${Utils.formatGold(P.rentAid)}g of relief paid toward tenants' rent they could not pay` : ''}.</div>`;
         html += `<div style="${NOTE}">The poor buy their bread from their wages; the idle have none. Savings, day labour, the church, the guilds and the lords, a poor rate, begging, theft and pawning carry them; what is still short goes unbought — clothes, then fuel, then bread — and hunger brings sickness, death and flight to other towns.</div>`;
         const here = player.q === s.q && player.r === s.r;
         const gold = Number(player.gold) || 0;
@@ -75,6 +76,16 @@ export function poorHtml(game, s) {
         }
         html += rowList(rows);
         html += '</div>';
+    } else if (s.poor && s.poor.almshouse && player.q === s.q && player.r === s.r && !s.inKind) {
+        // (the town's poor not yet counted — before its first market day — but its almshouse stands: its box)
+        const box = Number(s.poor.box) || 0;
+        const gold = Number(player.gold) || 0;
+        html += `<div style="${CARD}"><b>The almshouse</b> · its poor box holds <b>${Utils.formatGold(box)}g</b>`;
+        html += `<div style="${NOTE}">Paid out as the dole when the poor go short.</div>`;
+        html += rowList(((TownPoor.config().almshouse || {}).gifts || [50, 200, 1000]).map(g => ({
+            icon: '🥣', name: `Give ${Utils.formatGold(g)}g to the almshouse`, desc: 'Paid out as the dole when the poor go short', side: price(g, gold >= g), act: 'townPoorAct', args: ['give', s.q, s.r, g],
+        })));
+        html += '</div>';
     }
     const H = TownHousing.summary(s);
     if (H) {
@@ -90,11 +101,15 @@ export function poorHtml(game, s) {
             if (Ld.wood > 0) bits.push(`${Ld.wood.toLocaleString()} more under trees, to be cleared`);
             if (Ld.full) bits.push('<span style="color:#e67e22;">no ground left to build on</span>');
             if (Ld.sub) bits.push(`${Ld.sub} outside the walls (${Ld.subN.toLocaleString()} dwellings)`);
-            if (Ld.subAt) bits.push('a quarter of it built on the next hex');
+            if (Ld.subAt && !TownLand.whole(world, s)) bits.push('a quarter of it built on the next hex');
             if (Ld.rd || Ld.rdNow) bits.push(`${Ld.rd.toLocaleString()} old house${Ld.rd === 1 ? '' : 's'} rebuilt denser${Ld.rdNow ? `, ${Ld.rdNow} going up` : ''}`);
             if (Ld.sats.length) bits.push(`its people founded ${Ld.sats.join(', ')}`);
             html += `<div style="margin-top:3px;">${bits.join(' · ')}</div>`;
         }
+        // (a quarter on the next hex and its town: one town in all but its hex, world/townLand.js)
+        const wh = TownLand.whole(world, s);
+        if (wh) html += `<div style="margin-top:3px;">🏘️ ${wh.line}: one market, and the quarter outside the walls is the first the raiders fall on.</div>`;
+        if (Ld && Ld.outside) html += `<div style="margin-top:3px;">Rooms inside the walls let ${Math.round((Number(TownHousing.config().suburb.insideRent) || 0) * 100)}% dearer than they would: the town builds outside them, and its people would rather live within.</div>`;
         html += `<div style="${NOTE}">Past its houses, a town lets its upper rooms; past those its people double up and sleep rough — rents climb, fevers and fires spread, it grows no more and its people leave. Where plots are scarce it builds row houses and tenements. You may raise a tenement on a lot of yours and let it by the room.</div>`;
         html += '</div>';
     }

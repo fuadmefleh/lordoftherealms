@@ -252,6 +252,9 @@ export const InnerMapSeaFight = {
             enemy: SeaFights.boardingStrength(f, o.enemyId),
             crewKind: foe && foe.kind ? foe.kind : 'pirate',
             hullId: foe ? _hullOf(foe) : 'hull_sloop',
+            // (whose hull she is: the pirate band's, or the realm's — ui/innerMapDeck.js ties the moored hull to it)
+            captainId: this.ctx && this.ctx.state && this.ctx.state.enemy ? this.ctx.state.enemy.captainId || null : null,
+            realm: this.ctx && this.ctx.state ? ((this.ctx.state.enemy && this.ctx.state.enemy.realm) || this.ctx.state.realm || this.ctx.state.kid || null) : null,
             title: foe ? foe.name : 'Boarders',
             lead: o.by === 'player' ? `You lash on to ${foe ? foe.name : 'her'} and her crew meet yours at the rail.` : `${foe ? foe.name : 'She'} grapples and her crew come over the rail.`,
             onEnd: (won) => {

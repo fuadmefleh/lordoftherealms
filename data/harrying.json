@@ -83,7 +83,10 @@
         "days": 30,
         "leashHexes": 8,
         "speed": 3,
-        "cooldownDays": 20
+        "cooldownDays": 20,
+        "_docBroken": "a host the player breaks: brokenRejoin of its men rejoin the realm's army, brokenHome flee home to its towns (world/realmMuster.js), the rest fell",
+        "brokenRejoin": 0.15,
+        "brokenHome": 0.35
     },
     "ai": {
         "_doc": "Realms at war harry each other's border villages: weekly per war a hash roll (chance; x cruel for a lord with a cruel trait), the victim's village or town nearest the attacker's land within rangeHexes, not lately harried; the attacker needs minMilitary. Its riders torch, fire the fields, drive the herds (to the attacker's nearest town's pens) and scatter the peasants; what they carry off of the stores (carryShare) goes into that town's market. A cruel lord's men slaughter instead of scattering (slaughterChance).",

@@ -663,5 +663,18 @@
     "hills": ["hills", "highlands", "foothills", "mountain", "snow_peak"],
     "marsh": ["swamp", "marsh"],
     "open": ["plains", "grassland", "steppe", "savanna", "desert", "tundra", "beach", "snow", "ice"]
+  },
+  "levies": {
+    "_doc": "Recruits are a town's own people (player/playerMilitary/levies.js): a company of strength S takes S x menPerStrength men out of the town's head count and its young men off its roster; a town gives one company per perPeople people per periodDays.",
+    "periodDays": 30,
+    "perPeople": 50,
+    "menPerStrength": 1,
+    "minMen": 1,
+    "maxMen": 30,
+    "minPopulation": 20,
+    "minAge": 17,
+    "maxAge": 40,
+    "womenToo": false,
+    "sweepEvery": 7
   }
 }

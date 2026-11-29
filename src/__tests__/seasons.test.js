@@ -12,6 +12,7 @@ import { Technology } from '../systems/technology.js';
 import { MarketDynamics } from '../systems/marketDynamics.js';
 import { PlayerEconomy } from '../player/playerEconomy.js';
 import { Trading } from '../player/playerEconomy/trading.js';
+import { SettlementMarket } from '../world/settlementMarket.js';
 import { SeasonalWork } from '../player/seasonalWork.js';
 import { addWildernessActions } from '../player/actions/wildernessActions.js';
 
@@ -182,11 +183,14 @@ describe('food prices follow scarcity', () => {
         expect(MarketDynamics.getPrice('bread', 0, 0, world)).toBeGreaterThan(autumn);
     });
 
-    it('food sold to a settlement fills its granary', () => {
+    it('food sold to a settlement goes onto its stalls once, not also into its granary', () => {
         const p = player({ inventory: { grain: 30 } });
         const settlement = { type: 'town', population: 1000, economy: { food: 0 } };
+        SettlementMarket.ensure(settlement);
+        const s0 = SettlementMarket.stock(settlement, 'grain');
         Trading.sellGoods(p, 'grain', 30, settlement, { day: LATE_WINTER });
-        expect(settlement.economy.food).toBe(30);
+        expect(SettlementMarket.stock(settlement, 'grain') - s0).toBeCloseTo(30, 5);
+        expect(settlement.economy.food).toBe(0);
     });
 });
 

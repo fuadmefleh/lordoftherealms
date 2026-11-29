@@ -12,11 +12,17 @@ import { Infrastructure } from '../systems/infrastructure.js';
 import { WorldUnit } from './units.js';
 import { KingdomBonuses } from './kingdomState.js';
 import { Religion } from '../systems/religion.js';
+import { FaithFollowers } from '../systems/faithFollowers.js';
 import { VillageFounding } from './villageFounding.js';
 import { Barter } from './barter.js';
 import { MoneySupply } from './moneySupply.js';
 import { TownSiting } from './townSiting.js';
 import { TownGrowth } from './townGrowth.js';
+import { UnitCrews } from './unitCrews.js';
+import { DataLoader } from '../core/dataLoader.js';
+import { SettlementMarket } from './settlementMarket.js';
+
+const _numC = (v, d = 0) => (Number.isFinite(Number(v)) && v !== null && v !== '' ? Number(v) : d);
 
 export const Colonization = {
 
@@ -326,13 +332,15 @@ export const Colonization = {
                     // grows and the frontier's rule (world/villageFounding.js),
                     // not by people from nowhere
                 } else {
+                    // Its own births are the food model's, as every town's (Economy._feedPopulation);
+                    // what a colony has beyond them is newcomers from its mother realm — real people
+                    // out of the realm's most crowded town (Colonization._colonyMigrants)
                     let growthRate = 1 + (colonyPolicy.expansionBonus - 1) * 0.5;
                     if (colonyData.isPlayerColony && playerBonuses.colonyGrowth) growthRate *= 1 + playerBonuses.colonyGrowth;
-                    // Developed holdings (systems/holdings.js: markets, granaries, inns) grow faster
+                    // Developed holdings (systems/holdings.js: markets, granaries, inns) draw more
                     const holdingGrowth = Economy.holdingFx(tile.settlement, 'growth');
                     if (holdingGrowth) growthRate *= 1 + holdingGrowth * 10;
-                    const growth = Utils.randInt(1, Math.ceil(5 * growthRate));
-                    tile.settlement.population += growth;
+                    Colonization._colonyMigrants(tile.settlement, world, growthRate);
                 }
 
                 // Level up
@@ -516,6 +524,9 @@ export const Colonization = {
         // Only if kingdom is stable enough
         if (kingdom.treasury < 300 || kingdom.military < 100) return null;
         if (kingdom.colonization.colonies.length >= 5) return null; // max 5 AI colonies
+        // (the parties still out: counted off the map, so one lost on the road —
+        // slain, turned back, aged out — never holds a place for good)
+        kingdom.colonization.pioneersActive = Colonization.pioneersOut(kingdom, world);
         if (kingdom.colonization.pioneersActive >= 2) return null;
 
         // Find a target: unclaimed passable tile far from capital but reachable.
@@ -586,6 +597,13 @@ export const Colonization = {
         settler.name = `${kingdom.name.split(' ').pop()} Pioneers`;
         settler.kingdomId = kingdom.id;
         settler.isPioneer = true;
+        // The pioneers are the capital's people, their grain and tools its market's
+        // (world/unitCrews.js): a capital that can spare no one sends no one
+        const capTile = world.getTile(kingdom.capital.q, kingdom.capital.r);
+        const capTown = capTile && capTile.settlement;
+        if (!capTown) return null;
+        if (capTown.q !== kingdom.capital.q || capTown.r !== kingdom.capital.r) { capTown.q = Hex.wrapQ(kingdom.capital.q, world.width); capTown.r = kingdom.capital.r; }
+        if (!(UnitCrews.draw(world, settler, capTown) > 0)) return null;
         world.units.push(settler);
 
         kingdom.colonization.pioneersActive++;
@@ -835,6 +853,39 @@ export const Colonization = {
         return arriving;
     },
 
+    /** data/colonization.json `migrants` (newcomers to a colony out of its mother realm). */
+    _migrantsCfg() {
+        const gd = DataLoader._gamedata;
+        return { chance: 0.1, max: 5, untilPop: 2000, ...((gd && gd.colonization && gd.colonization.migrants) || {}) };
+    },
+
+    /**
+     * Newcomers to a colony out of its mother realm: on a day the roll comes
+     * up (`chance`), 1..max×rate people leave the realm's most crowded town that
+     * can spare them (UnitCrews.spare, colonies aside) for the colony — until
+     * the colony is `untilPop` strong, after which it grows by its own births.
+     * A colony with no living mother realm draws no one. → people moved
+     */
+    _colonyMigrants(s, world, rate = 1) {
+        const M = Colonization._migrantsCfg();
+        if (!s || !s.colony || _numC(s.population) >= _numC(M.untilPop, 2000)) return 0;
+        const mother = s.colony.motherKingdom != null && world.getKingdom ? world.getKingdom(s.colony.motherKingdom) : null;
+        if (!mother || mother.isAlive === false) return 0;
+        if (!(Utils.random() < _numC(M.chance, 0.1))) return 0;
+        let from = null;
+        for (const t of (world.getSettlementViews ? world.getSettlementViews() : [])) {
+            if (!t || t === s || t.kingdom !== mother.id || t.colony) continue;
+            if (!from || _numC(t.population) > _numC(from.population)) from = t;
+        }
+        if (!from) return 0;
+        const n = Math.min(UnitCrews.spare(from), Utils.randInt(1, Math.max(1, Math.ceil(_numC(M.max, 5) * Math.max(0, rate)))));
+        if (!(n > 0)) return 0;
+        from.population = _numC(from.population) - n;
+        s.population = _numC(s.population) + n;
+        TownGrowth.noteArrival(s, n, Number.isFinite(world.day) ? world.day : 0, from.name || null, 'colonists');
+        return n;
+    },
+
     _processSettlerArrivals(tile, world) {
         const colony = tile.settlement.colony;
         if (!colony || !colony.recruitment) return;
@@ -1027,6 +1078,9 @@ export const Colonization = {
         if (settler.expedition) { VillageFounding.arrive(settler, world, player); return; }
         const tile = world.getTile(settler.q, settler.r);
         if (!tile || tile.settlement) return;
+        // (the pioneers who came are the colony: a party of no one founds nothing)
+        const people = Math.max(0, Math.floor(Number(settler.population) || 0));
+        if (!(people > 0)) return;
 
         const name = Kingdom.generateCityName(
             player && player.allegiance ? (world.getKingdom(player.allegiance)?.culture || 'Imperial') : 'Imperial',
@@ -1036,7 +1090,7 @@ export const Colonization = {
         tile.settlement = {
             type: 'village',
             name: name,
-            population: settler.population || Utils.randInt(30, 80),
+            population: people,
             level: 0,
             kingdom: settler.ownerAllegiance || null,
             founded: world.day,
@@ -1086,17 +1140,21 @@ export const Colonization = {
      */
     onKingdomPioneerArrival(settler, world) {
         const tile = world.getTile(settler.q, settler.r);
-        if (!tile || tile.settlement || !tile.terrain.passable) return;
-
         const kingdom = world.getKingdom(settler.kingdomId);
-        if (!kingdom || !kingdom.isAlive) return;
+        // The colony is the pioneers who came, no one else (none came: none founds it)
+        const people = Math.max(0, Math.floor(Number(settler.population) || 0));
+        if (!tile || tile.settlement || !tile.terrain || !tile.terrain.passable
+            || !kingdom || !kingdom.isAlive || !(people > 0)) {
+            Colonization._pioneersTurnBack(settler, kingdom);
+            return;
+        }
 
         const name = Kingdom.generateCityName(kingdom.culture, world);
 
         tile.settlement = {
             type: 'village',
             name: name,
-            population: settler.population || Utils.randInt(40, 120),
+            population: people,
             level: 0,
             kingdom: kingdom.id,
             founded: world.day,
@@ -1105,6 +1163,8 @@ export const Colonization = {
         if (typeof world.invalidateSettlements === 'function') world.invalidateSettlements();
 
         Economy.initSettlement(tile.settlement, { fresh: true });
+        // (its granary and stalls hold what the pioneers carried out of the capital, nothing more)
+        if (settler.crewFrom) UnitCrews.foundWith(settler, tile.settlement);
 
         tile.settlement.colony = {
             loyalty: 55,
@@ -1154,6 +1214,33 @@ export const Colonization = {
 
     // ── Helpers ────────────────────────────────
 
+    /** A realm's pioneer parties still on the map. */
+    pioneersOut(kingdom, world) {
+        if (!kingdom || !world || !Array.isArray(world.units)) return 0;
+        let n = 0;
+        for (const u of world.units) if (u && u.isPioneer && !u.destroyed && u.kingdomId === kingdom.id) n++;
+        return n;
+    },
+
+    /**
+     * A pioneer party that founds nothing turns back: its place among the
+     * realm's parties out is freed, its people walk home to the town they left
+     * (UnitCrews.settle, `homeward`), and the crown's outfit goes back into
+     * the treasury it came from (a fallen realm's: to the town they reach).
+     */
+    _pioneersTurnBack(settler, kingdom) {
+        if (!settler) return;
+        settler.homeward = true;
+        if (kingdom && kingdom.colonization) {
+            kingdom.colonization.pioneersActive = Math.max(0, (Number(kingdom.colonization.pioneersActive) || 0) - 1);
+        }
+        const inv = settler.inventory;
+        if (kingdom && kingdom.isAlive && inv && Number(inv.gold) > 0) {
+            kingdom.treasury = (Number(kingdom.treasury) || 0) + Number(inv.gold);
+            inv.gold = 0;
+        }
+    },
+
     /**
      * Get indigenous populations near a hex
      */
@@ -1193,7 +1280,7 @@ export const Colonization = {
                 }
             }
             if (religion && t.settlement && t.settlement.population > 0) {
-                Religion.addPresence(religion, t.q, t.r, mw.settlementShare || 0);
+                FaithFollowers.convert(world, religion, FaithFollowers.townAt(t), mw.settlementShare || 0);
                 out.settlements++;
             }
         }
@@ -1204,7 +1291,7 @@ export const Colonization = {
             colonyData.missionaryCarry = (colonyData.missionaryCarry || 0) + out.followers;
             joined = Math.floor(colonyData.missionaryCarry);
             if (joined > 0) {
-                religion.followers = (religion.followers || 0) + joined;
+                FaithFollowers.addTribe(religion, joined);
                 colonyData.missionaryCarry -= joined;
             }
         }
@@ -1301,7 +1388,14 @@ export const Colonization = {
         // Exotic goods sell on: keen traders return more than you paid — sold in the
         // nearest town that keeps coin, which pays what its purse can
         let profit = Math.round(cost * (0.5 + trade) * Utils.randFloat(0.8, 1.2));
-        if (world) profit = Utils.cents(Economy.drawNearest(world, (at || player).q, (at || player).r, profit));
+        if (world) {
+            // ...and the goods themselves go on that town's stalls (data/colonization.json
+            // tribeTrade: what the tribes trade, and what a unit of it fetches)
+            const where = at || player;
+            const town = Economy.nearestPurse(world, where.q, where.r);
+            profit = town ? Utils.cents(Economy.drawTown(town, profit)) : 0;
+            if (town && profit > 0) Colonization._tribeGoodsInto(town, profit, ind);
+        }
         player.gold += profit;
         const karma = Utils.randInt(1, 3);
         player.karma = (player.karma || 0) + karma;
@@ -1326,6 +1420,23 @@ export const Colonization = {
      * it on at the nearest town that keeps coin, into its purse; with no such town it is
      * lost to the world's books ('tribes').
      */
+    /**
+     * The exotic goods of a tribe trade, sold to `town` for `paid`: so many units
+     * (paid ÷ each good's value, data/colonization.json tribeTrade.goods) onto its
+     * market, the tribe's own pick by a hash of its name. → { good: qty }
+     */
+    _tribeGoodsInto(town, paid, ind) {
+        const gd = DataLoader._gamedata;
+        const T = (gd && gd.colonization && gd.colonization.tribeTrade) || {};
+        const goods = Object.entries(T.goods || { spices: 14, hide: 4, herbs: 3 })
+            .filter(([id, v]) => SettlementMarket.tracks(id) && _numC(v) > 0);
+        if (!goods.length || !(paid > 0)) return {};
+        const [id, value] = goods[(Utils.hashStr(String((ind && (ind.name || ind.id)) || 'tribe')) >>> 0) % goods.length];
+        const qty = Math.max(1, Math.round(paid / _numC(value, 1)));
+        SettlementMarket.add(town, id, qty);
+        return { [id]: qty };
+    },
+
     _tribeSpends(world, at, amount) {
         if (!world || !(amount > 0)) return;
         if (!Economy.payNearest(world, at && at.q, at && at.r, amount)) MoneySupply.leak(world, -amount, 'tribes');

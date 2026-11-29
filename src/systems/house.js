@@ -21,7 +21,7 @@ import { Ledger } from './ledger.js';
 import { Court } from './court.js';
 import { ChronicleMaps } from './chronicleMaps.js';
 import { Barter } from '../world/barter.js';
-import { MoneySupply } from '../world/moneySupply.js';
+import { Economy } from '../world/economy.js';
 import { Cultures } from '../world/cultures.js';
 // (a founding tale invoked steadies the succession: run time only)
 import { NamedLegacy } from './namedLegacy.js';
@@ -577,7 +577,7 @@ export const House = {
                 gold = Math.max(0, Math.floor(Math.min(gold, Number(ally.gold) || 0)));
                 ally.gold = (Number(ally.gold) || 0) - gold;
                 res.from = ally.name || null;
-            } else MoneySupply.leak(world, gold, 'houseFavor'); // (no other House in the world: legacy, booked as found)
+            } else gold = 0; // (no other House in the world: no one to call on, no purse)
             player.gold = (player.gold || 0) + gold;
             res.gold = gold;
         } else if (opts.kind === 'influence') {
@@ -680,6 +680,14 @@ export const House = {
         };
     },
 
+    /** The living crown that rewards the player's House (their allegiance, unless they rule it). */
+    _rewardCrown(player, world) {
+        if (!world || player.allegiance == null || (player.throne && player.throne.ruling)) return null;
+        const k = (typeof world.getKingdom === 'function' && world.getKingdom(player.allegiance))
+            || ((world.kingdoms || []).find(x => x && x.id === player.allegiance)) || null;
+        return k && k.isAlive !== false ? k : null;
+    },
+
     /**
      * Pay an ambition's reward (data/house.json): Prestige, gold, renown,
      * standing with every living realm, and a lasting honour (which raises the
@@ -692,11 +700,16 @@ export const House = {
         const got = [];
         if (r.prestige > 0) { House.award(house, r.prestige, `ambition fulfilled: ${def.name}`, day); got.push(`+${r.prestige} Prestige`); }
         if (r.gold > 0) {
-            player.gold = (player.gold || 0) + r.gold;
-            Ledger.record(player, 'ambitionRewards', r.gold);
-            // (an ambition's purse is the world's gift to the House — no one's coin: booked as found)
-            MoneySupply.leak(world, r.gold, 'ambitionRewards');
-            got.push(`+${Utils.formatGold(r.gold)} gold`);
+            // The purse is the crown's: the realm you serve honours its merchant prince out of its
+            // chests (then its towns' purses, as far as they spare). A ruler is not paid by their
+            // own crown, and with no crown to serve there is no purse — the honour is the reward.
+            const k = House._rewardCrown(player, world);
+            const paid = k ? Economy.crownPays(k, world, r.gold) : 0;
+            if (paid > 0) {
+                player.gold = Utils.cents((player.gold || 0) + paid);
+                Ledger.record(player, 'ambitionRewards', paid);
+                got.push(`+${Utils.formatGold(paid)} gold from the crown of ${k.name || 'the realm'}`);
+            }
         }
         if (r.renown > 0) { player.renown = (player.renown || 0) + r.renown; got.push(`+${r.renown} renown`); }
         if (r.reputation) {

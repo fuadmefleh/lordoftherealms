@@ -44,6 +44,7 @@ import { LotBook } from '../world/lotBook.js';
 import { SettlementMarket } from '../world/settlementMarket.js';
 import { Harvests } from '../world/harvests.js';
 import { Economy } from '../world/economy.js';
+import { MoneySupply } from '../world/moneySupply.js';
 import { Townsfolk } from './townsfolk.js';
 import { Ledger } from './ledger.js';
 import { Containers } from './containers.js';
@@ -94,6 +95,26 @@ function _toPurse(s, amount) {
 }
 
 function _years(n) { return n * GraveBook.config().daysPerYear; }
+
+/**
+ * Grave goods (rings, buckles, keepsakes: grave_goods, worth robbery.goodsValue each)
+ * are what the family had, put in the ground: their worth comes out of the town's purse
+ * (its families' common purse), as far as it holds — coin out of every purse, booked lost
+ * ('graveGoods'), as a cache's is ('buried'), found again when a robber fences them. A town
+ * that keeps no purse (it barters, or keeps no record yet) → -1: the caller decides.
+ * → the units buried
+ */
+function _graveGoodsFrom(world, s, n) {
+    if (!(n > 0) || !s) return 0;
+    const purse = s.inKind ? null : Economy.townPurse(s);
+    if (purse == null) return -1;
+    const unit = Math.max(1, _num(GraveBook.config().robbery && GraveBook.config().robbery.goodsValue, 12));
+    const units = Math.min(n, Math.floor(_num(purse) / unit));
+    if (!(units > 0)) return 0;
+    const got = Economy.drawTown(s, units * unit);
+    if (got > 0 && world) MoneySupply.leak(world, -got, 'graveGoods');
+    return units;
+}
 
 function _residents(s) {
     return s && s.folk && Array.isArray(s.folk.people) ? Townsfolk.residents(s.folk).length : 15;
@@ -205,10 +226,15 @@ export const Graveyards = {
             const until = term === 'perpetual' ? null : GraveBook.leaseUntil(term, died);
             const key = `s${s.q},${s.r}#${k}`;
             const gd = GraveBook.classDef(cls).goods || [0, 0, 0];
+            // (the graves of the years before the books: what lies in them was the town's — its purse
+            // pays their worth now, when it keeps one; a town that keeps none, they are the old
+            // world's seeding, laid once with the churchyard)
+            const rolled = rng() < _num(gd[0]) ? _num(gd[1]) + Math.floor(rng() * (_num(gd[2]) - _num(gd[1]) + 1)) : 0;
+            const fromTown = _graveGoodsFrom(world, s, rolled);
             ground.plots[free[k]] = {
                 id: key, pid: null, name: `${first} ${last}`.trim(), born: died - _years(age), died, cause: cause || 'a fever',
                 cls, marker: GraveBook.pickMarker(cls, key), term, until, plot: free[k],
-                goods: rng() < _num(gd[0]) ? _num(gd[1]) + Math.floor(rng() * (_num(gd[2]) - _num(gd[1]) + 1)) : 0,
+                goods: fromTown < 0 ? rolled : fromTown,
                 by: 'seed', paid: 0, lapsed: null, kin: false,
             };
         }
@@ -307,7 +333,8 @@ export const Graveyards = {
         const grave = {
             id: key, pid: p.id, name: Townsfolk.name(p), born: p.born, died: _num(p.died, day), cause: p.cause || null,
             cls, marker, term: choice.term, until: GraveBook.leaseUntil(choice.term, day), plot, ground: ground.id,
-            goods: rng() < _num(gd[0]) ? _num(gd[1]) + Math.floor(rng() * (_num(gd[2]) - _num(gd[1]) + 1)) : 0,
+            // (what the family puts in with them, out of its purse — the town's — as far as it holds)
+            goods: Math.max(0, _graveGoodsFrom(world, s, rng() < _num(gd[0]) ? _num(gd[1]) + Math.floor(rng() * (_num(gd[2]) - _num(gd[1]) + 1)) : 0)),
             by: 'family', paid: ground.owner === 'player' ? choice.price : 0, lapsed: null, kin: false,
             coffin: coffin >= planks && planks > 0 ? 'coffin' : 'shroud', interred: day,
         };

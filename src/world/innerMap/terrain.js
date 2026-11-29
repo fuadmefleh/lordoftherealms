@@ -10,6 +10,7 @@ import { TownWalls } from '../townWalls.js';
 import { StreetCover } from '../streetCover.js';
 import { TownGrowth } from '../townGrowth.js';
 import { TownRebuilds } from '../townRebuilds.js';
+import { TownAlmshouse } from '../townAlmshouse.js';
 import { TownHousing } from '../townHousing.js';
 import { pickNineTileSlot, resolveBrushSeason, resolveNineTileCell, erodeUntileableStubs } from '../../core/nineTile.js';
 
@@ -398,10 +399,12 @@ Object.assign(InnerMap, {
         // an open hex where a battle has since been fought)
         const wday = game && game.world && Number.isFinite(game.world.day) ? game.world.day : 0;
         // (and the scaffold of a proclaimed execution, up or down: world/scaffolds.js; the dead on show: world/deadDisplays.js; the town's pit, in the open or gone underground: world/pitRing.js)
-        const memStamp = st ? TownMarks.stamp(st, wday) + Scaffolds.stamp(st, wday) + DeadDisplays.stamp(st, wday) + PitRing.stamp(st) + TownGrowth.stamp(st) + TownRebuilds.stamp(st) : (game && game.world ? TownMarks.fieldMarks(game.world, worldQ, worldR).map(m => m.id).join(',') : '');
+        const memStamp = st ? TownMarks.stamp(st, wday) + Scaffolds.stamp(st, wday) + DeadDisplays.stamp(st, wday) + PitRing.stamp(st) + TownGrowth.stamp(st) + TownRebuilds.stamp(st) + (TownAlmshouse.endowed(st) ? '|alms' : '') : (game && game.world ? TownMarks.fieldMarks(game.world, worldQ, worldR).map(m => m.id).join(',') : '');
         // (and a town whose age has moved on — its era, its walls, its houses weathered and rebuilt by the decade: world/townEras.js)
         const ageStamp = st && game && game.world ? TownEras.stamp(game.world, st) : '';
-        const settledAs = st ? `${st.name || 'settlement'}|${st.type || 'village'}|${this._isDawnVillage && this._isDawnVillage(st) ? 'camp' : 'town'}${st.type === 'capital' && st.castle === false ? '|hall' : ''}${era}${memStamp}${ageStamp}` : (memStamp ? `field|${memStamp}` : null);
+        // (an open hex a neighbouring town's faubourg spills onto: laid out anew as its lanes are added, world/townGrowth.js)
+        const fbStamp = !st && game && game.world ? TownGrowth.faubourgStamp(game.world, worldQ, worldR) : '';
+        const settledAs = st ? `${st.name || 'settlement'}|${st.type || 'village'}|${this._isDawnVillage && this._isDawnVillage(st) ? 'camp' : 'town'}${st.type === 'capital' && st.castle === false ? '|hall' : ''}${era}${memStamp}${ageStamp}` : (memStamp || fbStamp ? `field|${memStamp}${fbStamp}` : null);
         // (the open sea is drawn afresh each time: your ship may be another one)
         if (worldTile.terrain && Terrain.isWaterId(worldTile.terrain.id)) delete this._cache[key];
         const cached = this._cache[key];
@@ -618,6 +621,9 @@ Object.assign(InnerMap, {
                 const eraLook = arch && gen >= 8 ? TownEras.look(game.world, worldTile.settlement, { score: wealth }) : null;
                 const genResult = SettlementGenerator.generate(
                     tiles, worldTile.settlement, rng, this.width, this.height, { palette, arch, churchyard: gen >= 5, terrain: landId, wealth, wealthMix: gen >= 7,
+                        // since terrainGen 4 packed on their ground floors (world/townPlanner.js fitsBuilding: storeys over the yards,
+                        // the lanes closer, a share of tenements and terraces); older worlds' towns keep their plan
+                        packed: gen >= 4,
                         // since terrainGen 8 its age: the era it stands in, its houses weathered or rebuilt, its paving and walls (world/townEras.js)
                         era: eraLook }
                 );
@@ -695,6 +701,9 @@ Object.assign(InnerMap, {
         // --- The town as the years have left it, laid over its plan after the water: the hex's
         // water depends only on the hex, its world river and the town's plan, never on what has
         // happened since (a new street or quarter laid before the water once moved the river) ---
+        // (a neighbouring town's faubourg spilling onto this open hex: below)
+        const fb0 = !worldTile.settlement && game && game.world ? TownGrowth.faubourgFor(game.world, worldQ, worldR) : null;
+        const faubourg = fb0 && fb0.streets.length ? fb0 : null;
         if (townOverlay && worldTile.settlement) {
             const wday = world && Number.isFinite(world.day) ? world.day : 0;
             // The streets laid out since for newcomers, in the order they were laid, their lots along
@@ -706,9 +715,15 @@ Object.assign(InnerMap, {
             // (a survey of the town's room for a new street wants no more than that: InnerMap.surveyGrowth)
             if (opts && opts.survey) { tiles._growthLaid = grown; return tiles; }
             // (a street the town laid out before its map could be surveyed: fitted to it now)
-            if (CustomBuildings.isLoaded() && CustomObjects.isLoaded()) TownGrowth.settleUnsurveyed(worldTile.settlement, grown);
+            if (CustomBuildings.defsReady() && CustomObjects.defsReady()) TownGrowth.settleUnsurveyed(worldTile.settlement, grown);
             // Old houses its builders have pulled down for denser ones since, rebuilt as row houses and
             // tenements on their plots (world/townRebuilds.js; recorded on the town, hash-placed)
+            // The almshouse the player endowed (systems/townPoor.js give), by the church or in a house's
+            // place near it, before the rebuilt houses take theirs (world/townAlmshouse.js; hash-placed)
+            // (the town's count of its dwellings brought to what its plan draws — its founding tenements
+            // and terraces — once a plan: world/townHousing.js notePlan; never twice on a revisit)
+            TownRebuilds.notePlan(tiles, worldTile.settlement);
+            TownAlmshouse.lay(tiles, worldTile.settlement);
             const eraIdx = ['hearth', 'timber', 'stone', 'guild'].indexOf(TownHousing.era(worldTile.settlement));
             TownRebuilds.lay(tiles, worldTile.settlement, wday, { eraIdx, culture: townOverlay.culture });
             // What the town's history has left on its streets: burnt and rebuilt houses, ruins,
@@ -716,6 +731,21 @@ Object.assign(InnerMap, {
             TownMarks.lay(tiles, worldTile.settlement, wday, townOverlay);
             // (the grass drawn back off the new lanes)
             if (grown.length || TownMarks.marks(worldTile.settlement).length) this._refreshGrassLayer(tiles);
+        } else if (faubourg) {
+            // --- A neighbouring town's faubourg spilling onto this hex: its lanes along the edge towards
+            // the town, its poor plots either side (world/townGrowth.js layFaubourg; the houses stand on
+            // entering, world/innerMap/lots.js, as the town's own lots' do). Dice-free ---
+            const hexKey = `${worldQ},${worldR}`;
+            const laid = TownGrowth.layFaubourg(tiles, faubourg.parent, faubourg.side, { hex: hexKey });
+            if (opts && opts.survey) { tiles._growthLaid = laid; return tiles; }
+            if (CustomBuildings.defsReady() && CustomObjects.defsReady()) TownGrowth.settleUnsurveyed(faubourg.parent, laid, hexKey);
+            const sub = faubourg.parent.housing.land.sub;
+            tiles._faubourg = { q: faubourg.parent.q, r: faubourg.parent.r, name: sub.name || null };
+            // (built of its town's culture's stuff, as the town's own lots are)
+            const gp = (game && game.world && game.world.generationParams) || {};
+            const arch = (Number(gp.terrainGen) || 1) >= 4 && faubourg.parent.culture ? Cultures.architecture(faubourg.parent.culture) : null;
+            if (arch) tiles._townBuild = { culture: arch.culture, eraCap: null };
+            if (laid.length) this._refreshGrassLayer(tiles);
         } else if (opts && opts.survey) {
             tiles._growthLaid = [];
             return tiles;

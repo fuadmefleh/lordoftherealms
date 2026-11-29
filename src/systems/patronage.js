@@ -55,6 +55,11 @@ import { Names } from '../core/names.js';
 import { Utils } from '../core/utils.js';
 import { Economy } from '../world/economy.js';
 import { MoneySupply } from '../world/moneySupply.js';
+// (the salon's people are townsfolk of the town and the towns about: systems/townsfolk.js; run time only)
+import { Townsfolk } from './townsfolk.js';
+import { TownJobs } from './townJobs.js';
+import { Literacy } from './literacy.js';
+import { FarHire } from './farHire.js';
 
 const TYPE_RANK = { hamlet: 0, village: 1, town: 2, city: 3, capital: 3 };
 const FX_KEYS = ['research', 'conversion', 'education', 'vision', 'festivalRenown', 'riverCross', 'monthlyPrestige', 'care', 'woundHeal'];
@@ -63,6 +68,7 @@ const _num = (v, d = 0) => (typeof v === 'number' && Number.isFinite(v) ? v : d)
 const _day = world => (world && Number.isFinite(world.day) ? world.day : 0);
 const _key = (q, r) => `${q},${r}`;
 const _clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+const _obj = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : null);
 
 function _hash(str) {
     let h = 2166136261;
@@ -427,12 +433,166 @@ export const Patronage = {
         };
     },
 
+    /** data/patronage.json folk: who of the townsfolk may be which kind of client. */
+    _folkCfg() {
+        const F = _obj(Patronage.data().folk) || {};
+        return { minAge: 20, maxAge: 70, minFit: 3, master: 2, skillPerFit: 0.55, jitter: 3, far: 2, ...F };
+    },
+
+    /**
+     * How well a townsperson would do as a client of `profession` (from their
+     * trade, station, temper and letters) → a score, or null when they would
+     * not do at all.
+     */
+    _folkFit(p, profession, reads, F = Patronage._folkCfg()) {
+        const P = _obj((F.professions || {})[profession]);
+        if (!P) return null;
+        if (P.needLettered && !reads) return null;
+        let fit = 0;
+        const job = p.job && p.job.id;
+        if (job) fit += _num((P.jobs || {})[job]);
+        fit += _num((P.roles || {})[p.retired || p.role]);
+        for (const t of p.traits || []) fit += _num((P.traits || {})[t]);
+        if (reads) fit += _num(P.lettered);
+        if (job && _num((P.jobs || {})[job]) > 0 && p.job.rank === 'master') fit += _num(F.master, 2);
+        return fit >= _num(F.minFit, 3) ? fit : null;
+    },
+
+    _folkReads(p) {
+        const lv = Literacy.personLevel(p);
+        return lv == null ? ['priest', 'noble', 'merchant'].includes(p.role) : lv >= _num(Literacy.config().readAt, 40);
+    },
+
+    /** A client record for a townsperson (their profession, skill, temper and stipend). */
+    _folkCandidate(world, folk, p, s, profession, fit, opts = {}) {
+        const D = Patronage.data();
+        const F = Patronage._folkCfg();
+        const uid = `${folk.q},${folk.r}#${p.id}`;
+        const h = _hash(`${_seed(world)}|salonFolk|${uid}`);
+        const prof = Patronage.professions()[profession] || {};
+        const temps = Object.keys(D.temperaments || {});
+        const ambs = Object.keys(D.ambitions || {});
+        // Their temper says how they work; else a hash of the person (theirs, every month)
+        let temperament = null, ambition = null;
+        for (const t of p.traits || []) {
+            if (!temperament && (F.temperaments || {})[t] && temps.includes(F.temperaments[t])) temperament = F.temperaments[t];
+            if (!ambition && (F.ambitions || {})[t] && ambs.includes(F.ambitions[t])) ambition = F.ambitions[t];
+        }
+        if (!temperament) temperament = Patronage._pick(temps, h >>> 7);
+        if (!ambition) ambition = Patronage._pick(ambs, h >>> 13);
+        const skill = _clamp(Math.round(1 + fit * _num(F.skillPerFit, 0.55) + (h % 3) + (Patronage._rank(s) >= 3 ? 1 : 0)), 1, 10);
+        const [lo, hi] = Array.isArray(prof.stipend) ? prof.stipend : [15, 35];
+        const tmp = (D.temperaments || {})[temperament] || {};
+        const stipend = Math.round((lo + (hi - lo) * (skill - 1) / 9) * _num(tmp.stipend, 1));
+        const c = {
+            id: `pf_${folk.q}_${folk.r}_${p.id}`, profession, temperament, ambition, skill, stipend,
+            name: Townsfolk.name(p), from: s.name,
+            folkUid: uid, home: { q: folk.q, r: folk.r, pid: p.id, town: s.name },
+            role: Townsfolk.roleTitle(p),
+        };
+        if (opts.far) { c.far = true; c.travel = _num(opts.travel); c.dist = opts.dist; }
+        return c;
+    },
+
+    /** The townsfolk of a town fit for the salon: [{ p, profession, fit, order }], a row for each profession they would do, best first. */
+    _folkPool(world, s, folk, month, skip, F, busy = null) {
+        const day = _day(world);
+        const out = [];
+        const profs = Object.keys(Patronage.professions());
+        for (const p of Townsfolk.residents(folk)) {
+            if (p.role === 'child' || p.farCall || p.wedHouse || skip.has(`${folk.q},${folk.r}#${p.id}`) || (busy && busy(p, folk))) continue;
+            const age = Townsfolk.age(p, day);
+            if (age < _num(F.minAge, 20) || age > _num(F.maxAge, 70)) continue;
+            const reads = Patronage._folkReads(p);
+            for (const prof of profs) {
+                const fit = Patronage._folkFit(p, prof, reads, F);
+                if (fit == null) continue;
+                const u = _hash(`${_seed(world)}|salonMonth|${folk.q},${folk.r}#${p.id}|${prof}|${month}`) / 4294967296;
+                out.push({ p, profession: prof, fit, order: fit + u * _num(F.jitter, 3) });
+            }
+        }
+        out.sort((a, b) => b.order - a.order || a.p.id - b.p.id);
+        return out;
+    },
+
+    /** Uids of townsfolk in the player's service, or who have left it. */
+    _takenFolk(st) {
+        const out = new Set();
+        for (const c of st.clients) if (c.folkUid) out.add(c.folkUid);
+        for (const l of st.log) if (l.folkUid) out.add(l.folkUid);
+        return out;
+    },
+
+    /**
+     * The salon from the townsfolk: the town's own, best suited first (one of
+     * a kind before two), then — to fill it — the nearest towns' (a journey's
+     * cost on the fee). → [candidate] or null (the town keeps no roster).
+     */
+    _folkSalon(player, world, tile, month, taken) {
+        const s = tile.settlement;
+        let folk = s.folk;
+        if (!_obj(folk) || !Array.isArray(folk.people)) {
+            try { folk = s.folk = Townsfolk.seed(s, world, { q: tile.q, r: tile.r }); } catch (e) { folk = null; }
+        }
+        if (!_obj(folk) || !Array.isArray(folk.people)) return null;
+        if (!Number.isFinite(folk.q)) { folk.q = tile.q; folk.r = tile.r; }
+        const day = _day(world);
+        try { TownJobs.ensure(folk, s, world, day); } catch (e) { /* no trades yet */ }
+        try { Literacy.seedFolk(world, s, day); } catch (e) { /* letters unknown */ }
+        const F = Patronage._folkCfg();
+        const n = _num(Patronage.config().salonSize, 3);
+        const st = Patronage.state(player);
+        const skip = Patronage._takenFolk(st);
+        // (none already in another of the player's posts: a spy, a factor, a servant…)
+        const pool = Patronage._folkPool(world, s, folk, month, skip, F, FarHire.serving(world, player, 'client'));
+        // The month's call: a profession for each place in the salon (a hash of the town and the month,
+        // each kind once where it can be), filled by the best of the town for it; places none here fits,
+        // by the best of the rest
+        const profs = Object.keys(Patronage.professions());
+        const order = profs.slice().sort((a, b) => _hash(`${_seed(world)}|salonCall|${tile.q},${tile.r}|${month}|${a}`) - _hash(`${_seed(world)}|salonCall|${tile.q},${tile.r}|${month}|${b}`));
+        const picked = [];
+        const used = new Set();
+        const kinds = new Set();
+        for (const prof of order.slice(0, n)) {
+            const x = pool.find(y => y.profession === prof && !used.has(y.p));
+            if (x) { picked.push(x); used.add(x.p); kinds.add(prof); }
+        }
+        for (const x of pool) {
+            if (picked.length >= n) break;
+            if (!used.has(x.p)) { picked.push(x); used.add(x.p); kinds.add(x.profession); }
+        }
+        const out = picked.map(x => Patronage._folkCandidate(world, folk, x.p, s, x.profession, x.fit));
+        if (out.length < n && world && typeof world.getSettlementViews === 'function') {
+            let far = [];
+            try {
+                far = FarHire.find(world, tile.q, tile.r, (p, at) => {
+                    if (skip.has(`${at.folk.q},${at.folk.r}#${p.id}`) || p.wedHouse) return false;
+                    const reads = Patronage._folkReads(p);
+                    return Object.keys(Patronage.professions()).some(prof => Patronage._folkFit(p, prof, reads, F) != null);
+                }, { candidates: Math.min(n - out.length, _num(F.far, 2)), minAge: _num(F.minAge, 20), maxAge: _num(F.maxAge, 70), perTown: 1, player, role: 'client' });
+            } catch (e) { far = []; }
+            for (const c of far) {
+                const reads = Patronage._folkReads(c.p);
+                let best = null;
+                for (const prof of Object.keys(Patronage.professions())) {
+                    const fit = Patronage._folkFit(c.p, prof, reads, F);
+                    if (fit != null && (!best || fit > best.fit || (fit === best.fit && !kinds.has(prof)))) best = { prof, fit };
+                }
+                if (best) out.push(Patronage._folkCandidate(world, c.at.folk, c.p, c.at.s, best.prof, best.fit, { far: true, travel: c.travel, dist: c.dist }));
+            }
+        }
+        return out.filter(c => !taken.has(c.id));
+    },
+
     /** The town's salon this month, less anyone already in your service (or who left it). */
     salon(player, world, tile) {
         if (!Patronage.hasSalon(tile)) return [];
         const st = Patronage.state(player);
         const month = Patronage._month(world);
         const taken = new Set([...st.clients.map(c => c.id), ...st.log.filter(l => l.clientId).map(l => l.clientId)]);
+        const folkSalon = Patronage._folkSalon(player, world, tile, month, taken);
+        if (folkSalon) return folkSalon;
+        // (a town that keeps no roster: names of the town's sort, as before)
         const out = [];
         const n = _num(Patronage.config().salonSize, 3);
         for (let i = 0; i < n; i++) {
@@ -442,8 +602,29 @@ export const Patronage = {
         return out;
     },
 
+    /** The roster record behind a client → { folk, p } or null (dead, gone, or one of no roster). */
+    clientPerson(world, c) {
+        if (!c || !c.home) return null;
+        const r = FarHire.person(world, c.home);
+        return r && r.p && Townsfolk.isHere(r.p) ? { folk: r.at.folk, p: r.p } : null;
+    },
+
+    /**
+     * The player pays a client (the fee, a stipend, a match): into their own
+     * purse when they are one of the townsfolk, else spent in a town.
+     */
+    _payClient(player, world, c, gold, at = null) {
+        const who = Patronage.clientPerson(world, c);
+        if (!who) { Patronage._spend(player, gold, world, at); return; }
+        const st = Patronage.state(player);
+        st.stats.goldSpent += gold;
+        Ledger.record(player, 'patronage', -gold);
+        FarHire.pay(player, who.folk, who.p, gold, world);
+    },
+
+    /** The fee to take a candidate into service (one from another town: their journey on it too). */
     hireFee(cand) {
-        return Math.round(_num(cand && cand.stipend) * _num(Patronage.config().hireFeeWeeks, 2));
+        return Math.round(_num(cand && cand.stipend) * _num(Patronage.config().hireFeeWeeks, 2) + (cand && cand.far ? _num(cand.travel) : 0));
     },
 
     maxClients(player) {
@@ -464,7 +645,8 @@ export const Patronage = {
         if (st.clients.length >= Patronage.maxClients(player)) return { success: false, reason: `You can keep at most ${Patronage.maxClients(player)} clients.` };
         const fee = Patronage.hireFee(cand);
         if (_num(player.gold) < fee) return { success: false, reason: `You need ${fee} gold to bring them into your service.` };
-        Patronage._spend(player, fee, world, tile && tile.settlement ? tile.settlement : tile);
+        if (cand.folkUid && !Patronage.clientPerson(world, cand)) return { success: false, reason: `${cand.name} is no longer to be found.` };
+        Patronage._payClient(player, world, cand, fee, tile && tile.settlement ? tile.settlement : tile);
         const day = _day(world);
         const client = {
             ...cand,
@@ -493,7 +675,7 @@ export const Patronage = {
         st.clients = st.clients.filter(x => x !== c);
         st.offers = st.offers.filter(o => o.clientId !== c.id);
         for (const p of st.projects) if (p.architectId === c.id) p.architectId = null;
-        st.log.push({ day: _day(world), text, clientId: c.id });
+        st.log.push({ day: _day(world), text, clientId: c.id, ...(c.folkUid ? { folkUid: c.folkUid } : {}) });
         if (st.log.length > 40) st.log.splice(0, st.log.length - 40);
     },
 
@@ -675,7 +857,7 @@ export const Patronage = {
         const P = Patronage.config().poach;
         if (answer === 'match') {
             if (_num(player.gold) < offer.counter) return { success: false, reason: `Matching the offer costs ${Utils.formatGold(offer.counter)} gold.` };
-            Patronage._spend(player, offer.counter, world);
+            Patronage._payClient(player, world, c, offer.counter);
             c.stipend = Math.ceil(c.stipend * (1 + _num(P.matchStipendRaise, 0.25)));
             c.content = _clamp(c.content + _num(P.matchContent, 15), 0, 100);
             st.offers = st.offers.filter(o => o !== offer);
@@ -721,7 +903,7 @@ export const Patronage = {
             if (day - _num(c.lastPaidDay, day) >= _num(cfg.payCadence, 7)) {
                 c.lastPaidDay = day;
                 if (_num(player.gold) >= c.stipend) {
-                    Patronage._spend(player, c.stipend, world);
+                    Patronage._payClient(player, world, c, c.stipend);
                     c.unpaidWeeks = 0;
                     c.content += _num(cfg.contentPaid, 2);
                 } else {

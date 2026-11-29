@@ -137,6 +137,8 @@ describe('a sea fight on the deck', () => {
         expect(InnerMapSeaFight._boarding).toBe(true);
         expect(InnerMapDeck._fight && InnerMapDeck._fight.onEnd).toBeTruthy();
         expect(InnerMap._deck.pirate).toBeTruthy();
+        // (their strongbox is the nameless rovers' takings: put some by)
+        p.seaRoving = { ...(p.seaRoving || {}), rovers: { crew: 20, ships: 1, hold: {}, loot: 300, havenId: null } };
         const gold = p.gold;
         InnerMapDeck._endFight(game, true);
         expect(InnerMapSeaFight.active()).toBe(false);

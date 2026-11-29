@@ -586,6 +586,10 @@
             "warnDays": 5,
             "warnEvery": 5
         },
+        "sale": {
+            "_doc": "A ship sold: what of her hold doesn't go into the owner's packs (standing at her quay) is bought by the port's merchants into their stores, at cargoShare of what the lot is worth there, out of the town's purse (systems/ships.js saleQuote).",
+            "cargoShare": 0.7
+        },
         "crew": {
             "_doc": "Sailors are hired at ports and paid daily. A ship below its crewRequired sails slower, fights worse and nets fewer fish; below minCrewShare it cannot leave port. Morale rests at restingMorale; storms, defeats and missed wages lower it, victories raise it, and sailors desert when it falls below desertionMorale.",
             "hireCostPerSailor": 12,
@@ -601,7 +605,12 @@
             "victoryMorale": 6,
             "victoryLossChance": 0.4,
             "defeatMoraleLoss": 12,
-            "defeatLossShare": [0.1, 0.25]
+            "defeatLossShare": [0.1, 0.25],
+            "pool": {
+                "_doc": "The hands a port has to sign on (Ships.sailorsAt; settlement.sailorPool { n, day }): popShare of its population (a town without one: byType), at least folkShare of the able adults of its roster (16-55, not children, nobles or priests), within min..max. Hiring takes them; refillShare of the whole (at least refillMin) come back a day; hands paid off, deserting in harbour, or turned ashore with a sold ship go back into it.",
+                "popShare": 0.02, "folkShare": 0.3, "min": 3, "max": 150, "refillShare": 0.04, "refillMin": 0.5,
+                "byType": { "village": 8, "town": 24, "city": 45, "capital": 60 }
+            }
         },
         "portPrices": {
             "_doc": "Port prices as multiples of the good's land base price (data/playerEconomy.json GOODS, moved by the season), so sea goods share the land economy's scale. Exporters sell cheap and pay exportResale of their own price; local markets sit around base with a spread; importers pay a premium and sell none. A port whose own town market stocks the good never imports it.",

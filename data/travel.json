@@ -91,7 +91,7 @@
         "badlands": "the badlands",
         "ash_plains": "the ash fields"
     },
-    "_mountains": "Mountain ranges are walls; their passes (tile._pass, worlds since terrainGen 16: hills and highlands notched through a range) are the gates (world/mountainBarriers.js). winter: off the road, a hex's days (the player, hexDays above) and its march cost (world units, march below) are multiplied in Winter by early, and from day deepFrom of Winter on (deep winter, when the high passes of world/transport.js close too) by deep, by terrain id; a pass hex uses passWinter instead, so the peaks are snowbound while a pass stays open, only slower. passDays: off the road a pass hex takes at most this many days before winter (a way trodden through the range: the hills' pace even at the highland crest); passMarch the same for march costs. march: what a hex costs a marching host, caravan or procession off the road, in hexes of its daily speed (anything not listed 1; a hex dearer than what is left of the day is climbed over several days). marchRoad: the same on a road; marchRoadExtra: added per point of a road's extra (a pass road closed by snow). pathTypes: world units that plan their march with these costs (so they go by a pass); costTypes: units that only pay them on their straight way. caravanFactor: merchant caravans (systems/merchantCaravans.js) pay march x this on top of their route cost when choosing a way. roads: since terrainGen 17 the world's road builder (World.findRoadPath) pays these costs by terrain id instead of the terrain's moveCost, and passRoad x its cost on a pass hex, so generated roads go by the passes (older worlds keep their roads).",
+    "_mountains": "Mountain ranges are walls; their passes (tile._pass, worlds since terrainGen 16: hills and highlands notched through a range) are the gates (world/mountainBarriers.js). winter: off the road, a hex's days (the player, hexDays above) and its march cost (world units, march below) are multiplied in Winter by early, and from day deepFrom of Winter on (deep winter, when the high passes of world/transport.js close too) by deep, by terrain id; a pass hex uses passWinter instead, so the peaks are snowbound while a pass stays open, only slower. passDays: off the road a pass hex takes at most this many days before winter (a way trodden through the range: the hills' pace even at the highland crest); passMarch the same for march costs. march: what a hex costs a marching host, caravan or procession off the road, in hexes of its daily speed (anything not listed 1; a hex dearer than what is left of the day is climbed over several days). marchRoad: the same on a road; marchRoadExtra: added per point of a road's extra (a pass road closed by snow). pathTypes: world units that plan their march with these costs (so they go by a pass); costTypes: units that only pay them on their straight way. roadTypes: units that keep to the roads (caravans, lords' parties, pilgrims, envoys): they plan their way by roadPlan (a road hex counts that share of its cost, so a road is taken for a detour, not a long way round) and pay roadPace of a hex's cost on a road (wheels and hooves on a made way go quicker). caravanFactor: merchant caravans (systems/merchantCaravans.js) pay march x this on top of their route cost when choosing a way. roads: since terrainGen 17 the world's road builder (World.findRoadPath) pays these costs by terrain id instead of the terrain's moveCost, and passRoad x its cost on a pass hex, so generated roads go by the passes (older worlds keep their roads).",
     "mountains": {
         "deepFrom": 8,
         "winter": {
@@ -105,9 +105,39 @@
         "marchRoad": { "mountain": 1.5 },
         "marchRoadExtra": 0.5,
         "pathTypes": ["war_host", "relief_host", "peasant_host", "invader_host"],
+        "roadTypes": ["caravan", "lord_party", "pilgrim_group", "diplomatic_envoy"],
+        "roadPlan": 0.5,
+        "roadPace": 0.75,
         "costTypes": ["caravan", "lord_party", "mercenary_band", "pilgrim_group", "smuggler", "refugee", "diplomatic_envoy"],
         "caravanFactor": 1,
         "roads": { "mountain": 14, "highlands": 5 },
         "passRoad": 0.8
+    },
+    "_modes": "Ways to travel overland (core/travelModes.js; player.travelMode, chosen on the top bar's travel chip or with V on the world map). Each mode multiplies a hex's days (data above, after floors, passes and winter): terrain by terrainClass below, road on any road, ford the days added for wading a river (and the great rivers' crossings). A terrain class left null is no way at all in that mode off the road (the pathfinder goes round by a road or a pass). offRoadPath: extra days of route-planning weight for leaving the road (a cart keeps to roads). carry: which carriers (data/packLoad.json carriers) bear the load in that mode. walk is as it always was. ride needs a horse (player.mount), not lame. cart: your horse cart with a sound horse in the shafts; without them a handcart pushed on foot (mode handcart). Until a mode is chosen the traveller goes on foot and takes to the cart only when the load needs it (auto). mountedHexXp: the share of a hex's Endurance XP and of a hex's thirst a rider or carter earns (data/endurance mountedMult reads the same).",
+    "modes": {
+        "walk": { "name": "On foot", "short": "walking", "icon": "🚶", "road": 1, "ford": 1, "offRoadPath": 0, "mounted": false, "carry": ["mount"],
+            "terrain": { "open": 1, "forest": 1, "denseForest": 1, "hills": 1, "highlands": 1, "mountain": 1, "swamp": 1, "snow": 1 } },
+        "ride": { "name": "On horseback", "short": "riding", "icon": "🐎", "road": 0.55, "ford": 1, "offRoadPath": 0, "mounted": true, "horse": true, "carry": ["mount"],
+            "terrain": { "open": 0.55, "forest": 0.8, "denseForest": 0.9, "hills": 0.8, "highlands": 0.9, "mountain": 1, "swamp": 1, "snow": 1 } },
+        "cart": { "name": "Horse and cart", "short": "by cart", "icon": "🐴", "road": 0.8, "ford": 2, "offRoadPath": 0.3, "mounted": true, "horse": true, "carry": ["mount", "handcart", "horse_cart"],
+            "terrain": { "open": 1.15, "forest": 1.6, "denseForest": 3, "hills": 1.6, "highlands": 2.5, "mountain": null, "swamp": null, "snow": 2.5 } },
+        "handcart": { "name": "Handcart", "short": "pushing a handcart", "icon": "🛒", "road": 1, "ford": 1.5, "offRoadPath": 0.2, "mounted": false, "carry": ["mount", "handcart"],
+            "terrain": { "open": 1.15, "forest": 1.4, "denseForest": 2, "hills": 1.5, "highlands": 2, "mountain": null, "swamp": 2, "snow": 2 } }
+    },
+    "mountedThirst": 0.4,
+    "_cartLoad": "A cart heavily laden is slower: past heavyFrom of what it carries (the cart mode's carry), its days rise by up to heavyExtra at full.",
+    "cartLoad": { "heavyFrom": 0.6, "heavyExtra": 0.25 },
+    "_terrainClass": "Terrain ids into the modes' classes (anything not listed: open).",
+    "terrainClass": {
+        "woodland": "forest", "seasonal_forest": "forest", "boreal_forest": "forest",
+        "temperate_rainforest": "denseForest", "tropical_rainforest": "denseForest",
+        "hills": "hills", "badlands": "hills", "highlands": "highlands", "mountain": "mountain",
+        "swamp": "swamp", "snow": "snow", "ice": "snow"
+    },
+    "_horse": "The horse under you or in the shafts (player.mount.fatigue 0 fresh..100 spent; player.mount.lame days). workPerDay: fatigue for a full day's riding or drawing the cart (a hex's days x this, so a short day tires it less). restPerNight: fatigue rested off each night when fed (hunger above fedAbove), hungryRest when not; idleRest more on a day it did no work (under idleBelow days of travel). workHunger: hunger the day's work costs it (a full day), fed as ever from the packs, the fields or the market's fodder (systems/animalCompanions.js). tiredFrom: past this fatigue it slows, up to tiredExtra more days at 100. lameFrom: pushed on past this, each hex risks lameness (lameChance at lameFrom rising to lameChanceMax at 100); lame, it cannot be ridden or put to the cart for lameDays (lameDaysMax), one day sooner a night when fed and rested, and it loses lameHealth.",
+    "horse": {
+        "workPerDay": 40, "restPerNight": 30, "hungryRest": 12, "idleRest": 25, "idleBelow": 0.15, "fedAbove": 30,
+        "workHunger": 15, "tiredFrom": 50, "tiredExtra": 0.5,
+        "lameFrom": 85, "lameChance": 0.02, "lameChanceMax": 0.12, "lameDays": 6, "lameDaysMax": 12, "lameHealth": 10
     }
 }

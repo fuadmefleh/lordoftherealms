@@ -64,6 +64,9 @@ import { Technology } from './technology.js';
 import { House } from './house.js';
 import { Gossip } from './gossip.js';
 import { Ships } from './ships.js';
+import { PenalLabour } from './penalLabour.js';
+import { GoodsOwed } from './goodsOwed.js';
+import { GroundGoods } from './groundGoods.js';
 import { MerchantHouses } from './merchantHouses.js';
 import { Ledger } from './ledger.js';
 import { Names } from '../core/names.js';
@@ -1461,7 +1464,9 @@ export const Finance = {
      * the buyers are the nearest town's, which pays what it can), 'setoff' (the
      * lender's own deposits cancelled against the debt: no coin moves), 'company'
      * (the player's company's capital, which the coin census counts: the caller
-     * takes it out, the lender is paid it).
+     * takes it out, the lender is paid it), 'drawn' (coin the caller has already
+     * drawn from a real buyer's purse — a seized ship's hold sold into its port:
+     * the lender is paid it, the caller keeps what the debt did not need).
      */
     _applyProceeds(player, world, st, loan, proceeds, from = 'sale') {
         proceeds = Math.max(0, Math.floor(proceeds));
@@ -1490,21 +1495,41 @@ export const Finance = {
         const inv = player.inventory || {};
         const taken = [];
         let raised = 0;
+        // The goods go to a real market (the nearest town that buys): its
+        // merchants pay for them out of the town's purse, the coin against the
+        // debt. What no one there will buy stays in the packs.
+        const at = player && Number.isFinite(player.q) ? { q: player.q, r: player.r } : null;
+        let town = world && at ? GoodsOwed.buyerAt(world, at) : null;
+        if (!town && world && at && typeof world.getSettlementViews === 'function') {
+            // (no town keeps a purse record yet: the nearest market, its draws paid in full)
+            let bestD = Infinity;
+            for (const v of world.getSettlementViews()) {
+                const tile = v && Number.isFinite(v.q) && typeof world.getTile === 'function' ? world.getTile(v.q, v.r) : null;
+                const s = tile && tile.settlement;
+                if (!s || s.inKind) continue;
+                const d = Hex.wrappingDistance(at.q, at.r, v.q, v.r, world.width || 0);
+                if (d < bestD) { bestD = d; town = s; }
+            }
+        }
         const items = Object.keys(inv).filter(id => id !== 'gold' && _num(inv[id]) > 0 && PlayerInventory.goodValue(id) > 0)
             .sort((a, b) => PlayerInventory.goodValue(b) - PlayerInventory.goodValue(a) || a.localeCompare(b));
         for (const id of items) {
-            if (raised >= target) break;
+            if (!town || raised >= target) break;
             const unit = PlayerInventory.goodValue(id) * share;
-            const qty = Math.min(_num(inv[id]), Math.ceil((target - raised) / Math.max(0.01, unit)));
-            if (qty <= 0) continue;
-            inv[id] -= qty;
+            const want = Math.min(Math.floor(_num(inv[id])), Math.ceil((target - raised) / Math.max(0.01, unit)));
+            if (want <= 0) continue;
+            const r = GoodsOwed.sellInto(world, town, id, want);
+            if (!(r.n > 0)) continue;
+            inv[id] -= r.n;
             if (inv[id] <= 0) delete inv[id];
-            raised += qty * unit;
-            taken.push(`${qty} ${id}`);
+            raised = _round2(raised + r.gold);
+            taken.push(`${r.n} ${id}`);
         }
         Finance._repHit(player, loan.kingdomId, _num(D.bailiffRep, 3));
         const lender = Finance._lenderName(player, world, loan);
-        const used = Finance._applyProceeds(player, world, st, loan, raised);
+        const used = raised > 0 ? Finance._applyProceeds(player, world, st, loan, raised, 'drawn') : 0;
+        const rest = _round2(raised - used);
+        if (rest > 0) player.gold = _round2(_num(player.gold) + rest);
         Finance._note(out, '🧾', 'Bailiffs!', taken.length
             ? `The bailiffs of ${lender} took ${taken.join(', ')} from your packs (${Utils.formatGold(used)}g against the debt).`
             : `The bailiffs of ${lender} came for your goods and found nothing worth taking. Your collateral is next.`, 'error');
@@ -1541,8 +1566,15 @@ export const Finance = {
         if (ships.length) {
             const ship = ships[0];
             player.ships = player.ships.filter(s => s !== ship);
-            const used = Finance._applyProceeds(player, world, st, loan, _num(Ships.getShipValue(ship)) * share);
-            Finance._note(out, '⚓', 'Ship Seized', `${lender} seized the ${ship.name || 'ship'} in port and sold her for ${Utils.formatGold(used)}g against the debt.`, 'error');
+            const hold = Finance._seizedHold(world, player, st, loan, ship);
+            const gone = Finance._seizedShipAshore(world, player, ship);
+            const used = st.loans.includes(loan) ? Finance._applyProceeds(player, world, st, loan, _num(Ships.getShipValue(ship)) * share) : 0;
+            const bits = [];
+            if (hold.sold) bits.push(` Her hold (${hold.sold}) went to ${hold.where || 'the port'}'s merchants for ${Utils.formatGold(hold.gold)}g${hold.used > 0 ? `, ${Utils.formatGold(hold.used)}g of it against the debt` : ''}.`);
+            if (hold.ground) bits.push(` ${hold.ground} nobody would buy was set on the quay.`);
+            if (gone.crew > 0) bits.push(` ${gone.crew} hand${gone.crew === 1 ? '' : 's'} turned ashore.`);
+            if (gone.home > 0) bits.push(` ${gone.home === 1 ? 'An officer' : `${gone.home} officers`} signed on ashore went home.`);
+            Finance._note(out, '⚓', 'Ship Seized', `${lender} seized the ${ship.name || 'ship'} in port and sold her for ${Utils.formatGold(used)}g against the debt.${bits.join('')}`, 'error');
             return;
         }
         // The company's capital
@@ -1557,6 +1589,71 @@ export const Finance = {
             return;
         }
         Finance._note(out, '⚠️', 'Nothing Left to Seize', `${lender} found nothing more to take. Pay, or be declared a defaulter at ${_num(D.declareAt, 30)} days overdue.`, 'error');
+    },
+
+    /**
+     * A seized ship's hold: sold into the market of the port where she lies
+     * (systems/goodsOwed.js sellInto — its purse pays what it can, at what each
+     * unit is worth there), the coin against the debt and what is left over
+     * the player's; what no one buys is set down on the quay as the player's
+     * own pile (systems/groundGoods.js), else into the port's houses. Nothing
+     * aboard vanishes. → { sold, ground (descriptions), gold, used, where }
+     */
+    _seizedHold(world, player, st, loan, ship) {
+        const res = { sold: '', ground: '', gold: 0, used: 0, where: null };
+        const cargo = ship && ship.cargo ? ship.cargo : {};
+        ship.cargo = {};
+        if (ship.lots) ship.lots = {};
+        const items = Object.keys(cargo).filter(id => _num(cargo[id]) > 0).sort();
+        if (!items.length || !world) return res;
+        const at = Number.isFinite(ship.q) ? { q: ship.q, r: ship.r } : (player && Number.isFinite(player.q) ? { q: player.q, r: player.r } : null);
+        const town = at ? GoodsOwed.buyerAt(world, at) : null;
+        res.where = town ? town.name || null : null;
+        const sold = {}, ground = {};
+        let gold = 0;
+        for (const id of items) {
+            let qty = Math.floor(_num(cargo[id]));
+            if (!(qty > 0)) continue;
+            const r = town ? GoodsOwed.sellInto(world, town, id, qty) : { n: 0, gold: 0 };
+            if (r.n > 0) { sold[id] = r.n; gold = _round2(gold + r.gold); qty -= r.n; }
+            if (!(qty > 0)) continue;
+            const pile = at ? GroundGoods.leave(world, at.q, at.r, id, qty, { by: 'player', byName: (player && player.name) || 'you', src: 'seized' }) : null;
+            if (pile) { ground[id] = qty; continue; }
+            // (the quay is full: the port's folk carry it off to their houses)
+            const s = town || (at ? GoodsOwed.townAt(world, at.q, at.r) : null);
+            if (s) {
+                if (!s.finds || typeof s.finds !== 'object') s.finds = {};
+                s.finds[id] = (s.finds[id] || 0) + qty;
+            }
+        }
+        res.gold = gold;
+        res.sold = Object.keys(sold).length ? PlayerInventory.describe(sold) : '';
+        res.ground = Object.keys(ground).length ? PlayerInventory.describe(ground) : '';
+        if (gold > 0) {
+            // (the merchants' coin is already drawn from the port's purse: against the debt, the rest yours)
+            res.used = Finance._applyProceeds(player, world, st, loan, gold, 'drawn');
+            const rest = _round2(gold - res.used);
+            if (rest > 0) player.gold = _round2(_num(player.gold) + rest);
+        }
+        return res;
+    },
+
+    /**
+     * A seized ship's people: her hands paid off into the port's pool of
+     * sailors, her officers signed on ashore gone home, and her fittings'
+     * owner perks gone with her (as Ships.sellShip). → { crew, home }
+     */
+    _seizedShipAshore(world, player, ship) {
+        let home = 0, crew = 0;
+        if (world) {
+            home = Ships._officersLeave(world, ship, false);
+            const n = Ships.getCrew(ship) - home - Math.max(0, _num(ship.convictOars));
+            if (Number.isFinite(ship.q)) crew = Ships._returnSailors(world, ship.q, ship.r, n);
+            // (the convicts at her oars: to the crown's gang of the shore's realm, or let go — systems/penalLabour.js)
+            PenalLabour.shipGone(world, player, ship, 'seized');
+        }
+        Ships._applyOwnerPerks(player, ship.customizations, -1);
+        return { crew, home };
     },
 
     _removeProperty(player, world, prop) {

@@ -365,6 +365,8 @@ export const DataLoader = {
         if (econData.propertyResourceBonuses) Economy.PROPERTY_RESOURCE_BONUSES = econData.propertyResourceBonuses;
         // The towns' purses: what they start with, and whether production mints coin
         if (econData.townPurse) Economy.TOWN_PURSE = { ...Economy.TOWN_PURSE, ...econData.townPurse };
+        // The food model's rates (natural growth, starvation...) over the code's defaults
+        if (econData.food) Economy.FOOD = { ...Economy.FOOD, ...econData.food };
         // The agricultural year: harvest curves, seasonal prices, lean season
         if (econData.seasons) Seasons.configure(econData.seasons);
 

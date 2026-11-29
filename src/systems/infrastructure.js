@@ -2,6 +2,7 @@
 // INFRASTRUCTURE — Roads, bridges, irrigation
 // ============================================
 
+import { BuildStores } from './buildStores.js';
 import { Technology } from './technology.js';
 import { Hex } from '../core/hex.js';
 import { LandRegions } from '../world/landRegions.js';
@@ -13,6 +14,7 @@ import { LandHistory } from '../world/landHistory.js';
 import { Construction } from './construction.js';
 import { DataLoader } from '../core/dataLoader.js';
 import { PlayerInventory } from '../core/inventory.js';
+import { TravelModes } from '../core/travelModes.js';
 import { MoneySupply } from '../world/moneySupply.js';
 import { Utils } from '../core/utils.js';
 import { MountainBarriers } from '../world/mountainBarriers.js';
@@ -123,6 +125,11 @@ export const Infrastructure = {
         const upgrading = !!(infra.upgradesFrom && tile.infrastructure && tile.infrastructure.id === infra.upgradesFrom);
         const rawDays = Construction.infraDays(infra, tile, world);
         const buildDays = upgrading && rawDays > 0 ? Math.max(1, Math.round(rawDays * 0.75)) : rawDays;
+        // (the player's own stone and timber on the hex — a build yard, or their store-room in the town —
+        // stand in for that much coin: systems/buildStores.js)
+        const pb = BuildStores.pricedBuild(player, tile.settlement || tile, cost, infra.id);
+        const full = cost;
+        cost = pb.cost;
         if (player.gold < cost) {
             return { can: false, reason: `Need ${Utils.formatGold(cost)} gold (have ${Math.floor(player.gold)})` };
         }
@@ -181,7 +188,7 @@ export const Infrastructure = {
             // OK on required terrain (already checked)
         }
 
-        return { can: true, cost, buildDays };
+        return { can: true, cost, full, cover: pb.cover, saved: pb.saved, buildDays };
     },
 
     /**
@@ -194,11 +201,14 @@ export const Infrastructure = {
         const infra = Infrastructure.TYPES[infraType.toUpperCase()];
         const cost = check.cost;
 
+        const fromStore = BuildStores.draw(player, tile.settlement || tile, check.cover);
         player.gold -= cost;
         // The work is done by hands hired from the nearest town: the coin goes to its purse
         const town = Infrastructure._nearestTown(world, tile.q, tile.r);
-        if (town) Economy.payTown(town, cost);
-        else MoneySupply.leak(world, -cost, 'infrastructure');
+        if (cost > 0) {
+            if (town) Economy.payTown(town, cost);
+            else MoneySupply.leak(world, -cost, 'infrastructure');
+        }
 
         const buildDays = check.buildDays != null ? check.buildDays : (infra.buildTime || 0);
 
@@ -227,7 +237,7 @@ export const Infrastructure = {
         // Built instantly (no build time): it joins the road network now
         if (!tile.infrastructure.underConstruction) Infrastructure.joinRoadNetwork(world, tile);
 
-        return { success: true, infrastructure: tile.infrastructure, cost, buildDays };
+        return { success: true, infrastructure: tile.infrastructure, cost, buildDays, fromStore };
     },
 
     /**
@@ -588,7 +598,9 @@ export const Infrastructure = {
     withLoadSpeed(player, fn) {
         if (!player || !player.inventory) return fn();
         const prev = Infrastructure._loadScope;
-        Infrastructure._loadScope = { player, speed: PlayerInventory.loadSpeed(player) };
+        // (and the way they travel: on foot, riding, by cart — core/travelModes.js)
+        const mode = Infrastructure._modeParts(player, TravelModes.effective(player));
+        Infrastructure._loadScope = { player, speed: PlayerInventory.loadSpeed(player), mode };
         try {
             return fn();
         } finally {
@@ -596,12 +608,49 @@ export const Infrastructure = {
         }
     },
 
+    /**
+     * The way the player travels, as getPlayerHexDays wants it: { eff, walk,
+     * ride (a horse under them or in the shafts: the stable horse's own +movement
+     * is in the mode's figures, not the day's speed), extra (tired horse x a
+     * laden cart) }. A route search works it out once (withLoadSpeed).
+     */
+    _modeParts(player, eff) {
+        const walk = !eff || eff.key === 'walk' || !eff.cfg;
+        if (walk) return { eff, walk: true, ride: false, extra: 1 };
+        return {
+            eff, walk: false, ride: !!eff.cfg.horse,
+            extra: TravelModes.tiredFactor(player, eff) * TravelModes.cartLoadFactor(player, eff),
+        };
+    },
+
+    /** The way the player travels now (the route search's, else worked out: _modeParts). */
+    playerMode(player) {
+        if (!player) return { eff: null, walk: true, ride: false, extra: 1 };
+        const sc = Infrastructure._loadScope;
+        if (sc && sc.player === player && sc.mode) return sc.mode;
+        return Infrastructure._modeParts(player, TravelModes.effectiveCached(player));
+    },
+
+    /** Can the player's way of travel (a cart) go onto this tile at all? Off the road a cart has no way through mountains or marsh. */
+    modeBlocks(tile, player) {
+        if (!player || !tile || !tile.terrain) return false;
+        const M = Infrastructure.playerMode(player);
+        if (M.walk) return false;
+        if (Infrastructure._roadDays(tile, Infrastructure.travelConfig()) != null) return false;
+        return TravelModes.factor(M.eff.key, tile.terrain.id, false) === null;
+    },
+
     getPlayerHexDays(tile, player, day = player && Number.isFinite(player._travelDay) ? player._travelDay : null) {
         if (!tile || !tile.terrain || !tile.terrain.passable) return Infinity;
         const C = Infrastructure.travelConfig();
         const id = tile.terrain.id;
         const num = (v, d) => (Number.isFinite(v) && v > 0 ? v : d);
+        // On foot, riding or by cart (core/travelModes.js): walking is the figures as they stand
+        const M = player ? Infrastructure.playerMode(player) : null;
+        const moded = !!M && !M.walk;
         let speed = player && Number.isFinite(player._travelSpeed) && player._travelSpeed > 0 ? player._travelSpeed : 1;
+        // (riding or in the shafts, the horse's pace is the mode's: the day's speed without the stable horse's bonus)
+        if (moded && M.ride && Number.isFinite(player._travelSpeedRide) && player._travelSpeedRide > 0) speed = player._travelSpeedRide;
         // Overburdened: a load past what back, horse and cart carry slows every hex (core/inventory.js;
         // a route search works it out once: withLoadSpeed)
         if (player && player.inventory) {
@@ -612,6 +661,7 @@ export const Infrastructure = {
         let days;
         if (road != null) {
             days = road * num(C.roadTerrain[id], 1) / speed;
+            if (moded) days *= TravelModes.factor(M.eff.key, id, true) * M.extra;
             if (!tile.infrastructure && tile.roadExtra > 0) days += tile.roadExtra * C.roadExtraDays;
         } else {
             days = num(C.hexDays[id], num(C.hexDays.default, 0.75)) / speed;
@@ -622,10 +672,17 @@ export const Infrastructure = {
             days = MountainBarriers.passDays(tile, days) * MountainBarriers.winterMult(tile, day);
             // An old road (world/landHistory.js, terrainGen 17): a little quicker than open ground
             if (tile._oldRoad) days *= LandHistory.travelFactor();
+            // The way of travel: a horse quick on the open, a cart slow off the road, no way at all for it through mountains
+            if (moded) {
+                const f = TravelModes.factor(M.eff.key, id, false);
+                if (f === null) return Infinity;
+                days *= f * M.extra;
+            }
         }
-        // Fording: the stamina penalty's share of a full wade (a road's ford or ferry is half, a bridge none)
+        // Fording: the stamina penalty's share of a full wade (a road's ford or ferry is half, a bridge none;
+        // a cart's wheels in the river take longer)
         const pen = Infrastructure.getRiverPenalty(tile, player);
-        if (pen > 0) days += C.riverFordDays * pen / Infrastructure.RIVER_CROSSING_PENALTY;
+        if (pen > 0) days += C.riverFordDays * pen / Infrastructure.RIVER_CROSSING_PENALTY * (moded ? TravelModes.fordFactor(M.eff) : 1);
         return days;
     },
 

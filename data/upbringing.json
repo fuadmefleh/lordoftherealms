@@ -354,6 +354,7 @@
         "distantSeeds": { "cruel": 1.5, "wanderer": 1 },
         "tutorWageDays": 4, "tutorCourtierShare": 0.5, "tutorQualityBase": 1, "tutorQualityPerSkill": 0.11, "tutorQualityCap": 2.2,
         "tutorMinAge": 18, "tutorTownRoles": ["priest", "guard", "merchant", "noble"], "tutorListCap": 8,
+        "far": { "_comment": "Tutors sent for from another town when none is at hand (systems/farHire.js): up to `pool` lettered teachers asked (perTown a town), the best listCap shown; their wage is wageMult the local one; towns under minPopulation (0 = any) not asked. Journey per data/farHire.json.", "pool": 24, "perTown": 3, "listCap": 6, "wageMult": 1.15, "minPopulation": 0 },
         "focusSkill": { "martial": "combat", "stewardship": "commerce", "diplomacy": "diplomacy", "learning": "diplomacy", "intrigue": "stealth", "piety": "leadership" },
         "tutorOccupations": { "soldier": "martial", "carpenter": "stewardship", "tailor": "stewardship", "innkeeper": "stewardship", "fisher": "stewardship", "vagrant": "intrigue" },
         "tutorTraitSeeds": {

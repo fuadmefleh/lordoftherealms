@@ -10,6 +10,8 @@ import { Trading } from '../player/playerEconomy.js';
 import { NpcDisposition } from '../systems/npcDisposition.js';
 import { NpcFamily } from '../systems/npcFamily.js';
 import { House } from '../systems/house.js';
+import { Devotion } from '../systems/devotion.js';
+import { PlayerWorks } from '../player/playerWorks.js';
 
 beforeAll(async () => {
     if (!DataLoader._gamedata) {
@@ -42,6 +44,79 @@ function makeReligiousPlayer() {
         religion: { name: 'Light', followers: 0, buildings: [], influence: 0 },
     };
 }
+
+describe('A temple in a town where you own property', () => {
+    it('stands beside your workshop in a town; one house of worship to a hex; one building to a wild hex', () => {
+        const world = makeWorld();
+        const town = world.getTile(1, 0);
+        town.playerProperty = { type: 'workshop' };
+        const p = makeReligiousPlayer();
+        p.gold = 100000;
+        expect(PlayerReligion.buildReligiousBuilding(p, 'SHRINE', town, world).success).toBe(true);
+        expect(PlayerReligion.buildReligiousBuilding(p, 'TEMPLE', town, world).success).toBe(false);
+        const wild = world.getTile(0, 0);
+        wild.playerProperty = { type: 'farm' };
+        expect(PlayerReligion.buildReligiousBuilding(p, 'SHRINE', wild, world).success).toBe(false);
+    });
+});
+
+describe('A temple to a world faith you keep', () => {
+    function realmWorld() {
+        const w = makeWorld(2000);
+        const k = { id: 7, name: 'Valdoria', isAlive: true, temples: [], religion: { faithId: 'solaris', piety: 40 } };
+        w.getTile(1, 0).settlement.kingdom = 7;
+        w.getTile(1, 0).settlement.name = 'Ashford';
+        w.getKingdom = (id) => (id === 7 ? k : null);
+        w.events = [];
+        return { w, k };
+    }
+    const keeper = () => ({ name: 'Tester', gold: 100000, karma: 0, renown: 0, faith: 0, religion: null, devotion: { faithId: 'solaris', faithSince: 1, standing: {} } });
+
+    it("needs no religion of your own; consecrated when finished, it is one of the realm's temples", () => {
+        const { w, k } = realmWorld();
+        const p = keeper();
+        const town = w.getTile(1, 0);
+        expect(PlayerReligion.buildReligiousBuilding(p, 'TEMPLE', town, w).success).toBe(false);   // (no faith named: no own religion)
+        const res = PlayerReligion.buildReligiousBuilding(p, 'TEMPLE', town, w, { faithId: 'solaris' });
+        expect(res.success).toBe(true);
+        expect(town.religiousBuilding.faithId).toBe('solaris');
+        expect(Devotion.state(p).temples.length).toBe(1);
+        // (on the player's works list while it goes up; nothing counted until it stands)
+        expect(PlayerWorks.list(p, w).some(x => x.rec === town.religiousBuilding)).toBe(town.religiousBuilding.underConstruction);
+        PlayerReligion.worldFaithDaily(p, w);
+        expect(k.temples.length).toBe(0);
+        town.religiousBuilding.underConstruction = false;
+        const out = PlayerReligion.worldFaithDaily(p, w);
+        expect(out.dedicated.length).toBe(1);
+        expect(k.temples.length).toBe(1);
+        expect(k.temples[0].by).toBe('player');
+        expect(k.religion.piety).toBeGreaterThan(40);
+        expect(Devotion.standing(p, 'solaris')).toBeGreaterThan(0);
+        expect(Devotion.placeFaith(w, town, 'shrine', p)).toBe('solaris');
+        // ...once only
+        PlayerReligion.worldFaithDaily(p, w);
+        expect(k.temples.length).toBe(1);
+    });
+
+    it('a faith you have not taken up, or an oracle tower, is refused', () => {
+        const { w } = realmWorld();
+        const p = keeper();
+        expect(PlayerReligion.buildReligiousBuilding(p, 'SHRINE', w.getTile(1, 0), w, { faithId: 'other' }).success).toBe(false);
+        expect(PlayerReligion.buildReligiousBuilding(p, 'ORACLE_TOWER', w.getTile(1, 0), w, { faithId: 'solaris' }).success).toBe(false);
+    });
+
+    it("in a realm of another faith it stands, but is not the realm's", () => {
+        const { w, k } = realmWorld();
+        k.religion.faithId = 'somethingElse';
+        const p = keeper();
+        const town = w.getTile(1, 0);
+        expect(PlayerReligion.buildReligiousBuilding(p, 'SHRINE', town, w, { faithId: 'solaris' }).success).toBe(true);
+        town.religiousBuilding.underConstruction = false;
+        const out = PlayerReligion.worldFaithDaily(p, w);
+        expect(out.dedicated[0].realm).toBe(null);
+        expect(k.temples.length).toBe(0);
+    });
+});
 
 describe('Religious building yields', () => {
     it('copies the special yields from the JSON definition', () => {

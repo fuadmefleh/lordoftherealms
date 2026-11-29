@@ -43,8 +43,10 @@ import { Utils } from '../core/utils.js';
 import { Hex } from '../core/hex.js';
 import { DataLoader } from '../core/dataLoader.js';
 import { Economy } from '../world/economy.js';
+import { TownLand } from '../world/townLand.js';
 import { MoneySupply } from '../world/moneySupply.js';
 import { SettlementMarket } from '../world/settlementMarket.js';
+import { LostHoards } from '../world/lostHoards.js';
 import { Seasons } from '../world/seasons.js';
 import { KingdomNavy } from '../world/kingdomNavy.js';
 import { KingdomBonuses } from '../world/kingdomState.js';
@@ -65,6 +67,7 @@ import { PlayerMilitary } from '../player/playerMilitary.js';
 import { WorldUnit } from '../world/units.js';
 import { RealmArms } from '../world/realmArms.js';
 import { Kingdom } from '../world/kingdom.js';
+import { RealmMuster } from '../world/realmMuster.js';
 import { TownMemory } from './townMemory.js';
 import { Atrocities } from './atrocities.js';
 import { Interrogation } from './interrogation.js';
@@ -131,6 +134,11 @@ const DEFAULTS = {
         minMilitary: 60, share: 0.35, min: 30, max: 300,
         hexesPerDay: 2, extraDays: [2, 5], minDays: 3, maxDays: 20,
         sally: 0.25, sallyMorale: 40, returnShare: 0.8, stuckDays: 8,
+        // (of a host that beat your army: this share fell on the field; the rest not kept
+        // under arms (returnShare) go home to the realm's towns, as from a host that never fought)
+        wonDeadShare: 0.1,
+        // (of a host your army breaks: this share flee home to the realm's towns; the rest fell)
+        brokenHomeShare: 0.3,
     },
     civilWar: { momentum: 15, capitalMomentum: 40 },
 };
@@ -584,6 +592,9 @@ export const Sieges = {
         player.karma = _num(player.karma) + C.investKarma;
         Traits.recordAggression(player, s.kingdomId, { dread: 1 });
         Sieges._log(s, world, `The army invests ${s.name}: ${s.garrison} defenders, ${Math.round(s.stores)} days of food.`);
+        // (the quarters outside its walls go first: your men fall on them coming up, world/townLand.js)
+        const raided = TownLand.raidQuarters(world, tile.settlement, day, player.name || 'Your army');
+        if (raided) Sieges._log(s, world, `Your men fall on ${[raided.faubourg, raided.quarter].filter(Boolean).join(' and ')} outside the walls: ${raided.people} people killed or fled, ${raided.houses} houses burnt.`);
         if (world.events) world.events.push({ text: `🏰 ${player.name || 'A lord'} lays siege to ${s.name}!`, type: 'military' });
         return { success: true, siege: s };
     },
@@ -620,7 +631,9 @@ export const Sieges = {
         unit.objectiveQ = marching ? s.q : null;
         unit.objectiveR = marching ? s.r : null;
         unit.maxAge = 100000;
-        unit.inventory = { gold: Math.round(rel.strength * 2), food: rel.strength };
+        // (its victuals out of its realm's granaries, the towns keeping half their stock: world/realmMuster.js)
+        if (rel.food == null) rel.food = RealmMuster.victual(Sieges._kingdom(world, rel.kingdomId), world, rel.strength);
+        unit.inventory = { gold: Math.round(rel.strength * 2), food: Math.max(0, Math.floor(_num(rel.food))) };
         // (the host's war chest is its realm's coin, out of the nearest town's purse: World.fundUnitCoin)
         unit._rolledGold = unit.inventory.gold;
         world.units.push(unit);
@@ -642,8 +655,39 @@ export const Sieges = {
         if (!rel) return;
         const unit = (world.units || []).find(u => u.id === rel.id);
         if (unit) unit.destroyed = true;
+        Sieges._reliefDisband(world, rel, unit, 0);
+    },
+
+    /** A relief host broken by your army: brokenHomeShare of its men flee home, the rest fell. → fled */
+    _reliefFled(world, rel) {
+        const men = Math.max(0, Math.round(_num(rel && rel.strength)));
+        return RealmMuster.release(Sieges._kingdom(world, rel.kingdomId), world, Math.round(men * _num(Sieges.config().relief.brokenHomeShare, 0.3)), { q: rel.q, r: rel.r });
+    },
+
+    /**
+     * A relief host breaks up: `deadShare` of its men fell, returnShare of them
+     * rejoin the realm's army, the rest go home to its towns (world/realmMuster.js);
+     * the victuals it carried back into the granaries. → { kept, home, dead }
+     */
+    _reliefDisband(world, rel, unit, deadShare = 0) {
+        const R = Sieges.config().relief;
         const k = Sieges._kingdom(world, rel.kingdomId);
-        if (k) { k.military = _num(k.military) + Math.round(rel.strength * Sieges.config().relief.returnShare); if (rel.arms) RealmArms.attach(k, { stock: rel.arms }, Sieges.config().relief.returnShare); }
+        const men = Math.max(0, Math.round(_num(rel.strength)));
+        const dead = Math.round(men * Utils.clamp(_num(deadShare), 0, 1));
+        const kept = Math.min(men - dead, Math.round(men * R.returnShare));
+        const home = men - dead - kept;
+        if (k) {
+            k.military = _num(k.military) + kept;
+            if (rel.arms) RealmArms.attach(k, { stock: rel.arms }, R.returnShare);
+        }
+        RealmMuster.release(k, world, home, { q: rel.q, r: rel.r });
+        const food = unit && unit.inventory ? Math.max(0, Math.floor(_num(unit.inventory.food))) : 0;
+        if (food > 0) {
+            unit.inventory.food = 0;
+            const towns = RealmMuster.towns(k, world);
+            RealmMuster.restock(towns.length ? towns : [RealmMuster.nearestTown(world, rel.q, rel.r)], food);
+        }
+        return { kept, home, dead };
     },
 
     /** Shortest land route from `from` to `to` (breadth-first over passable tiles), or null. Draws nothing. */
@@ -691,7 +735,8 @@ export const Sieges = {
         }
         const unit = Sieges._reliefUnit(world, s);
         if (!unit) {
-            // Cut down on the road (or at the walls) by your army
+            // Cut down on the road (or at the walls) by your army: the survivors flee home
+            Sieges._reliefFled(world, rel);
             s.relief = null;
             s.morale = Utils.clamp(s.morale - C.defenderMorale.reliefBeaten, 0, 100);
             s.campMorale = Utils.clamp(s.campMorale + C.camp.reliefWon, 0, 100);
@@ -1182,6 +1227,7 @@ export const Sieges = {
         result.sally = sally;
         if (unit && !result.reason) unit.destroyed = true;
         if (!result.reason && result.victory) {
+            Sieges._reliefFled(world, relief);
             s.relief = null;
             s.garrison = Math.max(1, s.garrison - Math.round(sally * 0.5));
             s.morale = Utils.clamp(s.morale - C.defenderMorale.reliefBeaten, 0, 100);
@@ -1193,8 +1239,8 @@ export const Sieges = {
             result.message = `${relief.name} is broken! The defenders of ${s.name} lose heart.`;
             return result;
         }
-        const k = Sieges._kingdom(world, relief.kingdomId);
-        if (k) { k.military = _num(k.military) + Math.round(relief.strength * R.returnShare); if (relief.arms) RealmArms.attach(k, { stock: relief.arms }, R.returnShare); }
+        // (the host that beat you: some fell on the field, most rejoin the army, the rest go home)
+        Sieges._reliefDisband(world, relief, unit, R.wonDeadShare);
         s.relief = null;
         result.outcome = Sieges._finish(player, world, 'broken', `${relief.name} drives your army from before ${s.name}.`);
         result.message = result.outcome.text;
@@ -1282,8 +1328,10 @@ export const Sieges = {
         result.plunder = plunder;
         settlement.population = Math.max(1, Math.floor(_num(settlement.population) * K.popKeep));
         settlement.happiness = Utils.clamp(_num(settlement.happiness) + K.happiness, 0, 100);
-        // The market's stores are carried off or burned (world/settlementMarket.js)
-        SettlementMarket.loot(settlement, 0.8);
+        // The market's stores are carried off or burned (world/settlementMarket.js); a share of the
+        // durables its people hid outside the walls first: a lost hoard for a map to find (world/lostHoards.js)
+        const sacked = SettlementMarket.loot(settlement, 0.8);
+        LostHoards.fromSack(world, s.q, s.r, sacked, (id) => !(_num((SettlementMarket.good(id) || {}).spoil) > 0), s.name);
         settlement.lastRaidedDay = _day(world);
         // The town remembers: ruins on its streets for years, some for good (systems/townMemory.js)
         TownMemory.mark(settlement, 'sack', { by: player.house ? player.house.name : (player.name || null), byPlayer: true }, world);

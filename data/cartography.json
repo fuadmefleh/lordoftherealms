@@ -102,8 +102,19 @@
     "maxSpot": 0.9,
     "distrustLimit": 3
   },
+  "lostHoards": {
+    "_doc": "The world's ledger of buried and lost goods (world/lostHoards.js): what treasure maps, the wilds' coin and sea-less finds are drawn from. forgottenDays: a cache the dead buried (world.caches) or a burial's grave goods (world.burials) can turn up on a map after lying this long. minWorth: a hoard worth less (coin + 5 a good) is not mapped. sack.hidden: share of a sacked town's carried-off durable stores its people hid outside the walls (a hoard to find), at least sack.minGoods units; the rest burnt (booked). oldWorld.coinPerHoard: the old world's loose coin (the long dead's lost purses, old offerings), per old hoard, set once and never refilled: what the wilds' found coin draws on past the coin lost in play. origins: the treasure-dig origin of a cache laid from each kind of loss.",
+    "forgottenDays": 360,
+    "minWorth": 15,
+    "sack": { "hidden": 0.25, "minGoods": 3 },
+    "oldWorld": { "coinPerHoard": 150 },
+    "origins": { "earth": "forgotten_cache", "cache": "forgotten_cache", "sack": "fled_hoard", "grave": "lone_grave", "ruined": "forgotten_cache" }
+  },
   "treasureDigs": {
     "_comment": "Digging up a treasure map's cache (systems/treasureDigs.js). The origin is picked from the hex by a hash (terrain-biased); it decides the loot and who or what stands between you and it.",
+    "hoardLand": 400,
+    "_hoardLand": "The OLD WORLD's hoards are finite: one for every hoardLand open hexes of land, counted once (world/lostHoards.js oldWorld, Cartography._hoards). A treasure map points first to a real loss of the world in play (world/lostHoards.js: goods the earth took, a sacked town's hidden stores, the dead's forgotten caches and grave goods); only with none does it lay an old world's hoard, when the first map of it turns up; once all are laid, maps are copies to the caches not yet dug, and when every one is dug no more are drawn. An old hoard's origin goods and goldMult are laid into it once, when it is first dug (TreasureDigs._settle).",
+    "_lostOrigins": "forgotten_cache, fled_hoard and lone_grave are the origins of caches laid from a real loss in play (world/lostHoards.js): weight 0, so no hex is ever hashed to one; their goods are what was lost (no loot table), goldMult 1.",
     "legacyItems": { "ancient_relic": "ancient_artifact" },
     "origins": {
       "pirate_hoard": {
@@ -129,6 +140,24 @@
         "goldMult": 1.0, "loot": { "ancient_artifact": [1, 1], "ancient_coin": [1, 4], "amulet": [0, 1], "cursed_idol": [0, 1] },
         "encounters": { "none": 1, "trap": 5, "guardian": 3, "rivals": 1 },
         "guardian": "something that still keeps the tomb", "trap": "a stone seal that drops when the slab is lifted", "rivals": "grave robbers already at work in the passage"
+      },
+      "forgotten_cache": {
+        "name": "Forgotten Cache", "icon": "🪣", "weight": 0, "terrains": [], "terrainWeight": 1,
+        "goldMult": 1.0, "loot": {},
+        "encounters": { "none": 5, "trap": 1, "rivals": 2 },
+        "guardian": "a squatter who thinks the spot is his", "trap": "rotten boards over a pit someone dug and forgot", "rivals": "a pair of diggers who heard the same tale"
+      },
+      "fled_hoard": {
+        "name": "Hidden from the Sack", "icon": "🏺", "weight": 0, "terrains": [], "terrainWeight": 1,
+        "goldMult": 1.0, "loot": {},
+        "encounters": { "none": 4, "guardian": 1, "rivals": 3 },
+        "guardian": "the townsman who buried it, come back with a cudgel", "trap": "a collapsing cellar mouth", "rivals": "the town's own folk, digging for what their neighbours hid"
+      },
+      "lone_grave": {
+        "name": "A Lonely Grave", "icon": "🪦", "weight": 0, "terrains": [], "terrainWeight": 1,
+        "goldMult": 1.0, "loot": {},
+        "encounters": { "none": 5, "rivals": 2 },
+        "guardian": "a mourner who still keeps it", "trap": "the soft earth of the grave giving way", "rivals": "grave robbers with lanterns and a sack"
       }
     },
     "odds": {

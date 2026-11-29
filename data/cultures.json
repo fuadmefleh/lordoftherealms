@@ -188,7 +188,15 @@
         "legacyReputation": 10
     },
     "_translator": "An interpreter hired in a town: speaks its tongue, yours, and one or two more of the realms about. A hiring fee, a daily wage (they leave when unpaid), and a comprehension of `fluency` in what they speak.",
-    "translator": { "hire": 25, "wage": 4, "fluency": 70, "extraTongues": [1, 2] },
+    "translator": {
+        "hire": 25, "wage": 4, "fluency": 70, "extraTongues": [1, 2],
+        "folk": {
+            "_doc": "Interpreters are townsfolk (Languages.translatorOffer) who speak the player's tongue and another: their town's, their people's (person.culture), the town they came from (person.from), person.tongue / person.langs (>= speaksAt), and for the worldly roles[role] + jobs[job.id] of the tongues taught about. None here: one from the nearest town that has one, at farMult x the fee + the journey and farWageMult x the wage, arriving after the journey. Fee and wage go into their purse.",
+            "minAge": 18, "maxAge": 70, "speaksAt": 50, "farMult": 1.5, "farWageMult": 1.25,
+            "roles": { "merchant": 2, "noble": 1, "priest": 1 },
+            "jobs": { "merchant": 1, "innkeeper": 1, "carter": 1, "scribe": 1, "stallkeeper": 1, "server": 1 }
+        }
+    },
     "_effects": "What not understanding costs (by your level in the tongue spoken where you are). trade: added to the trade bonus (buy and sell). audience: the fluency (or a translator) a lord's audience needs. dialog: which conversation choices need which level.",
     "effects": {
         "trade": { "none": -0.12, "broken": -0.05, "conversational": 0, "fluent": 0.02 },

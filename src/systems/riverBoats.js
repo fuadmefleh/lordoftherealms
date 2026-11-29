@@ -169,11 +169,19 @@ export const RiverBoats = {
      * water joins them.
      */
     legFactor(world, player, fq, fr, tq, tr) {
+        const b = this.boat(player);
+        return this.legFactorFor(world, (b && this.kind(b.kind)) || {}, fq, fr, tq, tr);
+    },
+
+    /**
+     * legFactor for a boat of kind `k` ({ down, up }: a boat of your own, or
+     * a barge you take passage on — systems/passage.js).
+     */
+    legFactorFor(world, k, fq, fr, tq, tr) {
         const how = this.link(world, fq, fr, tq, tr);
         if (!how) return Infinity;
         if (how === 'still') return 1;
-        const b = this.boat(player);
-        const k = (b && this.kind(b.kind)) || {};
+        k = k || {};
         const cfg = this.config();
         const sev = Math.max(RiverLife.floodAt(world, fq, fr), RiverLife.floodAt(world, tq, tr));
         // (a great river: broad, deep water, quicker going both ways: data/rivers.json boats.great)

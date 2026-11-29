@@ -438,17 +438,35 @@ export const Damnatio = {
         const daughters = Damnatio._daughters(world, rec);
         if (daughters.length) return { name: _full(daughters[0]), label: `${_full(daughters[0])}, a daughter of the House`, kind: 'daughter', charId: daughters[0].id, restoreDay };
         if (rnd() >= hiddenChance) return null;
-        const kind = rnd() < 0.5 ? 'monk' : 'child';
+        let kind = rnd() < 0.5 ? 'monk' : 'child';
+        // A real person who hid: a child of the old name in the realm's towns (else
+        // anywhere), or a priest of the old seat (else of the realm) who kept its
+        // records; the other kind when the one is not to be found, else no one
+        const found = Damnatio._hidden(world, rec, kind) || Damnatio._hidden(world, rec, kind === 'monk' ? 'child' : 'monk');
+        if (!found) return null;
+        kind = found.kind;
         const def = (C.hiddenKinds || {})[kind] || {};
-        let name = kind === 'monk' ? 'Brother Anselm' : `young ${rec.dynasty}`;
-        try {
-            Utils.withRng(_rng(world, `hidden:${rec.key}`), () => {
-                const ch = Characters.generateCharacter({ culture: (k && k.culture) || 'Imperial', age: kind === 'monk' ? 50 : 8, dynasty: kind === 'child' ? rec.dynasty : undefined, gender: 'male' });
-                name = kind === 'monk' ? `Brother ${ch.firstName}` : _full(ch);
-            });
-        } catch (e) { /* the default name */ }
+        const p = found.p;
+        const name = kind === 'monk' ? `${p.gender === 'female' ? 'Sister' : 'Brother'} ${p.first}` : `${p.first} ${p.last}`;
         const town = (rec.seat && rec.seat.name) || 'the old seat';
-        return { name, label: `${name}, ${_fill(def.label || 'one who hid', { town })}`, kind, charId: null, restoreDay };
+        return { name, label: `${name}, ${_fill(def.label || 'one who hid', { town })}`, kind, charId: null, folk: { q: found.folk.q, r: found.folk.r, pid: p.id, town: found.s.name || null }, restoreDay };
+    },
+
+    /** A townsperson who could be the hidden one: { kind, folk, p, s } or null. Pure. */
+    _hidden(world, rec, kind) {
+        const day = _day(world);
+        const own = Characters._rosters(world, rec.kingdomId);
+        const all = own.concat(Characters._rosters(world).filter(x => !own.includes(x)));
+        const atSeat = x => (rec.seat && x.folk.q === rec.seat.q && x.folk.r === rec.seat.r ? 0 : 1);
+        const pools = kind === 'child' ? all : all.slice().sort((a, b) => atSeat(a) - atSeat(b));
+        for (const { s, folk } of pools) {
+            const hit = folk.people.filter(p => p && p.died == null && !p.away && (kind === 'child'
+                ? p.last === rec.dynasty && Characters._folkAge(p, day) < 16
+                : p.role === 'priest' && Characters._folkAge(p, day) >= 30))
+                .sort((a, b) => (kind === 'child' ? b.born - a.born : a.born - b.born) || a.id - b.id)[0];
+            if (hit) return { kind, folk, p: hit, s };
+        }
+        return null;
     },
 
     /** Hire blades to silence the one who remembers. → { success, text } */
@@ -467,6 +485,10 @@ export const Damnatio = {
                 const k = _kingdom(world, rec.kingdomId);
                 const c = _arr(k && k.characterData && k.characterData.children).find(x => x && x.id === who.charId);
                 if (c) { c.isAlive = false; c.deathDay = _day(world); c.deathCause = 'a knife in the dark'; }
+            }
+            if (who.folk) {
+                const f = Characters.folkOf(world, { folk: who.folk });
+                if (f && f.p.died == null) { f.p.died = _day(world) || 1; f.p.cause = 'a knife in the dark'; }
             }
             rec.rememberer = null;
             player.karma = _num(player.karma) + _num(S.karma);
@@ -513,9 +535,11 @@ export const Damnatio = {
         for (const rec of Object.values(Damnatio.state(world).houses)) {
             const who = rec && rec.erased && !rec.restored ? rec.rememberer : null;
             if (!who) continue;
-            if (who.charId) {
+            if (who.charId || who.folk) {
                 const k = _kingdom(world, rec.kingdomId);
-                const c = _arr(k && k.characterData && k.characterData.children).find(x => x && x.id === who.charId);
+                const f = who.folk ? Characters.folkOf(world, { folk: who.folk }) : null;
+                const c = who.charId ? _arr(k && k.characterData && k.characterData.children).find(x => x && x.id === who.charId)
+                    : (f && f.p.died == null ? { isAlive: true } : null);
                 if (!c || !c.isAlive) {
                     rec.rememberer = null;
                     const text = Damnatio.line('forgotten', { who: who.name, house: rec.name }, `${rec.name} is forgotten.`);

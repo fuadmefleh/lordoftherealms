@@ -162,6 +162,35 @@ function _agentsHtml(player, world, gold) {
     return html;
 }
 
+/** Leagues against overmighty AI realms, as your crown sees them (Coalitions.realmLeaguesView): asked to swear, sworn, or calling one. */
+function _realmLeaguesHtml(player, world, gold) {
+    const v = Coalitions.realmLeaguesView(world, player);
+    if (!v.ruled && !v.leagues.length) return '';
+    let html = sectionHead('Leagues against overmighty crowns');
+    if (!v.ruled) html += `<div style="${MUTED}">You rule no realm: these leagues are the crowns' business, not yours.</div>`;
+    for (const L of v.leagues) {
+        let body = `<div style="${MUTED}">Against ${esc(L.target)} · led by ${esc(L.leader)} · ${L.stage === 'forming' ? `<span style="color:#f5c542;">terms open until day ${L.dueDay}</span>` : '<span style="color:#e06060;">at war</span>'} · resolve ${L.resolve}</div>`;
+        body += `<div style="${MUTED}">Sworn: ${L.members.map(m => `${esc(m.name)}${m.player ? ' (your crown)' : ''}${m.war ? ' ⚔️' : ''}`).join(', ')}</div>`;
+        if (L.terms) body += `<div style="${MUTED}">Their terms: ${Utils.formatGold(L.terms.gold)}g (shared among the members), or war.</div>`;
+        const rows = [];
+        if (L.invited) {
+            rows.push(_row('⚜️', `Swear ${esc(v.ruled)} to it`, `Your crown shares what ${esc(L.target)} pays; if it will not, your realm goes to war with it beside the rest${L.stage === 'active' ? ' — now' : ''}.`, 'realmJoin', [L.id]));
+            rows.push(_row('✋', 'Decline', 'Its members think a little less of your crown.', 'realmDecline', [L.id]));
+        } else if (L.sworn) {
+            rows.push({ icon: '⚜️', name: `${esc(v.ruled)} is sworn`, desc: L.atWar ? `At war with ${esc(L.target)} as the league's member.` : L.stage === 'forming' ? 'Bound to march if the terms are refused.' : 'Sworn, but not yet at war (a truce, or too many wars).', side: 'sworn', tone: 'good' });
+            rows.push(_row('🚪', 'Withdraw your crown', 'The war it brought ends; the members call it oath-breaking.', 'realmLeave', [L.id], true, '', '', 'bad'));
+        }
+        if (L.log.length) body += `<div style="${MUTED}">${L.log.slice().reverse().map(e => `Day ${e.day}: ${esc(e.text)}`).join('<br>')}</div>`;
+        html += card(body + rowList(rows), { icon: '⚜️', title: esc(L.name), side: L.sworn ? 'your crown is sworn' : L.invited ? 'asks your crown' : '' });
+    }
+    if (v.ruled && v.callable.length) {
+        html += rowList(v.callable.map(c => _row('📯', `Call a league against ${esc(c.name)}`,
+            `Its might ${c.power}. ${c.pool.length ? `Would answer: ${c.pool.map(esc).join(', ')}.` : ''} Your crown leads it.`,
+            'realmCall', [c.kingdomId], !c.why, esc(c.why || ''), price(c.cost, gold >= c.cost))), 'Call the crowns against one');
+    }
+    return html;
+}
+
 function _pastHtml(v) {
     if (!v.history || !v.history.length) return '';
     const L = v.stats || {};
@@ -216,6 +245,7 @@ Object.assign(ActionMenu, {
 
         html += _siegeClockHtml(player, world);
         html += _agentsHtml(player, world, gold);
+        html += _realmLeaguesHtml(player, world, gold);
         html += _pastHtml(v);
         html += '</div>';
         game.ui.showCustomPanel('⚜️ Threats', html);
@@ -232,6 +262,11 @@ Object.assign(ActionMenu, {
         else if (action === 'turn') res = RivalAgents.turn(player, world, args[0]);
         else if (action === 'expose') res = RivalAgents.expose(player, world, args[0]);
         else if (action === 'inquire') res = RivalAgents.inquire(player, world, args[0], args[1]);
+        // (your crown in the leagues against AI realms: systems/coalitions.js)
+        else if (action === 'realmJoin') res = Coalitions.joinRealmLeague(world, player, args[0]);
+        else if (action === 'realmDecline') res = Coalitions.declineRealmLeague(world, player, args[0]);
+        else if (action === 'realmLeave') res = Coalitions.leaveRealmLeague(world, player, args[0]);
+        else if (action === 'realmCall') res = Coalitions.callRealmLeague(world, player, args[0]);
         else return;
         if (!res || !res.success) {
             game.ui.showNotification('⚜️ Threats', (res && res.reason) || 'That cannot be done.', 'error');

@@ -50,6 +50,7 @@ import { TownLabour } from '../world/townLabour.js';
 import { Construction } from './construction.js';
 import { NpcMemory } from './npcMemory.js';
 import { MoneySupply } from '../world/moneySupply.js';
+import { GoodsOwed } from './goodsOwed.js';
 
 const FALLBACK_CONFIG = {
     ungovernedDistance: 6,
@@ -327,17 +328,48 @@ export const Holdings = {
         return Math.round(_num(cfg.materialPrices[goodId], 10) * _num(cfg.buyMarkup, 1.5));
     },
 
-    /** Gold and materials a project needs, and what buying the missing materials here costs. */
-    quote(player, projectId) {
+    /**
+     * Gold and materials a project needs, and what buying the missing ones costs.
+     * With the world and the holding's hex: the packs count only when the player
+     * stands there; what is missing is bought out of the holding town's market
+     * stock at its price, the rest out of the nearest market that holds it, the
+     * carters' fee on top (m.sources: [{ s, n, cost, carriage, dist }]); what no
+     * market near enough holds is m.short. Without a world (old callers), the
+     * packs count and the flat price of data/holdings.json stands.
+     */
+    quote(player, projectId, world = null, q = null, r = null) {
         const def = Holdings.project(projectId);
         if (!def) return null;
         const inv = (player && player.inventory) || {};
+        const s0 = world && typeof world.getTile === 'function' && Number.isFinite(q) ? ((world.getTile(q, r) || {}).settlement || null) : null;
+        // (a town that keeps no market record — a bare test town, an old save before its first
+        // market day — sells at the flat price, as before)
+        const live = !!(s0 && s0.market);
+        const here = !world || !Number.isFinite(q) || !!(player && player.q === q && player.r === r);
+        const s = live ? s0 : null;
         const materials = Object.entries(def.materials || {}).map(([id, need]) => {
-            const have = Math.max(0, _num(inv[id]));
-            return { id, need, have, missing: Math.max(0, need - have), price: Holdings._materialPrice(id) };
+            const have = here ? Math.min(need, Math.max(0, _num(inv[id]))) : 0;
+            const missing = Math.max(0, need - have);
+            if (!live) return { id, need, have, missing, price: Holdings._materialPrice(id), cost: missing * Holdings._materialPrice(id), sources: [], short: 0 };
+            const sources = [];
+            let left = missing, cost = 0;
+            const local = left > 0 && s ? GoodsOwed.buyCost(world, s, id, left) : null;
+            if (local && local.n > 0) { sources.push({ s, n: local.n, cost: local.cost, carriage: 0, dist: 0 }); left -= local.n; cost += local.cost; }
+            if (left > 0) {
+                const far = GoodsOwed.nearestStocked(world, q, r, id, left, { except: s });
+                const fq = far ? GoodsOwed.buyCost(world, far.s, id, left) : null;
+                if (fq && fq.n >= left) {
+                    const carriage = GoodsOwed.carriage(id, left, far.dist);
+                    sources.push({ s: far.s, n: left, cost: fq.cost, carriage, dist: far.dist });
+                    cost += fq.cost + carriage;
+                    left = 0;
+                }
+            }
+            const bought = missing - left;
+            return { id, need, have, missing, price: bought > 0 ? Math.round(cost / bought) : 0, cost, sources, short: left, here };
         });
-        const buyCost = materials.reduce((s, m) => s + m.missing * m.price, 0);
-        return { gold: _num(def.gold), materials, buyCost, total: _num(def.gold) + buyCost };
+        const buyCost = materials.reduce((a, m) => a + m.cost, 0);
+        return { gold: _num(def.gold), materials, buyCost, total: _num(def.gold) + buyCost, here };
     },
 
     /**
@@ -368,10 +400,16 @@ export const Holdings = {
         if (!def.upgradeOf && Holdings.usedSlots(h) >= Holdings.slots(ref.settlement)) {
             return { ok: false, reason: 'No free development slot. The town must grow first.' };
         }
-        const quote = Holdings.quote(player, projectId);
+        const quote = Holdings.quote(player, projectId, world, q, r);
         const missing = quote.materials.filter(m => m.missing > 0);
         if (missing.length && !buyMissing) {
             return { ok: false, reason: `Missing ${missing.map(m => `${m.missing} ${m.id}`).join(', ')}.`, quote };
+        }
+        const short = quote.materials.filter(m => m.short > 0);
+        if (short.length) {
+            const reach = GoodsOwed.config().reach;
+            const packs = quote.here ? '' : ' (what is in your packs counts only when you are there)';
+            return { ok: false, reason: `No market within ${reach} hexes holds ${short.map(m => `${m.short} ${m.id.replace(/_/g, ' ')}`).join(', ')}: bring it in your packs${packs}.`, quote };
         }
         const need = quote.gold + (buyMissing ? quote.buyCost : 0);
         if (_num(player.gold) < need) return { ok: false, reason: `Needs ${Utils.formatGold(need)} gold.`, quote };
@@ -388,17 +426,26 @@ export const Holdings = {
         const quote = check.quote;
         let paid = quote.gold;
         if (!player.inventory) player.inventory = {};
+        let toTown = quote.gold;
         for (const m of quote.materials) {
             const used = Math.min(m.need, m.have);
             if (used > 0) {
                 player.inventory[m.id] -= used;
                 if (player.inventory[m.id] <= 0) delete player.inventory[m.id];
             }
+            // (bought out of the markets that hold them: their stock taken, their purse paid —
+            // the carters' fee to the town they set out from)
+            if (!m.sources.length) toTown += m.cost;
+            for (const src of m.sources) {
+                SettlementMarket.take(src.s, m.id, src.n);
+                if (src.s === ref.settlement) toTown += src.cost + src.carriage;
+                else _payTownOr(world, src.s, src.cost + src.carriage, 'holdingWorks');
+            }
         }
         paid += quote.buyCost;
         player.gold -= paid;
-        // (the masons' wages and the bought materials are paid into the town)
-        _payTownOr(world, ref.settlement, paid, 'holdingWorks');
+        // (the masons' wages and the materials bought there are paid into the town)
+        _payTownOr(world, ref.settlement, toTown, 'holdingWorks');
         const days = Economy.scaleBuildDays(_num(def.days, 5), world, q, r);
         h.queue.push({ id: projectId, progress: 0, days, startedDay: (world && world.day) || 0, paid });
         Holdings.ensureLedger(player);

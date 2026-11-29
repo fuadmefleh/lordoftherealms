@@ -535,6 +535,9 @@ Object.assign(InnerMap, {
             !allProps.includes(this._currentWorldTileRef.playerProperty)) {
             allProps.push(this._currentWorldTileRef.playerProperty);
         }
+        // (the player's temple: world/innerMap/lots.js _playerTemple)
+        const temple = this._playerTemple ? this._playerTemple(this._currentWorldTileRef) : null;
+        if (temple && !allProps.includes(temple)) allProps.push(temple);
 
         for (const prop of allProps) {
             if (prop.innerQ === undefined || prop.innerR === undefined) continue;

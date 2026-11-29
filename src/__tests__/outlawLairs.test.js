@@ -180,6 +180,8 @@ describe('growth and raids', () => {
         const k = w.getKingdom(lair.kingdomId);
         lair.wild = false;
         if (k) k.stability = 90;
+        // (men are paid to join out of the hoard: give it the coin)
+        lair.hoard.gold = 1000;
         const s0 = lair.strength;
         runDays(w, p, 10);
         const calm = lair.strength - s0;
@@ -233,12 +235,15 @@ describe('growth and raids', () => {
         // Home again: the coin goes into the hoard and the riders rejoin the garrison
         const hoard0 = lair.hoard.gold;
         const carried = unit.inventory.gold || 0;
+        const men0 = lair.strength;
         unit.q = lair.q;
         unit.r = lair.r;
         runDays(w, p, 1);
         expect(lair.parties.length).toBe(0);
         expect(unit.destroyed).toBe(true);
-        expect(lair.hoard.gold).toBe(hoard0 + carried);
+        // (less any new men's joining shares, paid out of it into their towns)
+        const joined = Math.max(0, Math.round(lair.strength - men0));
+        expect(lair.hoard.gold).toBeCloseTo(hoard0 + carried - joined * OutlawLairs.recruitCfg().fee, 2);
     });
 
     it('a party cut down by the player costs the lair its men; a bargain makes its riders spare the player', () => {
@@ -432,8 +437,10 @@ describe('the player\'s dealings', () => {
         const s0 = lair.strength;
         expect(OutlawLairs.payTribute(p, w, lair.id).success).toBe(true);
         expect(p.gold).toBe(gold0 - price);
-        expect(lair.hoard.gold).toBe(hoard0 + price);
-        expect(lair.strength).toBeGreaterThan(s0);
+        // (the coin draws men out of the towns about, each paid his share to join)
+        const joined = Math.round(lair.strength - s0);
+        expect(joined).toBeGreaterThan(0);
+        expect(lair.hoard.gold).toBeCloseTo(hoard0 + price - joined * OutlawLairs.recruitCfg().fee, 2);
         w.day = lair.tribute.until + 1;
         OutlawLairs.state(p).lastDay = null;
         const notices = OutlawLairs.processDay(w, p).notices;

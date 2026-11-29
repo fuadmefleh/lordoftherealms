@@ -152,6 +152,82 @@ function _palmsGrowIn(terrain) {
     return hot.includes(String(terrain).toLowerCase());
 }
 
+// The almshouse's ground: its widest design (data/buildingKit.json almshouse_*: 9 wide, 6 high
+// with its porch) and a column of air either side
+const ALMS_W = 9, ALMS_H = 6;
+// (no further from the church's walls than this, in tiles across and down: else no ground is kept)
+const MAX_ALMS_GAP = 10;
+const ALMS_HOLY = new Set(['church', 'temple', 'chapel']);
+
+/**
+ * Keep the almshouse's ground by the church (world/townAlmshouse.js stands it there once
+ * endowed): ALMS_W × ALMS_H (else 7 wide) fronting a street, as near the church's walls as there is
+ * open ground — on the church's own row before one round the corner, no further than MAX_ALMS_GAP —
+ * ties broken by a hash of the town. Its cells carry _reserved (nothing else stands there) and
+ * _almsGround (its anchor "q,r"). Hashes only.
+ * → { q, r, q0, q1, r0, r1 } (the anchor: its front row's middle) or null.
+ */
+export function planAlmsGround(tiles, W, H, placed, isRoad, settlement, lines) {
+    const holy = (placed || []).filter(p => p && ['church', 'temple', 'chapel'].includes(p.type))
+        .sort((a, b) => (a.type === 'church' ? 0 : 1) - (b.type === 'church' ? 0 : 1))[0];
+    if (!holy) return null;
+    const key = `${(settlement && (settlement.foundingName || settlement.name)) || ''}|${holy.left}`;
+    let h = 2166136261;
+    for (let i = 0; i < key.length; i++) { h ^= key.charCodeAt(i); h = Math.imul(h, 16777619); }
+    const clear = (q0, q1, r0, r1) => {
+        for (let r = r0; r <= r1; r++) for (let q = q0; q <= q1; q++) {
+            if (q < 2 || r < 2 || q >= W - 2 || r >= H - 2) return false;
+            const t = tiles[r][q];
+            if (!t || t.isRoad || t.customBuilding || t.customBuildingPart || t.customObject || t.customObjectPart || t._reserved || t._lot || t._wet || t._townWall) return false;
+            if (t.subTerrain && (t.subTerrain.passable === false || /water/.test(t.subTerrain.id || ''))) return false;
+        }
+        return true;
+    };
+    // Every spot along the town's streets near the church (its front on a street, as a house's), the
+    // nearest to the church's walls first: on its own street beside it before one round the corner
+    const top = holy.top != null ? holy.top : holy.front - 8;
+    const gapTo = (q0, q1, r0, r1) => Math.max(0, Math.max(q0 - holy.right, holy.left - q1) - 1) + Math.max(0, Math.max(r0 - holy.front, top - r1) - 1);
+    // (the long almshouse's ground, else the short one's: data/buildingKit.json almshouse_*_short, 7 wide)
+    for (const w of [ALMS_W, ALMS_W - 2]) {
+        const cands = [];
+        for (const line of lines || []) {
+            if (!line || line.kind === 'plaza') continue;
+            for (let x = line.x0; x + w - 1 <= line.x1; x++) {
+                let front = Infinity;
+                for (let q = x; q <= x + w - 1; q++) front = Math.min(front, line.top(q));
+                const r = front - 1, r0 = r - ALMS_H + 1;
+                const g = gapTo(x, x + w - 1, r0, r);
+                if (g > MAX_ALMS_GAP) continue;
+                cands.push({ q0: x, q1: x + w - 1, r0, r, g: g + (r === holy.front ? 0 : 2) + (((h ^ (x * 2654435761)) >>> 0) % 97) / 1000 });
+            }
+        }
+        cands.sort((a, b) => a.g - b.g);
+        for (const c of cands) {
+            if (!clear(c.q0 - 1, c.q1 + 1, c.r0, c.r)) continue;
+            const mid = c.q0 + Math.floor(w / 2);
+            if (!isRoad(mid, c.r + 1)) continue;
+            const at = `${mid},${c.r}`;
+            for (let y = c.r0; y <= c.r; y++) for (let x = c.q0; x <= c.q1; x++) { tiles[y][x]._reserved = true; tiles[y][x]._almsGround = at; }
+            return { q: mid, r: c.r, q0: c.q0, q1: c.q1, r0: c.r0, r1: c.r, w };
+        }
+    }
+    return null;
+}
+
+/**
+ * May a planned building's upper storeys hang over tile t (index k = r * W + q)? Open ground, a
+ * lane (not the high street, cross road or square: `wide`), another's upper storeys. Never water,
+ * a wall, a crag, a lot or churchyard (_reserved), a prop, another building's ground floor.
+ */
+export function planOverOk(t, k, roads, wide) {
+    if (!t || t._wet || t._sea || t._townWall || t._plaza || t._reserved || t._lot || t._grave || t.building) return false;
+    if (t._cragTop !== undefined || (t.subTerrain && /water/.test(t.subTerrain.id || ''))) return false;
+    if (t.customBuilding || (t.customBuildingPart && !t.customBuildingPart.over)) return false;
+    if (t.customObject || t.customObjectPart) return false;
+    if (t.isRoad) return !!(roads && roads.has(k)) && !(wide && wide.has(k));
+    return !(t.subTerrain && t.subTerrain.passable === false);
+}
+
 export function planTown(tiles, settlement, rng, W, H, layoutIn = null, planOpts = {}) {
     // The culture's materials and house styles (world/cultures.js), when the world builds by culture
     const palette = (planOpts && planOpts.palette) || null;
@@ -160,7 +236,17 @@ export function planTown(tiles, settlement, rng, W, H, layoutIn = null, planOpts
     const arch = (planOpts && planOpts.arch && planOpts.arch.culture) ? planOpts.arch : null;
     const AP = (arch && arch.plan) || {};
     const type = PLAN[settlement.type] ? settlement.type : 'village';
-    const P = arch ? _archPlan(PLAN[type], AP, type) : PLAN[type];
+    const P0 = arch ? _archPlan(PLAN[type], AP, type) : PLAN[type];
+    // A building stands only on its ground floor (world/customBuildings.js footprintOf), its
+    // storeys over the yard behind and a row of the lane at its back (fitsBuilding): a town's
+    // blocks between its lanes need be no deeper than its houses, so its lanes run closer and
+    // there are more of them — more street to build along. A village keeps its loose crofts.
+    // (worlds since terrainGen 4, planOpts.packed: an older world's towns keep the plan they had)
+    const packed = !!(planOpts && planOpts.packed);
+    // (a city or a capital the closest: a town keeps a yard more behind its houses)
+    const closer = type === 'town' ? 1 : 2;
+    const P = type === 'village' || !packed ? P0
+        : { ...P0, laneGap: [Math.max(10 - closer, P0.laneGap[0] - closer), Math.max(11 - closer, P0.laneGap[1] - closer)], lanes: P0.lanes + 1 };
     const cx = Math.floor(W / 2) + Math.round((rng() - 0.5) * 4);
     const cy = Math.floor(H / 2) + Math.round((rng() - 0.5) * 4);
     const R = Math.min(P.R, Math.floor(Math.min(W, H) / 2) - 6);
@@ -192,6 +278,7 @@ export function planTown(tiles, settlement, rng, W, H, layoutIn = null, planOpts
 
     const roadTiles = [];
     const roadSet = new Set();
+    const wideSet = new Set();
     // `ref` is the cell whose distance decides paving, so a street's cobbles end square across it
     const addRoad = (q, r, kind = 'lane', ref = null) => {
         if (q < 0 || r < 0 || q >= W || r >= H) return;
@@ -202,6 +289,8 @@ export function planTown(tiles, settlement, rng, W, H, layoutIn = null, planOpts
             t.paving = { sheetPath: FLOORS, sx: (c + q % BLOCK) * 32, sy: (rr + r % BLOCK) * 32 };
             t._pave = kind;
         }
+        // (the high street, the cross road and the square: no house's upper storeys hang over them)
+        if (kind === 'main' || kind === 'plaza') wideSet.add(k);
         if (roadSet.has(k)) return;
         roadSet.add(k);
         roadTiles.push({ q, r });
@@ -321,12 +410,30 @@ export function planTown(tiles, settlement, rng, W, H, layoutIn = null, planOpts
     const placed = [];
     let count = 0;
 
-    /** Can `def` stand with its anchor at (q, r)? */
+    /**
+     * Can `def` stand with its anchor at (q, r)? Only its ground storey (world/customBuildings.js
+     * footprintOf) wants clear ground: its upper storeys and roof (meta `walkBehind`) may hang over
+     * a back garden, a yard, the near row of the lane behind, or another's upper storeys — never
+     * the map's edge, water, a wall, the square, the high street or cross road, a lot or a churchyard
+     * (_reserved), something standing there, or another's ground floor (planOverOk).
+     */
     const fitsBuilding = (def, q, r) => {
+        let lane = null;
         for (const m of def.meta || []) {
             const fq = q + m.q, fr = r + m.r;
             if (fq < 1 || fr < 1 || fq >= W - 1 || fr >= H - 1) return false;
             const t = tiles[fr][fq];
+            if (m.walkBehind && packed) {
+                if (!planOverOk(t, fr * W + fq, roadSet, wideSet)) return false;
+                // (over a lane, a row of it at most: the lane stays a lane, the doors across it clear)
+                if (t.isRoad) {
+                    lane = lane || new Map();
+                    const n = (lane.get(fq) || 0) + 1;
+                    if (n > 1) return false;
+                    lane.set(fq, n);
+                }
+                continue;
+            }
             if (t.isRoad || t.customBuilding || t.customBuildingPart || t.customObject || t.customObjectPart || t._reserved) return false;
         }
         return true;
@@ -335,6 +442,8 @@ export function planTown(tiles, settlement, rng, W, H, layoutIn = null, planOpts
         tiles[r][q].customBuilding = { defId: def.id };
         for (const m of def.meta || []) {
             const t = tiles[r + m.r][q + m.q];
+            // (over another's upper storeys, theirs it stays, as on a lot: world/innerMap/lots.js)
+            if (m.walkBehind && t.customBuildingPart) continue;
             if (m.q !== 0 || m.r !== 0) t.customBuildingPart = m.walkBehind ? { anchorQ: q, anchorR: r, over: true } : { anchorQ: q, anchorR: r };
             if (m.door) {
                 t._doorMarker = { anchorQ: q, anchorR: r, defId: def.id };
@@ -417,7 +526,8 @@ export function planTown(tiles, settlement, rng, W, H, layoutIn = null, planOpts
         return arch && palette ? byPaletteFit(common) : common;
     };
     const ownHouses = ownOfType('house');
-    const houses = ownHouses.length ? ownHouses : CustomBuildings.getByType('house').filter(d => d.meta && d.bounds && !d._procedural);
+    // (never a suburb's lean-to or shack: world/customBuildings.js isShack)
+    const houses = ownHouses.length ? ownHouses : CustomBuildings.getByType('house').filter(d => d.meta && d.bounds && !d._procedural && !CustomBuildings.isShack(d));
     const byStyle = {};
     for (const d of houses) (byStyle[d.style || 'row'] = byStyle[d.style || 'row'] || []).push(d);
 
@@ -430,6 +540,9 @@ export function planTown(tiles, settlement, rng, W, H, layoutIn = null, planOpts
     const landmarkTypes = [...required, ...optional.slice(0, Math.max(0, Math.round(optional.length * 0.6)))];
     const frontLines = lines.filter(l => l.kind !== 'plaza');
     const plazaLine = lines.find(l => l.kind === 'plaza');
+    // (a town, city or capital packed on its ground floors keeps ground by its church for an almshouse: 4a⅓)
+    const wantAlms = packed && type !== 'village' && !(planOpts && planOpts.almsGround === false);
+    tiles._almsGround = null;
     for (const t of landmarkTypes) {
         if (count >= P.maxBuildings) break;
         const defs = defsOfType(t);
@@ -456,12 +569,20 @@ export function planTown(tiles, settlement, rng, W, H, layoutIn = null, planOpts
             }
             if (done) break;
         }
+        // (the almshouse's ground by the church, kept before the landmarks after it crowd round: 4a⅓)
+        if (done && wantAlms && !tiles._almsGround && ALMS_HOLY.has(t)) tiles._almsGround = planAlmsGround(tiles, W, H, placed, isRoad, settlement, frontLines);
     }
 
     // 4a¼. The churchyard: beside the church or temple, or on a village's edge (world/churchyard.js);
     // its graves are the town's dead, stood on entering (world/innerMap/graves.js). Draws no rng.
     // Worlds made since terrainGen 5 (planOpts.churchyard): an older save's towns keep their plan.
     tiles._graveyard = planOpts && planOpts.churchyard ? planChurchyard({ tiles, W, H, type, settlement, placed, frontLines, reach, isRoad }) : null;
+
+    // 4a⅓. The almshouse's ground: a town, city or capital packed on its ground floors keeps a plot
+    // on the church's street, beside it, for the almshouse its poor may one day be given
+    // (world/townAlmshouse.js stands it there); open ground till then. Draws no rng.
+    // (kept as soon as the church stands, before the other landmarks crowd round it: above)
+    if (wantAlms && !tiles._almsGround) tiles._almsGround = planAlmsGround(tiles, W, H, placed, isRoad, settlement, frontLines);
 
     // 4a½. Building lots: empty ground set aside along the streets, for sale to anyone (world/lotBook.js).
     // Many in a village, few in a city. Each fronts its street; tiles carry _lot = its id.
@@ -552,6 +673,38 @@ export function planTown(tiles, settlement, rng, W, H, layoutIn = null, planOpts
         const byFit = (arr) => (palette && !ownHouses.length ? byPaletteFit(arr) : arr);
         return [...byFit(_shuffle([...list], rng)).slice(0, 8), ...byFit(_shuffle([...lowHouses], rng)).slice(0, 6)];
     };
+    // A town's, city's or capital's share of tenements and row-house terraces (data/townHousing.json
+    // mix for its size: what it is founded with — never its later rebuilding, world/townRebuilds.js,
+    // so the plan stays as it was laid), off its edge, from the Age of Timber on: tall, standing only on
+    // their ground floor, their storeys over the yards behind (fitsBuilding). Low timbered tenements
+    // before the Age of Stone, the tall stone ones in it and after.
+    const denseMix = (() => {
+        if (type === 'village' || !packed || planOpts.dense === false) return null;
+        const eraIdx = eraLook && Number.isFinite(eraLook.eraIdx) ? eraLook.eraIdx : (type === 'town' ? 1 : 2);
+        if (eraIdx < 1) return null;
+        const th = DataLoader._gamedata && DataLoader._gamedata.townHousing;
+        const mix = th && th.mix && th.mix[type];
+        if (!mix) return null;
+        const ten = Math.max(0, (+mix.tenement || 0) + (+mix.lodging || 0));
+        const row = Math.max(0, (+mix.row || 0) * 0.6);
+        const ok = d => d && d.meta && d.bounds && d.bounds.maxRow <= 0;
+        const tens = CustomBuildings.getByType('tenement').filter(ok);
+        const low = tens.filter(d => /_low_/.test(d.id)), tall = tens.filter(d => !/_low_/.test(d.id));
+        const tallPool = eraIdx >= 2 ? tall : [];
+        const rows = CustomBuildings.getByType('rowhouse').filter(ok);
+        if ((!ten || !(tallPool.length + low.length)) && (!row || !rows.length)) return null;
+        return { ten: tallPool.length + low.length ? ten : 0, row: rows.length ? row : 0, tall: tallPool, low, rows };
+    })();
+    // (each tried tallest first, then lower, where the lane behind leaves less room: a tall
+    // tenement, a low one, a terrace)
+    const denseFor = d => {
+        if (!denseMix || d > 0.85) return [];
+        const u = rng();
+        const some = (arr, n) => _shuffle([...arr], rng).slice(0, n);
+        if (u < denseMix.ten) return [...some(denseMix.tall, 2), ...some(denseMix.low, 2), ...some(denseMix.rows, 2)];
+        if (u < denseMix.ten + denseMix.row) return some(denseMix.rows, 4);
+        return [];
+    };
     for (const line of [plazaLine, ..._shuffle([...frontLines], rng)]) {
         let x = line.x0;
         // One building line per street: every front stands the same distance back
@@ -563,12 +716,15 @@ export function planTown(tiles, settlement, rng, W, H, layoutIn = null, planOpts
             const d = reach(x, y);
             if (d > 1.0) { x++; continue; }
             let rec = null;
-            const choices = houseFor(styleFor(x, y));
+            const choices = [...denseFor(d), ...houseFor(styleFor(x, y))];
             for (const def of [...choices.filter(d => !usedHere.has(d.id)), ...choices.filter(d => usedHere.has(d.id))]) {
                 rec = tryOnLine(def, line, x, setback);
                 if (rec) { usedHere.add(def.id); break; }
             }
-            x = rec ? rec.right + 1 + _ri(rng, P.gap) : x + 1;
+            // (shoulder to shoulder in the heart of a town, as tall houses on their own ground stand:
+            // a step closer than at its edge; the alleys and the yards behind are left as they were)
+            const gap = packed && type !== 'village' && d < 0.65 ? [Math.max(0, P.gap[0] - 1), Math.max(0, P.gap[1] - 1)] : P.gap;
+            x = rec ? rec.right + 1 + _ri(rng, gap) : x + 1;
         }
     }
 

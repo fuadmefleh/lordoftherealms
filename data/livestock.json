@@ -106,6 +106,7 @@
             "dairy": { "capacity": 80, "species": ["cow", "highland_cow", "goat", "pig", "chicken", "duck"], "grazing": true, "works": { "species": { "cow": 1, "highland_cow": 0.5, "goat": 0.3 }, "target": 10, "found": "cow" } },
             "cattle_ranch": { "capacity": 110, "species": ["highland_cow", "cow", "horse", "pig", "sheep", "goat", "chicken"], "grazing": true, "works": { "species": { "highland_cow": 1, "cow": 0.8, "pig": 0.3 }, "target": 14, "found": "highland_cow" } },
             "horse_ranch": { "capacity": 72, "species": ["horse", "goat", "chicken"], "grazing": true, "works": { "species": { "horse": 1 }, "target": 6, "found": "horse" } },
+            "stable": { "capacity": 96, "species": ["horse"] },
             "farm": { "capacity": 30, "species": ["chicken", "duck", "pig", "goat", "cow", "horse", "sheep"], "grazing": true, "draft": true },
             "irrigated_farm": { "capacity": 30, "species": ["chicken", "duck", "pig", "goat", "cow", "horse", "sheep"], "grazing": true, "draft": true },
             "hemp_farm": { "capacity": 20, "species": ["chicken", "duck", "pig", "goat", "horse"], "grazing": true, "draft": true },

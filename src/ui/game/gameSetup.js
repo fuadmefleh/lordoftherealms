@@ -552,7 +552,7 @@ export async function _doStartNewGame(settingsOverride) {
     const mapDesc = totalTiles > 40000 ? 'vast' : totalTiles > 15000 ? 'large' : 'ready';
     setTimeout(() => {
         // (the origin's welcome — the Wanderer's is the classic one)
-        this.ui.showNotification(`${scenarioStart.icon || ''} Welcome, ${this.player.name}`.trim(), (dawnStart && DawnBirth.welcome(this.player, this.world)) || scenarioStart.welcome || `You are a wanderer in a ${mapDesc} world of ${this.world.kingdoms.length} kingdoms. Click on the map to move, explore settlements, and forge your destiny.`, 'info');
+        this.ui.showNotification(`${scenarioStart.icon || ''} Welcome, ${this.player.name}`.trim(), (dawnStart && DawnBirth.welcome(this.player, this.world)) || scenarioStart.welcome || `You are a wanderer in a ${mapDesc} world of ${this.world.kingdoms.length} kingdoms. Right-click the map to move, left-click a hex to look at it, explore settlements, and forge your destiny.`, 'info');
         // The Hall of Houses remembers (systems/metaLegacyStart.js); an Ironman run says so
         if (legacyStart.welcome || legacyStart.lines.length) this.ui.showNotification('🏛️ The Hall remembers', [legacyStart.welcome, ...legacyStart.lines].filter(Boolean).join(' '), 'info');
         if (this.world.run && this.world.run.ironman) this.ui.showNotification('⚒️ Ironman', "One save, kept at each day's end and when you leave. No loading back: what happens, happened.", 'warning');

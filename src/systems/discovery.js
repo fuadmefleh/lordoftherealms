@@ -44,6 +44,7 @@ import { PlayerInventory } from '../core/inventory.js';
 import { Colonization } from '../world/colonization.js';
 import { Economy } from '../world/economy.js';
 import { MoneySupply } from '../world/moneySupply.js';
+import { LostHoards } from '../world/lostHoards.js';
 import { KingdomNavy } from '../world/kingdomNavy.js';
 import { KingdomAtlas } from '../world/kingdomAtlas.js';
 import { Ships } from './ships.js';
@@ -613,13 +614,22 @@ export const Discovery = {
             ship.condition = Math.max(5, _num(ship.condition, 100) - dmg);
             notify('⚠️', 'Struck a Reef', `${ship.name} scrapes over hidden rocks (hull −${dmg}%).`, 'warning');
         }
-        // A wreck on the reef gives up its salvage to whoever finds it
+        // A wreck on the reef gives up its salvage to whoever finds it — once (a site is found
+        // once): coin the sea was given (lost overboard, sunk: world.money.sea), and past that
+        // the old world's finite loose coin (world/lostHoards.js), never more than they hold
         if (site.kind === 'reef' && site.features.ruins) {
-            const gold = Utils.randInt(cfg.salvage.gold[0], cfg.salvage.gold[1]);
-            player.gold = _num(player.gold) + gold;
-            MoneySupply.seaFound(world, gold, 'wreckSalvage'); // (coin lost at sea, else older than the books: found)
-            if (player.financeToday) player.financeToday.income.exploration = (player.financeToday.income.exploration || 0) + gold;
-            notify('⚓', 'Salvage', `Divers bring up ${Utils.formatGold(gold)}g from an old wreck on the reef.`, 'success');
+            const want = Utils.randInt(cfg.salvage.gold[0], cfg.salvage.gold[1]);
+            const ms = MoneySupply.state(world);
+            const fromSea = Math.floor(Math.min(want, Math.max(0, _num(ms.sea))));
+            if (fromSea > 0) ms.sea = Math.round((_num(ms.sea) - fromSea) * 100) / 100;
+            const gold = fromSea + LostHoards.takeOld(world, want - fromSea);
+            if (gold > 0) {
+                player.gold = _num(player.gold) + gold;
+                if (player.financeToday) player.financeToday.income.exploration = (player.financeToday.income.exploration || 0) + gold;
+                notify('⚓', 'Salvage', `Divers bring up ${Utils.formatGold(gold)}g from an old wreck on the reef.`, 'success');
+            } else {
+                notify('⚓', 'An Old Wreck', 'Divers go down to an old wreck on the reef: picked bare long ago.', 'info');
+            }
         }
         const how2 = { sighting: 'Land ho! The lookout sights', exploration: 'Your exploration turns up', sea: 'You sail upon', land: 'You come upon' }[how] || 'You find';
         const text = `${how2} ${def.label.toLowerCase()} on no map: ${Discovery.describeFeatures(site).join(', ') || 'untouched'}. Name it in Journal → Discoveries (or it will be called ${site.name}).`;

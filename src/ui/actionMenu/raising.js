@@ -2,7 +2,8 @@
 //   _raisingHtml        a child's page (showChildPanel): the bond, time
 //                       together, and — once grown — the coming-of-age summary
 //   _raisingTutorRows   tutor rows for real people (courtiers, people you
-//                       know, the townsfolk where you stand), paid wages
+//                       know, the townsfolk where you stand), paid wages;
+//                       and 🧳 tutors sent for from another town (on the way: call off)
 //   showHouseWards      Dynasty → Wards at Court: the wards the House keeps,
 //                       and the realms that would send one
 // Logic lives in the system; these panels present it in the action menu's
@@ -106,8 +107,20 @@ Object.assign(ActionMenu, {
                 game.ui.updateStats(player, world);
                 ActionMenu.showChildPanel(game, id, { html: `${res.tutor.icon} ${esc(res.tutor.name)} takes up ${esc(res.child.firstName)}'s lessons for ${Utils.formatGold(res.tutor.wage)}g a month (paid into their own purse).` });
             },
+            far: (id, folkUid) => {
+                const res = Raising.sendForTutor(player, world, id, folkUid);
+                if (!res.success) return game.ui.showNotification('🧳 Tutor', res.reason, 'error');
+                game.ui.updateStats(player, world);
+                const c = res.candidate;
+                ActionMenu.showChildPanel(game, id, { html: `🧳 You send to ${esc(c.town)} for ${esc(c.name)}. ${Utils.formatGold(c.total)}g for the journey and the first month goes into their purse; they should reach ${esc(c.to.name)} in ${c.days} day${c.days === 1 ? '' : 's'}.` });
+            },
+            callOffFar: (id) => {
+                const res = Raising.callOffTutor(player, world, id);
+                if (!res.success) return game.ui.showNotification('🧳 Tutor', res.reason, 'error');
+                ActionMenu.showChildPanel(game, id, { html: `✋ You call it off: ${esc(res.name)} stays at home (what was paid is theirs).` });
+            },
         });
-        return list.map(c => {
+        const rows = list.map(c => {
             const subj = c.focus ? (Upbringing.focus(c.focus) || {}).name || c.focus : 'All subjects';
             const match = focus && c.focus === focus;
             const who = c.kind === 'courtier' ? 'courtier' : c.kind === 'townsfolk' ? `${esc(c.role || c.occupation || '')} of ${esc(c.town || 'this town')}` : `${esc(c.occupation || 'acquaintance')}`;
@@ -122,6 +135,37 @@ Object.assign(ActionMenu, {
                 side: `${price(c.wage, ok)}<small>/mo</small>`, tone: match ? 'gold' : '',
             };
         });
+        // Sent for from another town (systems/farHire.js): on the way, or who would come
+        const coming = Raising.tutorComing(player, child.id);
+        if (coming) {
+            const left = Math.max(0, (coming.arrives || 0) - (world.day || 0));
+            rows.unshift({
+                icon: '🧳', name: `${esc(coming.name)} is on the way`,
+                desc: `Sent for from ${esc(coming.from.town)} · due ${left ? `in ${left} day${left === 1 ? '' : 's'}` : 'today'} · ${Utils.formatGold(coming.wage)}g a month from then`,
+                side: 'coming', tone: 'gold',
+            }, {
+                icon: '✋', name: 'Call it off', desc: 'They stay at home; what was paid is theirs', tone: 'bad',
+                attrs: `onclick="window._raisingUI.callOffFar('${esc(child.id)}')"`,
+            });
+            return rows;
+        }
+        const far = Raising.farTutorCandidates(player, world, child.id);
+        if (far.length) {
+            if (!list.length) rows.push(`<div style="${MUTED} padding:4px 6px;">No one here can teach. 🧳 Send for a tutor from afar:</div>`);
+            for (const c of far) {
+                const subj = c.focus ? (Upbringing.focus(c.focus) || {}).name || c.focus : 'All subjects';
+                const match = focus && c.focus === focus;
+                const ok = (player.gold || 0) >= c.total;
+                rows.push({
+                    icon: '🧳', name: `Send for ${esc(c.name)}${match ? ' ✓' : ''}`,
+                    desc: `${esc(c.role || c.occupation || '')} of ${esc(c.town)} · ${esc(subj)} · ×${c.quality.toFixed(2)} · ${c.days} day${c.days === 1 ? '' : 's'} away · then ${Utils.formatGold(c.wage)}g/mo`,
+                    off: !ok, why: `Journey and first month: ${Utils.formatGold(c.total)}g · ${esc(c.town)}`,
+                    attrs: `onclick="window._raisingUI.far('${esc(child.id)}','${esc(c.folkUid)}')"`,
+                    side: price(c.total, ok), tone: match ? 'gold' : '',
+                });
+            }
+        }
+        return rows;
     },
 
     /** Dynasty → Wards at Court. */

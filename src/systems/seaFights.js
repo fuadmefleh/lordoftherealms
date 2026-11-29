@@ -46,6 +46,8 @@ import { Technology } from './technology.js';
 import { Quests } from './quests.js';
 import { ShipOfficers } from './shipOfficers.js';
 import { WarStakes } from '../world/warStakes.js';
+import { NavyHands } from './navyHands.js';
+import { RoverBands } from './roverBands.js';
 
 const DEFAULTS = {
     step: 0.25,                  // seconds a step
@@ -885,9 +887,13 @@ export const SeaFights = {
 
     /**
      * Write the fight back to your ships and galleys: hulls, crews, ships
-     * lost. Once per fight. → { lines, lost: [names] }
+     * lost. Once per fight. `opts.kingdomId`: the realm whose ships these
+     * are — a ship of yours they carry by boarding is theirs, her hold landed
+     * in their nearest port (Ships._seizedGoodsAshore); without it (rovers),
+     * her hull, hold and hands go to the rovers' band (`opts.captainId`, else
+     * the nameless rovers). → { lines, lost: [names] }
      */
-    applyToFleet(player, world, f) {
+    applyToFleet(player, world, f, opts = {}) {
         if (!f || f.applied) return { lines: [], lost: [] };
         f.applied = true;
         const lines = [];
@@ -897,7 +903,28 @@ export const SeaFights = {
                 const ship = Ships.getShipById(player, s.shipId);
                 if (!ship) continue;
                 if ((s.sunk || s.taken) && !s.flagship) {
-                    Ships.wreckShip(player, ship.id);
+                    const kid = opts && opts.kingdomId != null ? opts.kingdomId : null;
+                    // (her hands as the fight left them: the dead are dead)
+                    if (Number.isFinite(s.crew)) ship.crew = Math.max(0, Math.round(s.crew));
+                    const hands = Math.max(0, Ships.getCrew(ship) - Math.max(0, _num(ship.convictOars)) - Object.values(ship.officers || {}).filter(o => o && o.folk).length);
+                    const wr = Ships.wreckShip(player, ship.id, world, { lost: true, takenBy: s.taken ? (kid != null ? kid : 'rovers') : null });
+                    // (sunk, her hold goes to the bottom and a share of her hands are adrift — Ships.wreckShip;
+                    // taken by a realm: her hold landed in its port, her hull into its fleet, her hands its prisoners — systems/navyHands.js;
+                    // taken by rovers: hull, hold and hands pressed into the band — systems/roverBands.js)
+                    if (s.taken && world && wr && wr.ship) {
+                        if (opts && opts.toPort && kid == null) {
+                            // (a merchantman's prize: her hull to her port's fleet, her hold to its stores, her hands set ashore there)
+                            Ships._hullToPort(world, opts.toPort.q, opts.toPort.r, wr.ship);
+                            Ships._seizedGoodsAshore(world, null, opts.toPort.q, opts.toPort.r, wr.cargo);
+                            Ships._returnSailors(world, opts.toPort.q, opts.toPort.r, hands);
+                        } else if (kid != null) {
+                            Ships._seizedGoodsAshore(world, kid, ship.q, ship.r, wr.cargo);
+                            NavyHands.takeHull(world, kid, wr.ship);
+                            NavyHands.takePrisoners(world, kid, ship.q, ship.r, hands, ship.name);
+                        } else {
+                            RoverBands.takeShip(RoverBands.of(Pirates.state(player), opts && opts.captainId != null ? opts.captainId : null), wr.ship, hands, wr.cargo);
+                        }
+                    }
                     lost.push(ship.name);
                     lines.push(`${s.sunk ? '🌊' : '🏴'} The ${ship.name} is ${s.sunk ? 'sunk' : 'taken'}.`);
                     continue;
@@ -949,7 +976,10 @@ export const SeaFights = {
      * { done, notification, log }.
      */
     settlePirates(player, world, state, f) {
-        const fleet = SeaFights.applyToFleet(player, world, f);
+        // (who takes a ship of yours: the hunters' realm, a merchantman's own port, or the rovers' band)
+        const en = state.enemy || {};
+        const fleet = SeaFights.applyToFleet(player, world, f, en.type === 'hunters' && en.realm != null ? { kingdomId: en.realm }
+            : en.type === 'merchant' && Number.isFinite(en.fromQ) ? { toPort: { q: en.fromQ, r: en.fromR } } : { captainId: en.captainId != null ? en.captainId : null });
         const ship = Ships.getShipById(player, state.shipId != null ? state.shipId : player.boardedShip);
         const o = f.outcome || { kind: 'escaped' };
         const e = state.enemy || {};

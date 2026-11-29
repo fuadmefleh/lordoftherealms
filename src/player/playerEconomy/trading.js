@@ -544,12 +544,9 @@ export const Trading = {
             Guilds.onSale(player, settlement, goodId, quantity, totalEarned, { tollPaid: true }); // (drawn with the price above)
         }
 
-        // Food sold to a settlement also eases its granary — a town short of
-        // stores in the lean season is glad of it (Economy.applyLeanSeason)
-        if (settlement && Seasons.priceGroup(goodId) === 'food') {
-            if (!settlement.economy) Economy.initSettlement(settlement);
-            settlement.economy.food = (settlement.economy.food || 0) + quantity;
-        }
+        // (Food sold goes onto the stalls once, where the town buys and eats it — not
+        // also into its granary, which counted it twice before 2026-11; buying it never
+        // took from the granary)
 
         // Increase commerce skill; Haggling practice by the size of the deal (systems/socialSkills.js)
         player.skills.commerce = Math.min(10, player.skills.commerce + 0.1);

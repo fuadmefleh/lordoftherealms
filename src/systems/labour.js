@@ -11,7 +11,7 @@
 //     the land it can work (its fertility), the cost of living, the
 //     player's taxes where the player rules, and the hands the works and
 //     the player's properties hire there.
-//   - The player's properties hire from the nearest town (property.hire:
+//   - The player's properties (and an ended House's buildings, held: tile.heldProperties) hire from the nearest town (property.hire:
 //     its wage against the base wage and how far it can staff them — read
 //     by PlayerEconomy's upkeep and production).
 //   - Weekly: refugees flee towns in danger or famine for safer linked
@@ -42,6 +42,8 @@ import { Migration } from './migration.js';
 import { ArrivalCamps } from './arrivalCamps.js';
 // (how the poor get by, and the towns' builders: systems/townPoor.js, world/townHousing.js)
 import { TownPoor } from './townPoor.js';
+// (the crews of the player's builds draw on the town's hands: systems/construction.js)
+import { Construction } from './construction.js';
 
 const _num = (v, d = 0) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
 const _clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -190,17 +192,37 @@ export const Labour = {
     },
 
     /**
-     * The player's properties: where each hires (property.hire, re-sought
-     * every 30 days) and how many hands. → Map 'q,r' → { land, craft } of hands.
+     * The working properties: the player's, and an ended House's buildings
+     * worked by their holders (tile.heldProperties, player/heldProperties.js),
+     * which hire the same way. → [{ q, r, prop }]
      */
-    _propertyHands(world, player, views, day) {
-        const out = new Map();
-        if (!player || !Array.isArray(player.properties) || !player.properties.length) return out;
-        const C = TownLabour.config();
-        for (const ref of player.properties) {
+    _workedProps(world, player) {
+        const out = [];
+        for (const ref of (player && Array.isArray(player.properties) ? player.properties : [])) {
             const tile = world.getTile(ref.q, ref.r);
             const prop = tile && Array.isArray(tile.playerProperties) ? tile.playerProperties.find(p => p && p.type === ref.type) : null;
-            if (!prop) continue;
+            if (prop) out.push({ q: ref.q, r: ref.r, prop });
+        }
+        for (const row of Array.isArray(world.tiles) ? world.tiles : []) {
+            for (const tile of row || []) {
+                if (!tile || !Array.isArray(tile.heldProperties)) continue;
+                for (const prop of tile.heldProperties) if (prop && prop.held) out.push({ q: tile.q, r: tile.r, prop });
+            }
+        }
+        return out;
+    },
+
+    /**
+     * The working properties (_workedProps): where each hires (property.hire,
+     * re-sought every 30 days) and how many hands. → Map 'q,r' → { land, craft } of hands.
+     */
+    _propertyHands(world, player, views, day, worked = null) {
+        const out = new Map();
+        const list = worked || Labour._workedProps(world, player);
+        if (!list.length) return out;
+        const C = TownLabour.config();
+        for (const ref of list) {
+            const prop = ref.prop;
             let hire = _obj(prop.hire);
             if (!hire || !Number.isFinite(hire.at) || day - hire.at >= 30 || day < hire.at) {
                 const town = Labour._hireTown(world, views, ref.q, ref.r);
@@ -225,10 +247,9 @@ export const Labour = {
     },
 
     /** Today's wage and staffing on each property's hire record (after the towns' turns). */
-    _refreshHires(world, player) {
-        for (const ref of (player && player.properties) || []) {
-            const tile = world.getTile(ref.q, ref.r);
-            const prop = tile && Array.isArray(tile.playerProperties) ? tile.playerProperties.find(p => p && p.type === ref.type) : null;
+    _refreshHires(world, player, worked = null) {
+        for (const ref of worked || Labour._workedProps(world, player)) {
+            const prop = ref.prop;
             const hire = prop && _obj(prop.hire);
             if (!hire) continue;
             const ts = world.getTile(hire.q, hire.r);
@@ -251,6 +272,14 @@ export const Labour = {
      * → { notices: [{ icon, title, text, type }], news: [...] }
      */
     processDay(world, player = null) {
+        const steps = Labour.processDaySteps(world, player);
+        let r = steps.next();
+        while (!r.done) r = steps.next();
+        return r.value;
+    },
+
+    /** processDay as steps, a few towns a step (the day's end run across frames: ui/game/dayTurn.js). */
+    *processDaySteps(world, player = null) {
         const out = { notices: [], news: [] };
         if (!world || typeof world.getTile !== 'function') return out;
         const st = Labour.state(world);
@@ -270,9 +299,13 @@ export const Labour = {
             const pol = Taxation.TAX_RATES[String(player.taxRate || 'moderate').toUpperCase()];
             taxRate = pol ? pol.rate : null;
         }
-        const propHands = Labour._propertyHands(world, player, views, day);
+        const worked = Labour._workedProps(world, player);
+        const propHands = Labour._propertyHands(world, player, views, day, worked);
         const lives = [];
+        yield;
+        let n = 0;
         for (const v of views) {
+            if (++n % 8 === 0) yield;
             const tile = world.getTile(v.q, v.r);
             const s = tile && tile.settlement;
             if (!s) continue;
@@ -297,6 +330,8 @@ export const Labour = {
             hands.land += Transport.handsAt(world, v.q, v.r);
             // ...and the masons and labourers of a work of the ages (systems/greatWorks.js)
             hands.land += Math.max(0, Number(s.ageWorkHands) || 0);
+            // ...and the crews hired from it for the player's builds (systems/construction.js)
+            hands.land += Construction.handsAt(world, v.q, v.r, true);
             const land = MarketDynamics._land(world, cache, tile, day);
             TownLabour.update(s, {
                 day, k, fertility: land ? land.fertility : 1,
@@ -310,14 +345,16 @@ export const Labour = {
             const pr = TownPoor.turn(world, s, k, day);
             if (pr.dead >= 5) Labour.record(world, { key: `hunger:${key}:${Math.floor(day / 30)}`, kind: 'hunger', place: s.name, q: s.q, r: s.r, n: pr.dead, kingdomId: s.kingdom || null });
         }
-        Labour._refreshHires(world, player);
+        Labour._refreshHires(world, player, worked);
+        yield;
         const M = TownLabour.config().migration;
         const every = Math.max(1, Math.floor(_num(M.every, 7)));
-        if (day % every === 3 % every) Labour._week(world, player, lives, links, dctx, ruled, day, out);
+        if (day % every === 3 % every) { yield* Labour._weekSteps(world, player, lives, links, dctx, ruled, day, out); yield; }
         // The towns' builders, and word of hunger and overcrowding (systems/townPoor.js)
-        if (day % every === 5 % every) TownPoor.week(world, player, lives, ruled, day, out);
+        if (day % every === 5 % every) { TownPoor.week(world, player, lives, ruled, day, out); yield; }
         // The columns on the roads, each town's trend (systems/migration.js)
         Migration.processDay(world, player, out);
+        yield;
         // Newcomers too many to house at once camp outside the town, and take lots and build (systems/arrivalCamps.js)
         ArrivalCamps.processDay(world, player, out);
         return out;
@@ -325,6 +362,14 @@ export const Labour = {
 
     /** The week's movement of people: refugees out and home, migration, strikes, booms. */
     _week(world, player, lives, links, dctx, ruled, day, out) {
+        const steps = Labour._weekSteps(world, player, lives, links, dctx, ruled, day, out);
+        let r = steps.next();
+        while (!r.done) r = steps.next();
+        return r.value;
+    },
+
+    /** _week as steps, a stage a step (Labour.processDaySteps). */
+    *_weekSteps(world, player, lives, links, dctx, ruled, day, out) {
         const C = TownLabour.config();
         const Rf = C.refugees, M = C.migration, S = C.strikes;
         const minPop = _num(M.minPop, 60);
@@ -333,6 +378,7 @@ export const Labour = {
         const distress = new Map();
         // The plague, crime, laws, prosperity, kin, the player's settlers and borders (systems/migration.js)
         const mig = Migration.week(world, player, lives, ruled, day);
+        yield;
         for (const s of lives) {
             const d = Labour.danger(world, s, dctx, day);
             danger.set(s, d);
@@ -357,6 +403,7 @@ export const Labour = {
             return 'danger';
         };
 
+        yield;
         // Refugees: out of danger and famine, toward the safest neighbours
         for (const s of lives) {
             const ds = distress.get(s);
@@ -403,6 +450,7 @@ export const Labour = {
             }
         }
 
+        yield;
         // Refugees go home once it is safe again
         for (const s of lives) {
             const from = _obj(s.labour.from);
@@ -419,6 +467,7 @@ export const Labour = {
             }
         }
 
+        yield;
         // Migration: each class drifts toward the town where it fares better
         const budget = new Map();
         // The climate's era drives people from the lands it starves toward those it spares
@@ -464,6 +513,7 @@ export const Labour = {
             }
         }
 
+        yield;
         // Strikes and booms
         for (const s of lives) {
             const lab = s.labour;
@@ -494,6 +544,7 @@ export const Labour = {
                 if (h) out.news.push(h);
             }
         }
+        yield;
         // The households who went, the columns on the roads, the grants, the news (systems/migration.js)
         Migration.endWeek(world, player, mig, out);
     },

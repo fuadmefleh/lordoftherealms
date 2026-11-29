@@ -12,6 +12,12 @@ import { GroundGoods } from '../../systems/groundGoods.js';
 import { Barter } from '../../world/barter.js';
 import { MetaLegacy } from '../../systems/metaLegacy.js';
 import { Utils } from '../../core/utils.js';
+import { PlayerWorks } from '../../player/playerWorks.js';
+import { Infrastructure } from '../../systems/infrastructure.js';
+import { PublicWorks } from '../../systems/publicWorks.js';
+import { Holdings } from '../../systems/holdings.js';
+import { Quests } from '../../systems/quests.js';
+import { Transport } from '../../world/transport.js';
 
 // Movement granted by "infinite movement" — enough to cross a region in a day
 // without letting getReachableHexes flood the whole map
@@ -21,6 +27,7 @@ const STANDING_CHEATS = [
     ['infiniteMovement', '🏃 Infinite movement', 'Movement and action points never run out'],
     ['fullVision', '👁️ Full vision', 'The whole map stays revealed'],
     ['godMode', '🛡️ God mode', 'Health and needs stay full'],
+    ['instantBuild', '🏗️ Instant construction', 'Anything of yours that is building finishes at once: properties, roads and bridges, temples, holdings projects, public works, houses on your lots'],
 ];
 
 Object.assign(UI.prototype, {
@@ -97,6 +104,10 @@ Object.assign(UI.prototype, {
                     ${btn('cheatSkipDays', '⏩ Skip 7 days', [7])}
                     ${btn('cheatSkipDays', '⏩ Skip 30 days', [30])}
                 </div>
+                <div class="cheat-row">
+                    ${btn('cheatFinishBuilds', '🏗️ Finish all my construction')}
+                </div>
+                <p class="cheat-note">Order a road, bridge or building as usual, then finish it here — or turn on 🏗️ Instant construction above and everything you order is done at once.</p>
                 ${this.game.world ? `<p class="cheat-note" title="The ground store's goods ledger (systems/groundGoods.js ledger)">🧺 Ground goods: ${GroundGoods.ledgerLine(this.game.world)}</p>` : ''}
 
                 <h4>Family &amp; Court</h4>
@@ -218,6 +229,80 @@ Object.assign(UI.prototype, {
             if (player.needs) for (const k of Object.keys(player.needs)) player.needs[k] = 100;
         }
         if (state.fullVision && reveal) this._revealAllTiles(world);
+        // (a few times a second, not every frame: finishing walks the player's builds)
+        if (state.instantBuild) {
+            const now = Date.now();
+            if (!this._instantBuildAt || now - this._instantBuildAt > 400) {
+                this._instantBuildAt = now;
+                const n = this._finishAllBuilds(true);
+                if (n > 0) this.showNotification('🏗️ Instant construction', `${n} build${n === 1 ? '' : 's'} finished.`, 'success');
+            }
+        }
+    },
+
+    /** Finish everything of the player's under construction, through each system's own completion. → how many */
+    _finishAllBuilds(quiet = false) {
+        const { player, world } = this.game;
+        if (!player || !world) return 0;
+        const day = world.day || 0;
+        let n = 0;
+        // Properties, temples and shrines, cultural buildings, roads and bridges (player/playerWorks.js)
+        for (const w of PlayerWorks.list(player, world)) {
+            w.rec.crews = 0;
+            if (w.kind === 'infrastructure') {
+                Infrastructure.finishConstruction(world, w.tile);
+            } else {
+                w.rec.underConstruction = false;
+                w.rec.constructionDaysLeft = 0;
+                if (w.rec.progress != null && w.rec.days != null) w.rec.progress = w.rec.days;
+                Quests.track(player, 'buildings_constructed');
+            }
+            n++;
+        }
+        if (Array.isArray(player.infrastructureUnderConstruction)) player.infrastructureUnderConstruction = [];
+        // Public works you fund: roads, highways, bridges, canals, harbours (systems/publicWorks.js)
+        const out = { notices: [] };
+        for (const w of (Transport.state(world).works || [])) {
+            if (!w || w.owner !== 'player' || (w.status !== 'building' && w.status !== 'stalled')) continue;
+            w.daysDone = Math.max(Number(w.daysDone) || 0, Number(w.days) || 0);
+            w.got = { ...(w.need || {}) };
+            PublicWorks._complete(world, player, w, day, out);
+            n++;
+        }
+        // Your holdings' projects (systems/holdings.js)
+        const done = { completed: [], notices: [] };
+        for (const ref of Holdings.list(player, world)) {
+            const h = Holdings.ensure(ref.settlement);
+            if (!h || !Array.isArray(h.queue) || !h.queue.length) continue;
+            for (const p of h.queue) p.progress = Math.max(Number(p.progress) || 0, Number(p.days) || 0);
+            const before = h.queue.length;
+            Holdings._tickProjects(player, world, ref, h, done);
+            n += before - h.queue.length;
+        }
+        // Houses and tenements going up on your lots (systems/lots.js: built.readyDay)
+        for (const v of (world.getSettlementViews ? world.getSettlementViews() : [])) {
+            const t = world.getTile(v.q, v.r);
+            const lots = t && t.settlement && t.settlement.lotBook && t.settlement.lotBook.lots;
+            if (!lots) continue;
+            for (const rec of Object.values(lots)) {
+                const b = rec && rec.built;
+                if (b && (b.by === 'player' || rec.holder === 'player') && b.readyDay != null && b.readyDay > day) { b.readyDay = day; n++; }
+            }
+        }
+        if (n > 0) {
+            Transport.derive(world);
+            if (this.game.renderer) { this.game.renderer.reachableHexes = player.getReachableHexes(world); if (this.game.renderer.invalidateTerrain) this.game.renderer.invalidateTerrain(); }
+            if (this.game.minimap) this.game.minimap.invalidate();
+            this.updateStats(player, world);
+        }
+        if (!quiet) for (const x of out.notices) this.showNotification(`${x.icon || '🏗️'} ${x.title}`, x.text, x.type || 'success');
+        return n;
+    },
+
+    /** One-shot: finish every build of yours now. */
+    cheatFinishBuilds() {
+        const n = this._finishAllBuilds(false);
+        this._cheatDone('Construction', n ? `${n} build${n === 1 ? '' : 's'} finished.` : 'Nothing of yours is building.');
     },
 
     _revealAllTiles(world) {

@@ -58,6 +58,11 @@ import { LossBook } from './lossBook.js';
 import { TradePolicy } from './tradePolicy.js';
 import { Guilds } from './guilds.js';
 import { Names } from '../core/names.js';
+// (a post's factor is one of the town's own people: systems/townsfolk.js; run time only)
+import { Townsfolk } from './townsfolk.js';
+import { TownJobs } from './townJobs.js';
+import { Literacy } from './literacy.js';
+import { FarHire } from './farHire.js';
 
 const DEFAULT_CONFIG = {
     charter: { baseCost: 900, perSettlement: 60, maxCost: 2400, minReputation: 0 },
@@ -67,6 +72,16 @@ const DEFAULT_CONFIG = {
         baseWage: 5, wagePerSkill: 2, commission: 0.04, volumeBase: 30, volumePerSkill: 8, skill: [2, 9], honesty: [0.35, 1], candidates: 3,
         skimRate: 0.18, dishonestBelow: 0.7, suspicionPerSkim: 4, suspicionShown: 12,
         auditCost: 60, auditFindChance: 0.85, auditRecover: 0.5, unpaidQuitWeeks: 2,
+        // Factors are townsfolk of the post's town (candidates): fit = how well suited, from
+        // their station, trade and letters; honesty from their temper, ± a little of their own
+        folk: {
+            minAge: 20, maxAge: 66, periodDays: 14, fitScale: 10, guessJitter: 0.2, knownGuess: 0.5,
+            roles: { merchant: 4, noble: 2, priest: 1, villager: 0, farmer: -1, guard: -1 },
+            jobs: { merchant: 4, stallkeeper: 3, scribe: 3, innkeeper: 2, carter: 2, miller: 1, brewer: 1, tailor: 1, baker: 1 },
+            masterRank: 1, letters: 2, minFit: 1,
+            honestyBase: 0.66, honestyJitter: 0.18,
+            honestyTraits: { kind: 0.14, generous: 0.08, stern: 0.08, stubborn: 0.04, cautious: 0.05, quiet: 0.03, witty: -0.1, bold: -0.06, curious: -0.03, jovial: -0.03 },
+        },
     },
     robbery: { base: 0.03, guildTown: 0.02, perGuard: 0.006, minChance: 0.01, guildFriendRank: 2, guildFriendMult: 0.3, insiderMult: 1.5, stockLoss: [0.2, 0.5] },
     contracts: { maxBoard: 5, spawnPerWeek: [1, 2], minReputation: 10, reputationReward: 6, reputationPenalty: 10, kingdomReputation: 3, rivalBidAfter: [6, 14] },
@@ -777,15 +792,129 @@ export const MerchantHouses = {
         return { cost: Math.round(cfg.openCost * (foreign ? cfg.foreignMult : 1)), foreign };
     },
 
-    /** Factors looking for work here this fortnight (drawn once, then kept). */
+    /** The folk uids of the company's factors (no one serves two posts). */
+    _factorUids(player) {
+        const c = MerchantHouses.company(player);
+        const out = new Set();
+        for (const p of (c && c.posts) || []) if (p.factor && p.factor.folkUid) out.add(p.factor.folkUid);
+        return out;
+    },
+
+    /** The roster record behind a hired factor → { folk, p } or null (dead, gone, or an invented one). */
+    factorPerson(world, factor) {
+        if (!factor || !factor.home) return null;
+        const r = FarHire.person(world, factor.home);
+        return r && r.p && Townsfolk.isHere(r.p) ? { folk: r.at.folk, p: r.p } : null;
+    },
+
+    /**
+     * Coin the company pays its factor (a wage, a commission, what he skims):
+     * into his own purse when he is one of the town's people, else the town's.
+     */
+    _toFactor(world, s, factor, amount) {
+        const a = _num(amount);
+        if (!(a > 0)) return 0;
+        const who = MerchantHouses.factorPerson(world, factor);
+        if (!who) return MerchantHouses._toTown(world, s, a);
+        Townsfolk.purse(who.folk, who.p, world);
+        who.p.purse = Math.round((_num(who.p.purse) + a) * 100) / 100;
+        return a;
+    },
+
+    /**
+     * Townsfolk of the post's town who could keep its books, this fortnight:
+     * merchants, clerks and the lettered, best suited first (a hash of the
+     * person and the fortnight orders the near-equal) → [factor] or null (no roster).
+     */
+    _folkCandidates(player, world, tile, c) {
+        const s = tile.settlement;
+        let folk = s.folk;
+        if (!folk || !Array.isArray(folk.people)) {
+            try { folk = s.folk = Townsfolk.seed(s, world, { q: tile.q, r: tile.r }); } catch (e) { folk = null; }
+        }
+        if (!folk || !Array.isArray(folk.people)) return null;
+        if (!Number.isFinite(folk.q)) { folk.q = tile.q; folk.r = tile.r; }
+        const day = _day(world);
+        try { TownJobs.ensure(folk, s, world, day); } catch (e) { /* no trades yet */ }
+        try { Literacy.seedFolk(world, s, day); } catch (e) { /* letters unknown */ }
+        const f = MerchantHouses.config().factor;
+        const F = f.folk || {};
+        const period = Math.floor(day / Math.max(1, _num(F.periodDays, 14)));
+        const taken = MerchantHouses._factorUids(player);
+        const seed = (world && world.generationParams && world.generationParams.seed) || 1;
+        const readAt = _num(Literacy.config().readAt, 40);
+        const busy = FarHire.serving(world, player, 'factor');
+        const pool = [];
+        for (const p of Townsfolk.residents(folk)) {
+            if (p.role === 'child' || p.role === 'beggar' || p.farCall || p.wedHouse || busy(p, folk)) continue;
+            const age = Townsfolk.age(p, day);
+            if (age < _num(F.minAge, 20) || age > _num(F.maxAge, 66)) continue;
+            const uid = `${folk.q},${folk.r}#${p.id}`;
+            if (taken.has(uid)) continue;
+            const lv = Literacy.personLevel(p);
+            const reads = lv == null ? ['merchant', 'priest', 'noble'].includes(p.role) : lv >= readAt;
+            let fit = _num((F.roles || {})[p.retired || p.role]);
+            if (p.job && p.job.id) fit += _num((F.jobs || {})[p.job.id]);
+            if (p.job && p.job.rank === 'master') fit += _num(F.masterRank, 1);
+            if (reads) fit += _num(F.letters, 2);
+            if (fit < _num(F.minFit, 1)) continue;
+            const u = (_hash(`${seed}|factor|${uid}|${period}`) % 1000) / 1000;
+            pool.push({ p, uid, fit, reads, lv, order: fit + u * 2 });
+        }
+        pool.sort((a, b) => b.order - a.order || a.p.id - b.p.id);
+        const list = [];
+        for (const x of pool.slice(0, f.candidates)) {
+            const { p, uid } = x;
+            // Skill: how suited, and a little of their own
+            const own = (_hash(`${seed}|factorSkill|${uid}`) % 1000) / 1000;
+            const lo = _num(f.skill[0], 2), hi = _num(f.skill[1], 9);
+            const skill = Math.round(_clamp(lo + (hi - lo) * _clamp(x.fit / Math.max(1, _num(F.fitScale, 10)), 0, 1) + (own - 0.5) * 2, lo, hi));
+            // Honesty: their temper, and their own (a hash of the person: the same man is the same man next fortnight)
+            let honesty = _num(F.honestyBase, 0.66);
+            for (const t of p.traits || []) honesty += _num((F.honestyTraits || {})[t]);
+            honesty += ((_hash(`${seed}|factorHonest|${uid}`) % 1000) / 1000 - 0.5) * 2 * _num(F.honestyJitter, 0.18);
+            honesty = Math.round(_clamp(honesty, _num(f.honesty[0], 0.35), _num(f.honesty[1], 1)) * 100) / 100;
+            // Word around town: honest men are mostly spoken well of, and not always (less wrong of one the player knows)
+            const known = (p.mem && p.mem.timesSpoken) || 0;
+            const j = _num(F.guessJitter, 0.2) * (known > 0 ? _num(F.knownGuess, 0.5) : 1);
+            const noise = ((_hash(`${seed}|factorWord|${uid}|${period}`) % 1000) / 1000 - 0.5) * 2 * j;
+            const fac = {
+                name: Townsfolk.name(p), skill, honesty,
+                honestyGuess: _clamp(honesty + noise + (c.reputation - 50) / 500, 0, 1),
+                folkUid: uid, home: { q: folk.q, r: folk.r, pid: p.id, town: s.name },
+                role: Townsfolk.roleTitle(p), age: Townsfolk.age(p, day), lettered: !!x.reads,
+            };
+            fac.wage = MerchantHouses.factorWage(fac);
+            list.push(fac);
+        }
+        return list;
+    },
+
+    /** Factors looking for work here this fortnight (the town's own people; drawn once, then kept). */
     candidates(player, world, tile) {
         const c = MerchantHouses.company(player);
         if (!c || !tile || !tile.settlement) return [];
         const key = _key(tile.q, tile.r);
         const day = _day(world);
         const cached = c.candidates[key];
-        if (cached && day - cached.day < 14 && cached.list.length) return cached.list;
+        if (cached && day - cached.day < 14 && cached.list.length) {
+            // (less any taken into another of the player's posts since the list was drawn)
+            const busy = FarHire.serving(world, player, 'factor');
+            const free = cached.list.filter(fac => {
+                if (!fac.folkUid) return true;
+                const who = MerchantHouses.factorPerson(world, fac);
+                return !who || !busy(who.p, fac.home);
+            });
+            if (free.length) return free.length === cached.list.length ? cached.list : free;
+            delete c.candidates[key];
+        }
         const f = MerchantHouses.config().factor;
+        const folkList = MerchantHouses._folkCandidates(player, world, tile, c);
+        if (folkList && folkList.length) {
+            c.candidates[key] = { day, list: folkList };
+            return folkList;
+        }
+        // (a town with no roster to draw on: strangers, as before)
         const names = MerchantHouses.data().names || {};
         const given = names.factorGiven && names.factorGiven.length ? names.factorGiven : ['Factor'];
         const family = names.factorFamily && names.factorFamily.length ? names.factorFamily : [''];
@@ -830,6 +959,10 @@ export const MerchantHouses = {
         const list = MerchantHouses.candidates(player, world, tile);
         const factor = list[candidateIdx] || list[0];
         if (!factor) return { success: false, reason: 'Nobody here will work for you.' };
+        if (factor.folkUid && (MerchantHouses._factorUids(player).has(factor.folkUid) || !MerchantHouses.factorPerson(world, factor))) {
+            delete c.candidates[_key(tile.q, tile.r)];
+            return { success: false, reason: `${factor.name} is no longer to be had.` };
+        }
         // (the licence, the lease and the fitting-out: into the town's purse)
         MerchantHouses._toTown(world, tile.settlement, MerchantHouses._debit(c, world, can.cost, 'posts', `Post opened at ${tile.settlement.name}${can.foreign ? ' (foreign licence)' : ''}`));
         const post = {
@@ -856,6 +989,10 @@ export const MerchantHouses = {
         const list = MerchantHouses.candidates(player, world, tile);
         const factor = list[candidateIdx];
         if (!factor) return { success: false, reason: 'No such candidate.' };
+        if (factor.folkUid && (MerchantHouses._factorUids(player).has(factor.folkUid) || !MerchantHouses.factorPerson(world, factor))) {
+            delete MerchantHouses.company(player).candidates[_key(post.q, post.r)];
+            return { success: false, reason: `${factor.name} is no longer to be had.` };
+        }
         const old = post.factor;
         post.factor = { ...factor, hiredDay: _day(world), unpaid: 0 };
         post.suspicion = 0;
@@ -926,8 +1063,16 @@ export const MerchantHouses = {
         MerchantHouses._toTown(world, auditTown, MerchantHouses._debit(c, world, f.auditCost, 'audits', `Audit of ${post.name}`));
         if (post.skimmed > 0 && Utils.random() < f.auditFindChance) {
             const found = post.skimmed;
-            // (clawed back from the factor: what he skimmed was spent in the town, it comes out of its purse)
-            const recovered = MerchantHouses._credit(c, world, MerchantHouses._fromTown(world, auditTown, found * f.auditRecover), 'recovered', `Recovered from ${post.factor ? post.factor.name : 'the factor'}`);
+            // (clawed back from the factor: out of his own purse as far as it goes; what he spent in the town, out of its purse)
+            const want = Math.floor(found * f.auditRecover);
+            const who = MerchantHouses.factorPerson(world, post.factor);
+            let fromHim = 0;
+            if (who) {
+                Townsfolk.purse(who.folk, who.p, world);
+                fromHim = Math.max(0, Math.min(want, Math.floor(_num(who.p.purse))));
+                who.p.purse = Math.round((_num(who.p.purse) - fromHim) * 100) / 100;
+            }
+            const recovered = MerchantHouses._credit(c, world, fromHim + MerchantHouses._fromTown(world, auditTown, want - fromHim), 'recovered', `Recovered from ${post.factor ? post.factor.name : 'the factor'}`);
             post.skimmed = 0;
             post.suspicion = 0;
             if (post.factor) post.factor.caught = true;
@@ -1338,14 +1483,12 @@ export const MerchantHouses = {
         // (the town that ordered the goods pays out of its purse, as far as it holds: the
         // price and the crown's duty inside it, as a market sale does — the duty is not made from nothing)
         MerchantHouses._credit(c, world, MerchantHouses._fromTown(world, s, earned, duty), 'contracts', `${n} ${_label(contract.good)} to ${contract.town} (${how})`);
-        // The goods reach the town's market (world/settlementMarket.js); food fills its granary too
-        if (tile && tile.settlement) SettlementMarket.add(tile.settlement, contract.good, n);
-        if (tile && tile.settlement && Seasons.priceGroup(contract.good) === 'food') {
-            if (!tile.settlement.economy) Economy.initSettlement(tile.settlement);
-            tile.settlement.economy.food = _num(tile.settlement.economy.food) + n;
-            // A holding of the player's under siege eats it as siege stores
-            HoldingSieges.receiveFood(player, world, contract.q, contract.r, n, `${c.name} (${how})`);
-        }
+        // The goods reach one place, once: a holding of the player's under siege eats food
+        // as siege stores; else they go onto the town's market (world/settlementMarket.js),
+        // where its people buy and eat it — not also into its granary (that counted it twice)
+        const sieged = Seasons.priceGroup(contract.good) === 'food'
+            && HoldingSieges.receiveFood(player, world, contract.q, contract.r, n, `${c.name} (${how})`) > 0;
+        if (!sieged && tile && tile.settlement) SettlementMarket.add(tile.settlement, contract.good, n);
         if (contract.delivered >= contract.qty) MerchantHouses._completeContract(player, world, contract, out);
         return n;
     },
@@ -1636,7 +1779,7 @@ export const MerchantHouses = {
         if (post.factor) {
             const wage = MerchantHouses.factorWage(post.factor);
             if (c.capital >= wage) {
-                post.totals.wages += toTown(MerchantHouses._debit(c, world, wage, 'wages', `${post.factor.name}'s wage`));
+                post.totals.wages += MerchantHouses._toFactor(world, s, post.factor, MerchantHouses._debit(c, world, wage, 'wages', `${post.factor.name}'s wage`));
                 post.factor.unpaid = 0;
             } else if (++post.factor.unpaid >= cfg.factor.unpaidQuitWeeks) {
                 out.notices.push({ icon: '🚪', title: 'Factor Quits', text: `${post.factor.name} walks out of the ${post.name} post: no wages for ${post.factor.unpaid} weeks.`, type: 'warning' });
@@ -1710,15 +1853,15 @@ export const MerchantHouses = {
             const skim = Math.min(c.capital, Math.floor(turnover * cfg.factor.skimRate * (1 - post.factor.honesty)));
             if (skim > 0) {
                 c.capital -= skim;
-                // (he spends it where he lives)
-                toTown(skim);
+                // (into his own purse; a stranger spends it where he lives)
+                MerchantHouses._toFactor(world, s, post.factor, skim);
                 post.skimmed += skim;
                 post.suspicion += cfg.factor.suspicionPerSkim;
             }
         }
         // The factor's commission on what he sold: most of his pay rides on the trade
         const commission = sales > 0 ? Math.floor(sales * _num(cfg.factor.commission)) : 0;
-        if (commission > 0) post.totals.wages += toTown(MerchantHouses._debit(c, world, Math.min(commission, c.capital), 'commission', `${post.factor.name}'s commission`));
+        if (commission > 0) post.totals.wages += MerchantHouses._toFactor(world, s, post.factor, MerchantHouses._debit(c, world, Math.min(commission, c.capital), 'commission', `${post.factor.name}'s commission`));
         post.totals.sales += sales;
         post.totals.purchases += purchases;
         post.lastWeek = { sales, purchases, blocked };
@@ -2121,5 +2264,97 @@ export const MerchantHouses = {
             MerchantHouses._week(player, world, out);
         }
         return out;
+    },
+
+    // ── Winding up ──────────────────────────────────────────────
+    // (no one-way doors: a company once founded can be wound up again)
+
+    /**
+     * Can the company be wound up now? Not while a convoy is on the road or
+     * a royal venture is still out (both come home on their own: wait).
+     * → { ok, reason, preview: { posts, contracts, shares, capital, outsidePct } }
+     */
+    canDissolve(player, world) {
+        const c = MerchantHouses.company(player);
+        if (!c) return { ok: false, reason: 'You have no company.' };
+        const preview = {
+            posts: (c.posts || []).length,
+            contracts: (c.contracts || []).filter(x => x.status === 'accepted').length,
+            shares: (MerchantHouses.state(player).rivals || []).filter(r => r.status === 'active' && _num(r.shares && r.shares.player) > 0).length,
+            capital: Math.floor(_num(c.capital)),
+            outsidePct: _clamp(_num(c.float && c.float.outside), 0, 99),
+        };
+        if ((c.convoys || []).length) {
+            const last = Math.max(...c.convoys.map(v => _num(v.arriveDay)));
+            return { ok: false, reason: `A convoy is still on the road (in by day ${last}): wind up once it is in.`, preview };
+        }
+        const out = (c.investments && c.investments.ventures) || [];
+        if (out.length) {
+            const last = Math.max(...out.map(v => _num(v.resolveDay)));
+            return { ok: false, reason: `A royal venture still has your stake (home by day ${last}): wind up once it is back.`, preview };
+        }
+        return { ok: true, preview };
+    },
+
+    /**
+     * Wind the company up: its open contracts are given up (broken), every
+     * post is closed (its stock sold into the town's market, the buyers
+     * paying out of the town's purse), its shares in rival houses are sold
+     * back to their partners, and the capital left is paid out — the outside
+     * shareholders their part (spent in the towns it traded in), the rest to
+     * the owner's purse. The charters stay: a new company may be founded.
+     * → { success, text, paidOut, toShareholders, sales }
+     */
+    dissolve(player, world) {
+        const can = MerchantHouses.canDissolve(player, world);
+        if (!can.ok) return { success: false, reason: can.reason };
+        const m = MerchantHouses.state(player);
+        const c = m.company;
+        const name = c.name;
+        const out = { notices: [] };
+        for (const contract of c.contracts.slice()) {
+            if (contract.status === 'accepted') MerchantHouses._failContract(player, world, contract, out);
+        }
+        c.contracts = [];
+        // (where the outside shareholders spend their part: its first post's town, before the posts close)
+        const p0 = c.posts && c.posts[0];
+        const t0 = p0 && world && typeof world.getTile === 'function' ? world.getTile(p0.q, p0.r) : null;
+        const spendAt = t0 && t0.settlement;
+        let sales = 0;
+        for (const post of c.posts.slice()) {
+            const pt = world && typeof world.getTile === 'function' ? world.getTile(post.q, post.r) : null;
+            // (a post whose town is gone: nothing left to sell it to)
+            if (!(pt && pt.settlement)) { c.posts = c.posts.filter(p => p !== post); continue; }
+            const res = MerchantHouses.closePost(player, world, post.id);
+            if (res && res.success) sales += _num(res.earned);
+        }
+        for (const r of m.rivals) {
+            if (r.status !== 'active' || !(_num(r.shares && r.shares.player) > 0)) continue;
+            const res = MerchantHouses.sellShares(player, world, r.id, r.shares.player);
+            if (res && res.success) sales += _num(res.earned);
+        }
+        const capital = Math.max(0, Math.floor(_num(c.capital)));
+        const outside = _clamp(_num(c.float && c.float.outside), 0, 99) / 100;
+        const theirs = Math.floor(capital * outside);
+        const mine = capital - theirs;
+        if (theirs > 0) {
+            MerchantHouses._toTown(world, spendAt, theirs, player);
+            c.flows.dividendsOut = _num(c.flows.dividendsOut) + theirs;
+        }
+        if (mine > 0) {
+            player.gold = _num(player.gold) + mine;
+            MerchantHouses._book(c, world, 'expenses', 'drawn', mine, 'Paid out on winding up');
+        }
+        c.capital = 0;
+        if (!Array.isArray(m.wound)) m.wound = [];
+        m.wound.unshift({ name, foundedDay: c.foundedDay, day: _day(world), paidOut: mine, toShareholders: theirs, reputation: c.reputation });
+        if (m.wound.length > 6) m.wound.length = 6;
+        m.company = null;
+        MerchantHouses._news(player, world, `${name} is wound up: its posts closed, its stock sold, ${Utils.formatGold(mine)} gold paid out to its owner${theirs ? ` and ${Utils.formatGold(theirs)} to its shareholders` : ''}.`, '📕');
+        const broken = out.notices.length;
+        return {
+            success: true, paidOut: mine, toShareholders: theirs, sales,
+            text: `${name} is wound up. ${Utils.formatGold(mine)} gold comes to your purse${theirs ? `, ${Utils.formatGold(theirs)} to the outside shareholders` : ''}.${broken ? ` ${broken} open contract${broken === 1 ? ' is' : 's are'} given up, and the market talks.` : ''}`,
+        };
     },
 };

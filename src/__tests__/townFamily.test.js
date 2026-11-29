@@ -36,6 +36,13 @@ function seeded(seed = 4242) {
     return world;
 }
 
+// (a town's own story alone: no one moving between the towns — the matches met elsewhere and those
+// who leave are moved once every town has lived the day, which a town caught up at once only meets on entry)
+function isolate() {
+    const T = DataLoader._gamedata.townsfolk;
+    DataLoader._gamedata.townsfolk = { ...T, marriage: { ...T.marriage, outsiderChance: 0 }, departure: { ...T.departure, chance: 0, crowdedChance: 0 } };
+}
+
 function liveUntil(world, to) {
     while (world.day < to) { world.day++; Townsfolk.processDay(world, null); }
 }
@@ -238,6 +245,7 @@ describe('TownFamily — the long run, determinism, old saves', () => {
     });
 
     it('lived day by day or caught up on entry, the same families', () => {
+        isolate();
         const w1 = seeded(33);
         liveUntil(w1, 1 + 4 * Y);
         const w2 = seeded(33);

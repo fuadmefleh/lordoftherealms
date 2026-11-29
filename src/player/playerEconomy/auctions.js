@@ -3,12 +3,12 @@ import { PlayerEconomy } from './_ref.js';
 import { Trading } from './trading.js';
 import { Ledger } from '../../systems/ledger.js';
 import { PlayerCoin } from '../playerCoin.js';
-import { Utils, Hex, WorldUnit, MarketDynamics, Quests, Technology, Infrastructure, PlayerInventory } from './_imports.js';
+import { Utils, Hex, WorldUnit, MarketDynamics, Quests, Technology, Infrastructure, PlayerInventory, SettlementMarket } from './_imports.js';
 
 Object.assign(PlayerEconomy, {
     _generateAuctionLot(player, world) {
         const types = ['rare_item', 'artifact', 'land'];
-        const type = Utils.randPick(types);
+        let type = Utils.randPick(types);
         const rarityRoll = Utils.random();
         const rarity = rarityRoll > 0.92 ? 'legendary' : rarityRoll > 0.68 ? 'epic' : 'rare';
         const rarityMult = rarity === 'legendary' ? 2.2 : rarity === 'epic' ? 1.55 : 1.0;
@@ -16,17 +16,30 @@ Object.assign(PlayerEconomy, {
         let title = '';
         let description = '';
         let reward = {};
+        let house = null;
         let basePrice = Math.floor((160 + (world.day || 1) * 3 + Utils.random() * 120) * rarityMult);
 
         if (type === 'rare_item') {
+            // A crate is real stock: what the auction house's town's merchants hold past
+            // their own need of a dear good, taken off its stalls into the lot (back to
+            // them if it goes unsold or to another bidder; the winning bid is the town's).
+            // No town, or nothing spare: no crate this time — a relic is put up instead
             const goodsPool = ['gems', 'luxuries', 'weapons', 'tools', 'spices', 'liquor'];
-            const goodId = Utils.randPick(goodsPool);
-            const good = Object.values(PlayerEconomy.GOODS).find(g => g.id === goodId);
             const amount = rarity === 'legendary' ? 6 : rarity === 'epic' ? 4 : 3;
-            title = `${good ? good.icon : '📦'} Crate of ${good ? good.name : goodId}`;
-            description = `Contraband and import stock sold by anonymous brokers.`;
-            reward = { kind: 'item', goodId, amount, label: `${amount} ${good ? good.name : goodId}` };
-        } else if (type === 'artifact') {
+            const s = PlayerCoin.nearestTown(world, player);
+            const spare = s && s.market && Number.isFinite(s.q)
+                ? goodsPool.filter(id => SettlementMarket.available(s, id) - SettlementMarket.target(s, id) >= amount) : [];
+            if (spare.length) {
+                const goodId = Utils.randPick(spare);
+                const good = Object.values(PlayerEconomy.GOODS).find(g => g.id === goodId);
+                const n = Math.floor(SettlementMarket.take(s, goodId, amount));
+                house = { q: s.q, r: s.r };
+                title = `${good ? good.icon : '📦'} Crate of ${good ? good.name : goodId}`;
+                description = `Surplus stock of the merchants of ${s.name || 'the town'}, put up by the auction house.`;
+                reward = { kind: 'item', goodId, amount: n, held: n, label: `${n} ${good ? good.name : goodId}` };
+            } else type = 'artifact';
+        }
+        if (type === 'artifact') {
             const artifacts = ['Sun Idol', 'Royal Signet', 'Sage Astrolabe', 'Banner of Conquest', 'Sainted Reliquary'];
             const skillPool = ['commerce', 'diplomacy', 'leadership', 'stealth'];
             const skill = Utils.randPick(skillPool);
@@ -36,7 +49,7 @@ Object.assign(PlayerEconomy, {
             description = `A priceless relic sought by nobles, guilds, and collectors.`;
             reward = { kind: 'artifact', skill, skillBonus, renown, label: `+${renown} renown, +${skillBonus} ${skill}` };
             basePrice = Math.floor(basePrice * 1.3);
-        } else {
+        } else if (type === 'land') {
             const estates = ['Riverside Estate', 'Border Ranch', 'Oakfield Holdings', 'Old Port Warehouse', 'Vineyard Rights'];
             title = `🏞️ ${Utils.randPick(estates)}`;
             description = `Land rights with tax and rent privileges.`;
@@ -47,6 +60,7 @@ Object.assign(PlayerEconomy, {
 
         return {
             id: `AUC-${player.auctions.nextId++}`,
+            ...(house ? { house } : {}),
             type,
             rarity,
             title,
@@ -67,7 +81,9 @@ Object.assign(PlayerEconomy, {
         if (reward.kind === 'item') {
             // No room for a new kind of good: the auction house refunds the winning bid
             const res = PlayerInventory.addItem(player, reward.goodId, reward.amount);
+            if (res.success) reward.held = 0; // (the crate is the player's now)
             if (!res.success) {
+                PlayerEconomy._returnAuctionGoods(world, player, lot);
                 PlayerCoin.receive(world, player, lot.currentBid || 0, PlayerEconomy._auctionHouse(world, player, lot), null, { full: true });
                 lot.refunded = true;
                 lot.refundReason = res.reason;
@@ -91,6 +107,20 @@ Object.assign(PlayerEconomy, {
             reward: reward.label,
             price: lot.currentBid,
         });
+    },
+
+    /**
+     * A crate that does not go to the player (another bidder took it, or the
+     * winner could not carry it): its goods go back onto the stalls of the
+     * auction house's town, where they came from (bought there by its people).
+     */
+    _returnAuctionGoods(world, player, lot) {
+        const r = lot && lot.reward;
+        if (!r || r.kind !== 'item' || !(r.held > 0)) return 0;
+        const s = PlayerEconomy._auctionHouse(world, player, lot);
+        const n = r.held;
+        r.held = 0;
+        return s ? SettlementMarket.add(s, r.goodId, n) : 0;
     },
 
     /** The town that holds a lot's stakes (the auction house's), else the nearest to the player. */
@@ -180,6 +210,7 @@ Object.assign(PlayerEconomy, {
                     severity: 'success',
                 });
             } else {
+                PlayerEconomy._returnAuctionGoods(world, player, lot);
                 events.push({
                     eventType: 'auction',
                     title: 'Auction Lost',

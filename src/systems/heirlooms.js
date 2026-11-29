@@ -623,15 +623,62 @@ export const Heirlooms = {
 
     /**
      * A buried cache dug up whole (systems/treasureDigs.js giveLoot): now and then
-     * a named thing lies among it (finds.digChance; a hash of the hex and the day,
-     * no Utils draw). → the new heirloom, or null.
+     * a thing in it is one with a name and a story (finds.digChance; a hash of the
+     * hex and the day, no Utils draw) — one of the cache's own goods that can be a
+     * treasure of the House (data/heirlooms.json treasures: a rune blade, a seal, a
+     * relic), just put in the packs (`added`): that unit becomes the heirloom, out of
+     * the packs. Nothing is added: a cache with no such thing names none.
+     * → the new heirloom, or null.
      */
-    onDig(player, world, tile) {
+    onDig(player, world, tile, added = null) {
         if (!player || !world || !tile || player._isDead || !Heirlooms.ensure(player)) return null;
         const C = Heirlooms.config();
+        const inv = player.inventory || {};
+        const can = Object.keys(added || {}).filter(id => _num(added[id]) > 0 && C.treasures[id] && _num(inv[id]) >= 1).sort();
+        if (!can.length) return null;
         const rng = _rng(world, `dig|${_day(world)}|${tile.q},${tile.r}`);
         if (rng() >= _num(C.finds.digChance)) return null;
-        return Heirlooms.create(player, world, { kind: _pick(rng, Object.keys(C.kinds).filter(k => !C.kinds[k].trophy)), origin: 'found', line: 'found', vars: { place: `a cache buried near ${_hereName(world, player)}` } });
+        const itemId = _pick(rng, can);
+        Grades.take(player, itemId, 1, { order: 'best' });
+        inv[itemId] = _num(inv[itemId]) - 1;
+        if (!(inv[itemId] > 0)) delete inv[itemId];
+        return Heirlooms.create(player, world, { kind: C.treasures[itemId], origin: 'found', itemId, line: 'found', vars: { place: `a cache buried near ${_hereName(world, player)}` } });
+    },
+
+    /**
+     * A delve cleared to the bottom (systems/delves.js finish): now and then a thing at the
+     * bottom is one with a name and a story (finds.delveChance; a hash, no Utils draw) — one of
+     * the site's own goods that can be a treasure of the House (data/heirlooms.json treasures):
+     * out of what the site still holds (poi.stock), else one the delver brought up and carries
+     * (haulItems). That unit is the heirloom; nothing is added. → the heirloom, or null
+     */
+    onDelve(player, world, stock, haulItems = null, key = '') {
+        if (!player || !world || player._isDead || !Heirlooms.ensure(player)) return null;
+        const C = Heirlooms.config();
+        const inv = player.inventory || {};
+        const ids = (o) => Object.keys(o || {}).filter(id => _num(o[id]) >= 1 && C.treasures[id]).sort();
+        const inStock = [...ids(stock && stock.items).map(id => ['items', id]), ...ids(stock && stock.history).map(id => ['history', id])];
+        const carried = ids(haulItems).filter(id => _num(inv[id]) >= 1).map(id => ['packs', id]);
+        const can = inStock.length ? inStock : carried;
+        if (!can.length) return null;
+        const rng = _rng(world, `delve|${_day(world)}|${key}`);
+        if (rng() >= _num(C.finds.delveChance)) return null;
+        const [from, itemId] = _pick(rng, can);
+        if (from === 'packs') {
+            Grades.take(player, itemId, 1, { order: 'best' });
+            inv[itemId] = _num(inv[itemId]) - 1;
+            if (!(inv[itemId] > 0)) delete inv[itemId];
+        } else {
+            stock[from][itemId] = _num(stock[from][itemId]) - 1;
+            if (!(stock[from][itemId] > 0)) delete stock[from][itemId];
+        }
+        const h = Heirlooms.create(player, world, { kind: C.treasures[itemId], origin: 'found', itemId, line: 'found', vars: { place: `the deep places under ${_hereName(world, player)}` } });
+        if (h) {
+            const st = Heirlooms.ensure(player);
+            if (!Array.isArray(st.deepNotices)) st.deepNotices = [];
+            st.deepNotices.push({ icon: h.icon, title: 'Found in the Deep', text: `Among the bones at the bottom lay ${h.name}. It is the House's now.`, type: 'success' });
+        }
+        return h;
     },
 
     // ── The day ───────────────────────────────────────
@@ -697,19 +744,10 @@ export const Heirlooms = {
             st.cursor = { day: lastDay, n: log.filter(e => _num(e.day) === lastDay).length };
         }
 
-        // 3. Found in the deep places (a delve cleared to the bottom)
-        const cleared = _num(player.delves && player.delves.stats && player.delves.stats.cleared);
-        if (st.delvesSeen == null) st.delvesSeen = cleared;
-        else if (cleared > st.delvesSeen) {
-            for (let i = st.delvesSeen; i < cleared; i++) {
-                const rng = _rng(world, `delve|${day}|${i}`);
-                if (rng() >= _num(C.finds.delveChance)) continue;
-                const kinds = Object.keys(C.kinds).filter(k => !C.kinds[k].trophy); // (war trophies come only off a slain enemy: systems/gibbets.js)
-                const h = Heirlooms.create(player, world, { kind: _pick(rng, kinds), origin: 'found', line: 'found', vars: { place: `the deep places under ${_hereName(world, player)}` } });
-                if (h) notices.push({ icon: h.icon, title: 'Found in the Deep', text: `Among the bones at the bottom lay ${h.name}. It is the House's now.`, type: 'success' });
-            }
-            st.delvesSeen = cleared;
-        }
+        // 3. Found in the deep places: named when the delve is cleared (onDelve, from the site's
+        // own goods); here only the notice of it, told at the day's end
+        for (const n of Array.isArray(st.deepNotices) ? st.deepNotices : []) notices.push(n);
+        st.deepNotices = [];
 
         // 4. Children holding heirlooms who died: they come back to the House
         for (const h of st.items) {

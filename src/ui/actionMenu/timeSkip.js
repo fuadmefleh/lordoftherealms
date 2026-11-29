@@ -12,9 +12,32 @@ import { TimeSkip, SKIP_CHOICES } from '../timeSkip.js';
 import { Afterlife } from '../../player/afterlife.js';
 import { Seasons } from '../../world/seasons.js';
 import { StandingOrders } from '../../player/standingOrders.js';
+import { Crafting } from '../../player/crafting.js';
+import { EveningCompany } from '../../player/eveningCompany.js';
 import { showMorningBrief } from './counsel.js';
 import { esc, lede, chips, rowList, card, price, sectionHead, more, BTN_GOLD, BTN_PLAIN } from './uiKit.js';
 import { Utils } from '../../core/utils.js';
+import { InnerMap } from '../../world/innerMap.js';
+import { DayClock } from '../game/dayClock.js';
+
+/** "3:30 PM" for an hour of the day with its minutes. */
+function _clock(h) {
+    const hh = Math.floor(h) % 24, mm = Math.floor((h - Math.floor(h)) * 60);
+    const ap = hh < 12 ? 'AM' : 'PM', h12 = hh % 12 === 0 ? 12 : hh % 12;
+    return `${h12}:${mm < 10 ? '0' : ''}${mm} ${ap}`;
+}
+
+/** The hours you can wait today: a few, or until a time of day — never past midnight (the day ends by End Turn). */
+function _hourChoices() {
+    const now = DayClock.now();
+    const left = DayClock.hoursLeft() - 1 / 60;
+    const out = [];
+    for (const h of [1, 2, 3, 4]) if (h <= left) out.push({ icon: '⏳', name: `Wait ${h === 1 ? 'an hour' : `${h} hours`}`, h, to: now + h });
+    for (const [at, label, icon] of [[12, 'Until noon', '☀️'], [18, 'Until evening', '🌇'], [21, 'Until nightfall', '🌙']]) {
+        if (at - now > 0.25 && at - now <= left && ![1, 2, 3, 4].some(h => Math.abs(now + h - at) < 0.05)) out.push({ icon, name: label, h: at - now, to: at });
+    }
+    return out.sort((a, b) => a.h - b.h);
+}
 
 const BAR_ID = 'timeSkipBar';
 
@@ -81,7 +104,121 @@ function _ordersSection(game, lodgeCheapest = false) {
         };
     });
     return '<div id="standingOrderRows"></div>' + rowList(rows, 'Your spare hours (standing order)')
+        + (current === 'craft' ? _recipeSection(game, lodgeCheapest) : '')
+        + (current === 'court' ? _courtPolicySection(game, lodgeCheapest) : '')
         + '<div style="font-size:11px;color:var(--text-secondary);margin:4px 0 6px;">At each day’s end, after seeing to yourself, the points left go on this — the real work at its real cost. Where it can’t be done, you rest.</div>';
+}
+
+/** The craft order's "What to make" rows: whatever adds most, or a recipe the packs hold the makings of here. */
+function _recipeSection(game, lodgeCheapest = false) {
+    const { world, player } = game;
+    const chosen = StandingOrders.recipe(player);
+    let choices = [];
+    try { choices = StandingOrders.craftChoices(player, world); } catch (e) { choices = []; }
+    const tick = (on) => (on ? '<span style="color:#8fd18a;">✓ set</span>' : '<span style="font-size:10px;color:var(--text-secondary);">set</span>');
+    const rows = [{
+        icon: '✨', name: chosen ? 'Whatever adds most worth' : '<b>Whatever adds most worth</b>',
+        desc: choices.length ? `Here: ${esc(choices[0].recipe.label)}` : 'Nothing in your packs makes anything here',
+        side: tick(!chosen), act: chosen ? 'setStandingRecipe' : null, args: chosen ? [null, !!lodgeCheapest] : null, tone: chosen ? '' : 'good',
+    }];
+    const shown = choices.slice(0, 8).map(c => c.recipe);
+    // (the recipe chosen stays in the list though the packs lack its makings today)
+    if (chosen && !shown.some(r => r.id === chosen)) {
+        const r = Crafting.recipe(chosen);
+        if (r) shown.unshift(r);
+    }
+    for (const r of shown) {
+        const on = r.id === chosen;
+        const parts = Object.entries(r.ingredients || {}).map(([id, n]) => `${n} ${String(id).replace(/_/g, ' ')}`).join(', ');
+        rows.push({
+            icon: r.icon || '🔨', name: on ? `<b>${esc(r.label)}</b>` : esc(r.label), desc: esc(parts),
+            side: tick(on), act: on ? null : 'setStandingRecipe', args: on ? null : [r.id, !!lodgeCheapest], tone: on ? 'good' : '',
+        });
+    }
+    return rowList(rows, 'What to make');
+}
+
+/** The court order's "How your court rules" rows: each policy the order may keep, the one chosen ticked. */
+function _courtPolicySection(game, lodgeCheapest = false) {
+    const { player } = game;
+    const chosen = StandingOrders.courtPolicy(player);
+    const tick = (on) => (on ? '<span style="color:#8fd18a;">✓ set</span>' : '<span style="font-size:10px;color:var(--text-secondary);">set</span>');
+    const rows = StandingOrders.courtPolicies().map(p => {
+        const on = p.id === chosen;
+        return {
+            icon: p.icon || '⚖️', name: on ? `<b>${esc(p.name)}</b>` : esc(p.name), desc: esc(p.desc || ''),
+            side: tick(on), act: on ? null : 'setStandingCourtPolicy', args: on ? null : [p.id, !!lodgeCheapest], tone: on ? 'good' : '',
+        };
+    });
+    return rowList(rows, 'How your court rules');
+}
+
+/**
+ * The Wait panel's "Your evenings" rows: who the day's last hour or two go on
+ * (player/eveningCompany.js), and who would share this evening here.
+ */
+function _companySection(game, lodgeCheapest = false) {
+    const { world, player } = game;
+    const current = EveningCompany.mode(player);
+    let here = [];
+    try { here = EveningCompany.candidates(player, world, { noMeet: true }); } catch (e) { here = []; }
+    const names = here.map(c => (c.npc && c.npc.firstName) || (c.child && c.child.firstName)).filter(Boolean);
+    const herePart = names.length
+        ? `Here: ${esc(names.slice(0, 5).join(', '))}${names.length > 5 ? ` and ${names.length - 5} more` : ''}`
+        : 'No one you know is here';
+    const rows = EveningCompany.list().map(m => {
+        const on = m.id === current;
+        return {
+            icon: m.icon, name: on ? `<b>${esc(m.name)}</b>` : esc(m.name),
+            desc: m.id === 'off' ? esc(m.desc) : `${esc(m.desc)}${on ? ` <span style="color:var(--text-secondary);">· ${herePart}</span>` : ''}`,
+            side: on ? '<span style="color:#8fd18a;">✓ set</span>' : '<span style="font-size:10px;color:var(--text-secondary);">set</span>',
+            act: on ? null : 'setEveningCompany', args: on ? null : [m.id, !!lodgeCheapest], tone: on ? 'good' : '',
+            title: m.desc,
+        };
+    });
+    return rowList(rows, 'Your evenings')
+        + '<div style="font-size:11px;color:var(--text-secondary);margin:4px 0 6px;">After the work, an hour or two of what is left goes on your people: your spouse, your children at home, kin and friends who live where you are, your court. Ties kept up don’t cool, and slowly grow — though the deepest bonds and any proposal are yours to make.</div>';
+}
+
+/** The Wait panel's "Stop the wait for" rows: letters and court business (off unless turned on: ui/timeSkip.js stopsFor). */
+function _stopsSection(game, lodgeCheapest = false) {
+    const stops = TimeSkip.stopsFor(game.player);
+    const row = (kind, icon, name, desc) => ({
+        icon, name: esc(name), desc: esc(desc),
+        side: stops[kind] ? '<span style="color:#8fd18a;">✓ stops</span>' : '<span style="font-size:10px;color:var(--text-secondary);">keeps going</span>',
+        act: 'setSkipStop', args: [kind, !stops[kind], !!lodgeCheapest], tone: stops[kind] ? 'good' : '',
+    });
+    return rowList([
+        row('letters', '✉️', 'Letters wanting an answer', stops.letters ? 'The wait stops when one comes, and again near its deadline' : 'They wait in your inbox; the wait goes on'),
+        row('court', '⚖️', 'Court business', stops.court ? 'Petitioners, cases for your court, lawsuits: the wait stops for each' : 'Petitioners and cases wait at court (they may leave unheard); the wait goes on'),
+    ], 'Stop the wait for (click to change)')
+        + '<div style="font-size:11px;color:var(--text-secondary);margin:4px 0 6px;">The wait always stops for danger, wounds, deaths in the House, hunger, and your own trial. What waited is listed at the end.</div>';
+}
+
+/** The digest's card: what is waiting for you — letters, petitioners, cases. */
+function _waitingDigest(game) {
+    const w = TimeSkip.waiting(game);
+    const lines = [];
+    if (w.letters) lines.push(`✉️ ${_plural(w.letters, 'letter')} in your inbox${w.pressing ? `, ${w.pressing} wanting an answer${w.soonest != null ? ` (the first ${w.soonest <= 0 ? 'today' : `within ${_plural(w.soonest, 'day')}`})` : ''}` : ''}`);
+    if (w.petitions) lines.push(`⚖️ ${_plural(w.petitions, 'petition')} at your court`);
+    if (w.cases) lines.push(`⚖️ ${_plural(w.cases, 'case')} awaiting your judgement`);
+    if (!lines.length) return '';
+    return card(lines.map(l => `<div>${esc(l)}</div>`).join(''), { title: 'Waiting for you', icon: '📬' });
+}
+
+/** The digest's card: the evenings over the skip, and who they went on. */
+function _companyDigest(skip) {
+    const t = skip && skip.company;
+    if (!t || !t.evenings) return '';
+    const people = Object.values(t.people).sort((a, b) => b.count - a.count);
+    const rows = people.filter(p => p.kind !== 'meet').slice(0, 10).map(p => ({
+        icon: esc(p.icon || ''), name: `${esc(p.who)} <span style="color:var(--text-secondary);">×${p.count}</span>`,
+        desc: { spouse: 'your spouse', child: 'your child', court: 'of your court', courtship: 'courting', friend: 'kin or friend' }[p.kind] || '',
+    }));
+    if (t.met.length) rows.push({ icon: '🤝', name: `New faces: ${esc(t.met.slice(0, 6).join(', '))}${t.met.length > 6 ? '…' : ''}`, tone: 'good' });
+    for (const m of t.milestones.slice(0, 8)) rows.push({ icon: '⭐', name: esc(m), tone: 'good' });
+    if (t.soured) rows.push({ icon: '😠', name: `${_plural(t.soured, 'evening')} went sour`, tone: 'warn' });
+    return card(rowList(rows), { title: 'Your evenings', icon: '🕯️', side: esc(_plural(t.evenings, 'evening') + ' in company') });
 }
 
 /** The digest's card: what the standing order did over the skip. */
@@ -168,6 +305,8 @@ Object.assign(ActionMenu, {
             html += rowList(rows, 'Where you sleep');
         }
         if (!can.interregnum) html += _ordersSection(game, lodgeCheapest);
+        if (!can.interregnum) html += _companySection(game, lodgeCheapest);
+        if (!can.interregnum) html += _stopsSection(game, lodgeCheapest);
         // (when the season turns on the same day as a fixed choice — a month from its first day —
         // the one row says so, not two rows ending the same day)
         const toSeason = TimeSkip.daysFor(world, 'season');
@@ -185,9 +324,26 @@ Object.assign(ActionMenu, {
                 off: !can.ok, why: can.reason ? esc(can.reason) : '',
             };
         });
+        // A few hours: the clock moves on (and with it the day's action points: ui/game/dayClock.js)
+        const hours = _hourChoices().map(c => ({
+            icon: c.icon, name: c.name, desc: `Until ${_clock(c.to)}`,
+            act: 'waitHours', args: [Math.round(c.h * 100) / 100],
+        }));
+        if (hours.length) html += rowList(hours, `A few hours · it is ${_clock(DayClock.now())}`);
         html += rowList(choices, 'How long');
         html += `<div style="font-size:11px;color:var(--text-secondary);margin-top:8px;">The wait stops early for a band on the road, a fight, a letter, an illness, a death in your House, hunger or exhaustion, a crisis — or press Stop / Escape.</div>`;
         game.ui.showCustomPanel('⏳ Pass the Time', html);
+    },
+
+    /** Let `hours` pass today (never past midnight): the clock on, and the points the hours took. */
+    waitHours(game, hours) {
+        const h = Math.min(Number(hours) || 0, DayClock.hoursLeft() - 1 / 60);
+        if (!(h > 0) || typeof InnerMap.passHours !== 'function') return;
+        InnerMap.passHours(h);
+        DayClock.sync(game);
+        game.ui.hideCustomPanel();
+        if (game.ui.updateStats) game.ui.updateStats(game.player, game.world);
+        game.ui.showNotification('⏳ Time passes', `You let ${h >= 0.99 && h < 1.01 ? 'an hour' : `${Math.round(h * 10) / 10} hours`} go by. It is ${_clock(DayClock.now())}.`, 'info');
     },
 
     /** The Wait panel, scrolled to the standing-order selector (the HUD chip #simsOrder). */
@@ -202,6 +358,33 @@ Object.assign(ActionMenu, {
         const res = StandingOrders.set(game.player, id);
         if (!res.ok) return;
         refreshOrderChip(game);
+        ActionMenu.showWaitMenu(game, lodgeCheapest);
+    },
+
+    /** Set what the craft order makes (a recipe id, or null: whatever adds most worth) and show the Wait panel again. */
+    setStandingRecipe(game, recipeId = null, lodgeCheapest = false) {
+        const res = StandingOrders.setRecipe(game.player, recipeId || null);
+        if (!res.ok) return;
+        ActionMenu.showWaitMenu(game, lodgeCheapest);
+    },
+
+    /** Set the court order's policy (player/standingOrders.js setCourtPolicy) and show the Wait panel again. */
+    setStandingCourtPolicy(game, policy = null, lodgeCheapest = false) {
+        const res = StandingOrders.setCourtPolicy(game.player, policy || null);
+        if (!res.ok) return;
+        ActionMenu.showWaitMenu(game, lodgeCheapest);
+    },
+
+    /** Turn a time skip's stop for letters or court business on or off, and show the Wait panel again. */
+    setSkipStop(game, kind, on, lodgeCheapest = false) {
+        if (!TimeSkip.setStop(game.player, kind, on)) return;
+        ActionMenu.showWaitMenu(game, lodgeCheapest);
+    },
+
+    /** Set who the evenings go on (player/eveningCompany.js) and show the Wait panel again. */
+    setEveningCompany(game, mode, lodgeCheapest = false) {
+        const res = EveningCompany.set(game.player, mode);
+        if (!res.ok) return;
         ActionMenu.showWaitMenu(game, lodgeCheapest);
     },
 
@@ -270,7 +453,9 @@ Object.assign(ActionMenu, {
         } else if (skip.cancelled) {
             html += card('<div>You stopped the wait.</div>', { title: 'Stopped', icon: '✋' });
         }
+        html += _waitingDigest(game);
         html += _ordersDigest(skip);
+        html += _companyDigest(skip);
         if (d.important.length) {
             html += rowList(d.important.slice(-SHOWN).reverse().map(_entryRow), 'While the days passed…');
             if (d.important.length > SHOWN) html += `<div style="font-size:11px;color:var(--text-secondary);">…and ${d.important.length - SHOWN} earlier — all of it in the Event Log.</div>`;

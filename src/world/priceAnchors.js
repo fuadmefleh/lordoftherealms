@@ -116,6 +116,14 @@ export const PriceAnchors = {
      * then bind the markets. `lives` = the towns' live settlements.
      */
     update(world, lives, day) {
+        const steps = PriceAnchors.updateSteps(world, lives, day);
+        let r = steps.next();
+        while (!r.done) r = steps.next();
+        return r.value;
+    },
+
+    /** update as steps, a few goods a step (the day's end run across frames: ui/game/dayTurn.js). */
+    *updateSteps(world, lives, day) {
         if (!world || !Array.isArray(lives)) return null;
         const A = PriceAnchors.config();
         const st = PriceAnchors.state(world);
@@ -124,7 +132,7 @@ export const PriceAnchors = {
         let moved = null;
         if (A.enabled && Number.isFinite(day) && day > 0 && st.at !== month) {
             // (the first month seen only starts the count: no sample on the day the world began)
-            if (st.at != null) moved = PriceAnchors._sample(world, st, lives, A);
+            if (st.at != null) moved = yield* PriceAnchors._sampleSteps(world, st, lives, A);
             st.at = month;
         }
         PriceAnchors.bindAll(world, lives);
@@ -133,13 +141,22 @@ export const PriceAnchors = {
 
     /** One sample: each good's world scarcity into its running mean, its anchor a step toward it. → goods moved */
     _sample(world, st, lives, A) {
+        const steps = PriceAnchors._sampleSteps(world, st, lives, A);
+        let r = steps.next();
+        while (!r.done) r = steps.next();
+        return r.value;
+    },
+
+    *_sampleSteps(world, st, lives, A) {
         const C = SettlementMarket.config();
         const smooth = _clamp(_num(A.smooth, 0.1), 0, 1);
         const rate = _clamp(_num(A.rate, 0.3), 0, 1);
         const step = Math.max(0, _num(A.maxStep, 0.03));
         const lo = Math.max(0.01, _num(A.min, 0.5)), hi = Math.max(lo, _num(A.max, 2.5));
         let moved = 0;
+        let g = 0;
         for (const id of C.goodIds) {
+            if (++g % 4 === 0) yield;
             let w = 0, sum = 0;
             for (const s of lives) {
                 if (!s || !s.market || !s.market.stock || !SettlementMarket.uses(s, id)) continue;

@@ -1,0 +1,226 @@
+{
+    "_doc": "What the rulers say in a royal audience (ui/actionMenu/lordAudience.js through systems/lordVoice.js). Every line is a voice node (core/voiceLines.js): a string, a list, or an object keyed by situation. \"any\" is always in the pool; the other keys that apply are added: the ruler's STANCE toward you (their opinion + your reputation: warm ≥ 50, fav ≥ 20, neutral ≥ −10, cool ≥ −40, else hostile), each of their TRAITS (ambitious, cautious, greedy, honorable, cruel, pious, cunning, brave), liege (you are sworn to them), atWar (your side and theirs are at war), your FAME stage in the realm (stranger, known, celebrated, legend, distrusted, shunned), the realm's TROUBLES (war, famine, plague, rebellion, crisis_<invasion|plague|famine|schism|rush>), and, when a memory of you weighs on them (lordMemory.json deeds), remembersGood / remembersBad and deed_<key>. A \"!key\" is exclusive: when it applies, only its lines are said. Picked by hash of the ruler, the day and the purpose: the same audience reads the same and no dice are drawn for words. Placeholders: {you} your name, {realm} the realm, {ruler} the ruler, {enemy} the realm they are at war with, {enemies} all of them, {title} your office or standing, {fame} your fame word, {town} a sick town, {rebel} a rising's leader, {rebelTown} where it rose, {crisis} the age's crisis, {memory} their strongest memory of you, {grudge} the worst, {kindness} the best, {days} days, {price} gold, {count} men, {amount} gold, {item} a treasure, {office} an office. *Asterisks* are stage directions.",
+
+    "greeting": {
+        "!atWar": ["*does not dismount; the guards close in* You stand before an enemy of your realm, {you}. Speak quickly.", "*a cold stare* Our realms are at war, and you ride up to me on the open road. Brave, or mad?", "*the banner-men lower their lances a hand's breadth* Say what you came to say. Then go, while I still allow it.", "*with contempt* The enemy sends a petitioner. What do you want, {you}?"],
+        "liege": {
+            "any": ["Ah — one of my own. Rise, and speak freely.", "*nods* My vassal. You find me on the road; walk with me.", "{you}. Good. I like to see my sworn swords' faces.", "*a hand raised from the saddle* Up, up. Speak."],
+            "cruel": ["*looks down from the saddle* My vassal. I trust you come bearing something useful.", "*without warmth* You serve me. Remind me how."],
+            "honorable": ["*clasps your forearm* My sworn {you}. Your oath does me honour."],
+            "ambitious": ["{you}! Good. I have work for those who serve me well."]
+        },
+        "warm": ["You are always welcome at my side, friend. What brings you to me?", "*breaks into a smile* {you}! The road gives me good company at last.", "*waves the guards back* Let them through. {you} is a friend of {realm}.", "{you}. I was hoping our roads would cross."],
+        "fav": ["Well met. Your name has reached my ears — kindly, for the most part.", "*a courteous nod* {you}. You may approach.", "Ah. {you}. I have heard good things.", "*reins in* {you}. Speak; I am listening."],
+        "neutral": {
+            "any": ["*reins in their horse* You wished an audience? Speak.", "*glances down* An audience on the road? Very well.", "Yes? Be brief; we have far to ride.", "*the herald announces you; the ruler waits*"],
+            "cunning": ["*studies you for a long moment* An audience on the open road. How unusual. Speak."],
+            "cautious": ["*the guards close up a little* Speak from there, if you please."]
+        },
+        "cool": ["*a cool silence* You have a moment. Do not waste it.", "*does not smile* {you}. I know the name.", "*looks past you* What is it?", "*curtly* You may speak."],
+        "hostile": ["*a hand drifts to a sword hilt* Say what you came to say, and go.", "*cold as iron* I am told you wished to speak to me. I cannot think why.", "*the guards step between* That is close enough.", "*with open dislike* {you}. Of all the faces on this road."],
+        "legend": ["*the retinue murmurs your name* So this is {you}. They sing of you in my halls."],
+        "celebrated": ["*with interest* {you}. Half my court talks of you."],
+        "shunned": ["*a lip curls* I know what they say of you, {you}."]
+    },
+
+    "opener": {
+        "war": {
+            "any": ["*maps and couriers crowd the retinue* We are at war with {enemy}. Forgive the haste.", "*mud-spattered from hard riding* The war with {enemy} takes all my days.", "*a messenger is waved away as you approach* {enemy} presses us. I have little time.", "*grimly* You find me between battles. {enemy} gives no rest."],
+            "brave": ["*in half-armour, a fresh dent in the pauldron* {enemy} came at us again. They went home fewer."],
+            "cautious": ["*the guard is doubled, every man watching the treeline* {enemy} has eyes everywhere. Forgive the precautions."]
+        },
+        "rebellion": ["*a column of horse rides behind* The commons have risen at {rebelTown}. {rebel}, they follow.", "*sourly* My peasants are in arms under {rebel}. At {rebelTown}, of all places.", "*tight-lipped* There is a rising at {rebelTown}. I ride to see it ended.", "*tired* {rebel} and a mob with pitchforks. It is beneath me, and yet."],
+        "plague": ["*a perfumed cloth held near the face* There is sickness in {town}. Keep your distance, if you please.", "*the retinue keeps upwind of you* Plague in {town}. Where have you been riding?", "*grimly* {town} is burying its dead in pits. Pray it goes no further.", "*with a priest at the bridle* The sickness has reached {town}. We pray daily."],
+        "famine": ["*the retinue is thin, the horses thinner* The harvest failed. My people are hungry.", "*gaunt* Bread is dear in {realm} this year. Very dear.", "*a cart of grain rides under guard behind* We are hungry, {you}. Every sack is counted.", "*wearily* The granaries are empty. I ride to beg grain from my lords."],
+        "crisis_invasion": ["*grim* The invaders are loose in the world. Every crown looks to its walls.", "*the retinue is armed for war* You have heard of the host from beyond the sea, I suppose.", "*darkly* Strangers burn the coasts. These are not times for idle talk.", "*with a glance north* The invaders. Everyone asks me of them."],
+        "crisis_plague": ["*a sprig of rue at the collar* The great sickness walks the roads. We meet at a distance, I think.", "*grimly* The pestilence. It touches every realm.", "*the priests ride close* These are dying times, {you}.", "*a cloth to the face* Forgive me. One cannot be too careful, with the plague abroad."],
+        "crisis_famine": ["*thin-faced* The hungry years. Every realm starves a little.", "*bitterly* The great famine. Grain is worth more than gold.", "*tired* Hunger is the only lord the people obey this year.", "*a lean retinue* We all tighten our belts, these days."],
+        "crisis_schism": ["*a priest whispers at the ruler's side* The faith is torn in two. Which side are you on, I wonder?", "*warily* The schism. One must be careful what one says of the Church, these days.", "*grim* Bishops cursing bishops. The faithful do not know where to kneel.", "*with an edge* The Church is at war with itself. And so, nearly, are we."],
+        "crisis_rush": ["*with a gleam* You've heard of the strike, of course. Every fool in the realm is running to it.", "*sourly* Half my peasants have gone digging for fortune.", "*interested* The rush. Is that where you're bound too?", "*shaking the head* Gold fever. It empties the fields."]
+    },
+
+    "farewell": {
+        "warm": ["Go well. My door stands open to you.", "*clasps your hand* Fair roads, friend. Come to court soon.", "Go with my blessing, {you}.", "*smiles* Until we meet again."],
+        "fav": ["Go well, {you}.", "Safe travels. Your name is good in {realm}.", "*a nod* Come again when you have news.", "Fair roads."],
+        "neutral": {
+            "any": ["Safe travels.", "*a curt nod* Go.", "Farewell.", "*already turning the horse* We are done."],
+            "cautious": ["Travel carefully. These roads are not what they were."]
+        },
+        "cool": ["*turns away without a word*", "Go.", "*waves you off*", "We are finished here."],
+        "hostile": ["*turns away without a word*", "Do not seek me out again.", "*to the guards* See them off.", "Leave. Now."],
+        "!atWar": ["Go, before I remember we are at war.", "*to the guards* Let them pass. This once.", "We will meet again, on a field.", "*coldly* Go back to your side, {you}."],
+        "war": ["*already calling for the maps* Go. I have a war to fight.", "Keep clear of {enemy}'s scouts on your road."]
+    },
+
+    "replies": {
+        "gift": {
+            "any": ["Thank you. You are welcome in our lands.", "*hands the purse to a steward* A generous thought.", "Gold, freely given. That is remembered.", "*a gracious nod* {realm} thanks you."],
+            "greedy": ["*weighs the purse* Most generous… I shall remember this kindness.", "*the purse vanishes into a sleeve* How very thoughtful.", "*eyes brighten* Ah. Now we understand one another."],
+            "honorable": ["I accept your gift in the spirit of friendship.", "*bows* Graciously given; graciously taken."],
+            "cruel": ["A wise tribute. See that it continues.", "*without thanks* Good. Coin is the only courtesy I trust."],
+            "pious": ["A tenth of it to the altar, then. Bless you."],
+            "famine": ["That buys bread for a village. Thank you."],
+            "war": ["Every coin is a spear in this war. My thanks."],
+            "!hostile": ["*takes it without a word*", "*coldly* Gold does not buy my good opinion. It may rent a little of it.", "*the steward takes the purse; the ruler does not look* Noted.", "Hm. We shall see what it buys."]
+        },
+        "treasure": {
+            "any": ["*turns it over in the light* A gift worthy of a crown. You honour this court.", "*holds it up for the court to see* Look at this. Look!", "*delighted* This will grace my hall for a generation.", "A princely gift. I do not forget such things."],
+            "greedy": ["*cannot stop touching it* Mine? Truly? You are… generous."],
+            "pious": ["It shall stand in the cathedral, and the faithful will bless your name."],
+            "!hostile": ["*looks at it for a long moment* …It is beautiful. That changes little. But it is beautiful.", "*grudgingly* A fine piece. I accept it.", "*hands it to a servant* You have taste, if nothing else.", "Hm. You think treasure mends all."]
+        },
+        "tradeOk": {
+            "any": ["Very well. Let it be written: your goods pass at fair rates in my towns.", "*to a clerk* Write it: better rates for this one's goods, for a season.", "Agreed. Trade makes both of us richer.", "*nods* Your merchants are welcome. I will send word to the tolls."],
+            "greedy": ["Done. I expect my towns to profit too — handsomely."],
+            "cunning": ["Agreed. And you will tell me what you hear in the markets, I trust."]
+        },
+        "tradeNo": {
+            "any": ["Perhaps another time.", "No. My merchants would never forgive me.", "*shakes the head* Not this season.", "Not on these terms. Not yet."],
+            "cautious": ["I must consider the risks more carefully."],
+            "greedy": ["And what would I gain? No."],
+            "war": ["In wartime? Every coin is counted. No."]
+        },
+        "pledge": {
+            "any": ["Welcome to our cause. Serve loyally and you will be rewarded.", "*lays a sword on your shoulder* Rise, sworn to {realm}.", "*the court murmurs* So be it. You are ours now.", "Rise. Your oath is heard and witnessed."],
+            "honorable": ["Rise, friend. Your service honours us both."],
+            "ambitious": ["Good. Together we shall build an empire."],
+            "cruel": ["Good. Remember: I reward loyalty, and I remember the rest."],
+            "war": ["You come at a good hour. {enemy} will learn your name."]
+        },
+        "renounce": {
+            "any": ["So be it. Leave, and do not expect our welcome again.", "*very still* Then go. And go quickly.", "An oath broken on the open road. I will remember where.", "*turns away* You were mine. Now you are nothing to me."],
+            "cruel": ["You dare betray me? You will regret this."],
+            "honorable": ["*with real sorrow* I had thought better of you."],
+            "war": ["In the middle of a war. I will not forget this."]
+        },
+        "aidOk": {
+            "any": ["*signals a captain* Take {count} of my men. See they come home.", "{count} of my levy. Use them well.", "*to a sergeant* Give {you} {count} men. Good ones.", "Take {count} spears. They are my people; spend them carefully."],
+            "brave": ["{count} of my best. Bring me back a victory."]
+        },
+        "aidNo": {
+            "any": ["I sympathise, but my duty is to my own people first.", "I cannot spare the men.", "*shakes the head* Not now.", "My levies are needed at home."],
+            "cautious": ["Our own borders require protection. I cannot risk it."],
+            "war": ["With {enemy} at my gates? Every man is needed."],
+            "rebellion": ["With the commons in arms at {rebelTown}? No."]
+        },
+        "tributePaid": {
+            "any": ["*throws down a chest* Take it and be gone, brigand.", "*white with fury* There. Take it.", "*the steward counts it out, slowly* Go.", "*coldly* You have your gold. You will not have my peace."],
+            "cruel": ["*throws down a chest* You will pay for this humiliation… in time."]
+        },
+        "tributeRefused": {
+            "any": ["I… I will not be intimidated! Guards!", "Not one coin. Guards!", "*draws steel* You mistake me, {you}. Seize them!", "Threats? To me? Out!"],
+            "brave": ["You think I fear you? Guards! Remove this fool!"]
+        },
+        "realm": {
+            "any": ["Now you will know something of us. May it serve you well.", "*a gesture to the herald* Tell them of {realm}.", "Listen, then. This is {realm}.", "Our tale is long. I will tell you the best of it."],
+            "pious": ["All that we are, we owe to the divine. Hear, then."],
+            "ambitious": ["{realm} grows stronger each day. Let me tell you how."],
+            "honorable": ["We are a people of honour. You will see it, should you travel our lands."],
+            "cunning": ["Knowledge is the truest weapon. Use what I tell you wisely."]
+        },
+        "officeNone": ["You have not yet proven yourself worthy of any office. Gain more reputation and skill, then return.", "*shakes the head* Not yet. Show me what you can do first.", "An office? You are not ready. Come back with more to your name.", "There is nothing I could give you yet. Earn it."],
+        "officeSome": ["There are offices I could entrust to you. Which would you take?", "*considers* I could use you in several posts. Choose.", "Several places want a good servant. Pick one.", "You could serve me in more than one way. Which?"],
+        "officeOne": ["There is one office I could entrust to you.", "One post, and only one. Will you take it?", "*thinks* There is a single place for you.", "I have one office in mind."],
+        "appoint": ["Then kneel, and rise {office}. Do not make me regret it.", "*touches your shoulder with the sceptre* Rise, {office}.", "It is done: {office}. Serve well.", "*to the clerk* Write it: {you}, {office}. Now go and earn it."],
+        "appointFail": ["*frowns* On reflection — no. Not yet.", "*changes their mind* No. Another time.", "Hm. I think not, after all.", "*waves it away* Not today."]
+    },
+
+    "followUps": {
+        "serve": { "icon": "⚔️", "label": "How can I serve, my lord?" },
+        "amends": { "icon": "🕊️", "label": "How might I make amends?" }
+    },
+
+    "affairs": {
+        "peace": {
+            "any": ["The realm is quiet. The harvest is in, the roads are open. I could ask for little more.", "Peace, for now. I mean to keep it.", "{realm} prospers. Slowly, but it prospers.", "Quiet times. Dull, my captains say. I like dull."],
+            "ambitious": ["Too quiet. A realm that does not grow is dying."],
+            "greedy": ["The tolls are good and the mints are busy. I am content."],
+            "pious": ["God has been kind to {realm} this year."],
+            "cautious": ["Peace. And I keep my walls in repair, so it stays that way."]
+        },
+        "war": {
+            "any": ["We are at war with {enemy}. It goes as wars go: slowly, and at great cost.", "{enemy} wants what is ours. They will not have it.", "The war with {enemy} goes on. My treasury bleeds.", "*grimly* {enemy}. Every week another skirmish."],
+            "brave": ["War with {enemy}! I will see their banners in the mud."],
+            "cautious": ["We hold the line against {enemy}. I will not risk more than I must."],
+            "cruel": ["{enemy} will learn what it means to cross me. Their villages already have."]
+        },
+        "warMany": ["And {enemies} besides. Enemies on every side.", "Not only them: {enemies}. Every crown wants a piece of us.", "{enemies}, all at once. It is a busy reign.", "And {enemies}. I sleep in my boots."],
+        "warYou": ["You ask that? Your realm is at war with mine.", "*coldly* It fares as well as a realm can with your side's soldiers on its roads.", "Ask your own lords how it fares. They are burning it.", "We are at war, {you}. Your side and mine. Do not pretend otherwise."],
+        "famine": ["The harvest failed. There is hunger in the villages, and worse coming.", "Bread is dear and tempers short. I fear for the winter.", "My people are hungry. I have opened the royal granaries, and they are nearly empty.", "Famine, {you}. Children begging at every gate."],
+        "plague": ["There is plague in {town}. The gates are shut and the carts are full.", "{town} sickens. We pray it stops there.", "The sickness took half a street in {town} last week.", "Plague at {town}. The physicians are useless and the priests are tired."],
+        "rebellion": ["The commons have risen at {rebelTown}, behind one {rebel}. It will be put down.", "{rebel}'s rabble holds {rebelTown}. Grievances, they say. They will have a rope.", "There is a rising at {rebelTown}. I will hear their grievances, after I have hanged their leaders.", "Rebellion, at {rebelTown}. {rebel} calls himself a champion of the poor."],
+        "crisis": {
+            "crisis_invasion": ["And the invaders, of course. No realm can sleep while they are loose.", "Strangers from over the sea burn the coasts. We watch the shore.", "The host from beyond the sea. Every crown fears it.", "The invaders. When they come here, we will be ready. I hope."],
+            "crisis_plague": ["The great pestilence walks every road. We all count our dead.", "The plague years. I have buried friends.", "The great sickness is everywhere. We close gates and pray.", "This pestilence will be remembered for a hundred years."],
+            "crisis_famine": ["The great hunger is in every realm this year.", "These are the hungry years. Every crown begs grain of every other.", "The famine spares no one, not even kings.", "Grain is gold, this year."],
+            "crisis_schism": ["The Church is torn in two. I must choose a side, and every choice makes enemies.", "The schism. Bishops excommunicate each other, and I must listen to all of them.", "The faith is divided. My people look to me to say which way to kneel.", "The schism. God knows how it ends. I do not."],
+            "crisis_rush": ["And half my peasants have run off to dig for gold.", "The rush has emptied my villages. Gold fever.", "Every fool in the realm is off to the strike.", "The rush. Some will be rich. Most will be dead."]
+        },
+        "askOath": ["If you would help {realm}, kneel to it first. I do not ask strangers to bleed for me.", "My sworn swords fight my wars. You are not one of them. Yet.", "*pointedly* {realm} rewards those who swear to it.", "Help? Swear fealty, and we will speak of help."]
+    },
+
+    "you": {
+        "warm": ["I think highly of you, {you}. You have been a friend to {realm}.", "*warmly* I trust you. Do not make me regret saying so.", "You are one of the few I am glad to see.", "I think you a credit to whoever raised you."],
+        "fav": ["I think well of you. Mostly.", "You have done more good than harm, by my reckoning.", "I think you are worth watching, in the good way.", "My court speaks of you kindly. So do I."],
+        "neutral": ["I do not know you well enough to think much of you.", "I think you are one more face on the road. For now.", "You are a stranger to me, more or less. That can change.", "I think nothing of you yet. Give me reason to."],
+        "cool": ["I think you are trouble, {you}.", "I do not trust you. I have reasons.", "You have not given me cause to think well of you.", "I think {realm} would be quieter without you."],
+        "hostile": ["I think you are an enemy of {realm}. I am being polite.", "*flatly* I think you should not have stopped me.", "I think about you as one thinks about a wolf near the fold.", "What do I think? That you are lucky my guards are patient."]
+    },
+    "fame": {
+        "stranger": ["No one in my court knows your name.", "You are no one here, yet.", "My heralds had to ask who you were.", "Your name means nothing in {realm}. Not yet."],
+        "known": ["My heralds know your name, at least.", "You are known here, a little.", "Some of my lords speak of you.", "Your name has come to my court once or twice."],
+        "celebrated": ["My court talks of you constantly. It is tiresome.", "They sing of you in my taverns. Did you know?", "You are famous in {realm}, {you}. Mind it does not go to your head.", "Half my court wants to meet you."],
+        "legend": ["They tell your deeds to children in {realm}.", "*with real wonder* You are a legend here. Living.", "My bards have three songs about you, and they are not all lies.", "There is no one in {realm} who has not heard of you."],
+        "distrusted": ["My people do not trust you. I cannot say I blame them.", "There are stories of you in {realm}. Unkind ones.", "My stewards count the spoons when your name comes up.", "Your name makes my people uneasy."],
+        "shunned": ["My people spit when they hear your name.", "You are hated here, {you}. You must know it.", "Mothers in {realm} use your name to frighten children.", "There is no welcome for you in {realm}, outside this audience."]
+    },
+    "title": {
+        "office": ["You carry the dignity of {title}. Carry it well.", "As {title}, you speak with the crown's voice. Remember it.", "{title}. An office I gave you. Do not forget who gave it.", "You have your office: {title}. Earn it daily."],
+        "vassal": ["You are sworn to {realm}. That counts for a great deal with me.", "You knelt to me. I remember it.", "My sworn vassal. I expect much of you.", "Your oath binds us, {you}."],
+        "ruler": ["You wear a crown yourself. We speak as equals, more or less.", "One crowned head to another, then.", "You rule too. You know what this weight is.", "*a nod, crown to crown* You understand, I think."],
+        "foreign": ["You are sworn to another crown. I do not forget it.", "Your oath lies elsewhere. Your liege would want to know what you say to me.", "Another realm's vassal, on my road. Interesting.", "You serve another crown. I keep that in mind."]
+    },
+    "grudge": ["But I have not forgotten {grudge}.", "Still: {grudge}. That is not nothing.", "Though {grudge} sits ill with me.", "I remember {grudge}. I will for a long time."],
+    "kindness": ["And I remember {kindness}.", "There was {kindness}. That weighs with me.", "I keep {kindness} in mind.", "{kindness}: I have not forgotten it."],
+    "deeds": {
+        "gift": ["Your gold came at a welcome hour.", "Your purse is still being spent, wisely, in my treasury.", "I remember your gift. Recent, and generous."],
+        "gift_treasure": ["Your treasure stands in my hall. Everyone asks where it came from.", "The court still talks of the treasure you gave."],
+        "oath_sworn": ["You knelt to me not long ago. I watch to see how you keep it."],
+        "oath_broken": ["You broke your oath to me. Not long ago. I have not cooled.", "Your broken oath is still fresh in my court's mouth."],
+        "threat": ["You threatened me lately. My guards remember your face.", "Not long ago you stood here and threatened me."],
+        "extorted": ["You took my gold at sword-point. My treasurer still weeps.", "The tribute you wrung from me — I have not forgotten one coin."],
+        "war_aid": ["You fought for {realm} lately. I saw the reports.", "My captains speak of your sword in the war."],
+        "call_answered": ["When I called you to war, you came. I have not forgotten.", "You answered my summons. That is loyalty."],
+        "call_refused": ["I called you to war and you refused me. Lately, too.", "You would not ride when I called. I remember."],
+        "kept_promise": ["You kept your word. In this age, that is rare."],
+        "broken_promise": ["You promised to ride, and did not. Promises cost nothing until they are broken."],
+        "raid": ["My people still bury the dead of your raid.", "The ashes of your raid are hardly cold."],
+        "conquest": ["You hold a town that was mine. Do not think I have made my peace with it."],
+        "feast_attended": ["You drank at my table not long ago. Good company."],
+        "tourney_champion": ["The champion of my lists! The heralds still cry your name."],
+        "amends_made": ["You made amends, not long ago. I took it well.", "You paid for an old wrong. It was decently done."],
+        "massacre": ["You put a surrendered town of mine to the sword. Do not speak to me of friendship."],
+        "letter_offence": ["Your last letter gave offence. I still have it."],
+        "letter_heartfelt": ["Your letters read as if you meant them. I keep them."]
+    },
+
+    "serve": {
+        "ride": {
+            "any": ["Then ride against {enemy}. Win me a battle within {days} days — my captains will tell you where they gather. Swear it.", "*grips your arm* {enemy} is the enemy. Take your host and beat them in the field within {days} days. Will you swear?", "Fight for me. A victory against {enemy}, inside {days} days. Your word on it, here, before my men.", "I need swords against {enemy}. Bring me a win in {days} days and I will not forget it."],
+            "brave": ["Ride with my banners against {enemy}! A victory in {days} days. Swear it, and we ride together."],
+            "cautious": ["Help me hold {enemy}. One victory in the field within {days} days would steady the line. Will you swear to it?"]
+        },
+        "sworn": ["*raises your hand before the retinue* Witnessed. {days} days, {you}. I will be watching.", "Good. Ride hard. {days} days.", "*nods* Sworn. Go and beat them.", "Then go. I will hear of it either way."],
+        "already": ["You have already sworn to ride against {enemy}. Do it, and come back to me.", "Your oath against {enemy} stands. Keep it first.", "You promised me a victory against {enemy}. I am still waiting.", "Serve me as you swore: against {enemy}."],
+        "notNow": ["*a little cooler* As you wish. The offer stands, while the war does.", "Think on it. But do not think too long.", "Hm. I had hoped for more.", "Very well. Others will ride."]
+    },
+
+    "amends": {
+        "pitch": ["*a long look* {grudge}. That is what lies between us. {price} gold to my treasury, freely paid, and I will count it mended.", "Amends? For {grudge}? Gold, then: {price}, to the crown. A real price for a real wrong.", "*considers* {price} gold. Not for me — for the realm you wronged. Then we can speak as friends, or nearer.", "*coolly* {grudge} cost us dearly. {price} gold will pay some of it back."],
+        "paid": ["*the steward counts it* …It is enough. Let it be mended.", "*nods slowly* That was well done. I will remember this, too.", "*to the court* Witness: amends made, and accepted.", "*the hard face eases a little* Good. The old wrong is paid."],
+        "decline": ["Then it stays between us.", "*shrugs* As you like.", "I thought not.", "Then we remain as we are."],
+        "atWar": ["Amends? While our realms are at war? Make peace first.", "Not while your side wages war on mine.", "*coldly* Your gold would only arm my enemies' friends. No.", "End the war, then talk to me of amends."],
+        "none": ["Amends for what? We are well enough.", "There is nothing between us that needs mending.", "*a small smile* You have done nothing I hold against you.", "Nothing to amend. Keep your gold."],
+        "recent": ["You made amends not long ago. Let that stand a while.", "One payment is penance; two is bribery. Not yet.", "You have already paid. Let time do the rest.", "Not again so soon."]
+    }
+}

@@ -357,11 +357,15 @@ describe('matters of the heart and of friendship', () => {
         expect(player.gold).toBe(gold - 50);
         const rel = player.relationships[npc.id];
         expect(rel.debt.amount).toBe(50);
+        // (the loan is in their purse; the interest is coin of their own)
+        expect(npc.purse).toBe(50);
+        npc.purse += 10;
         tweak(DataLoader.relationships.matters.config, 'honesty', { [npc.personality]: 1 });
         world.day = rel.debt.due;
         const events = Relationships.processMatters(player, world);
         expect(events.some(e => e.title === 'A Debt Repaid')).toBe(true);
         expect(player.gold).toBe(gold - 50 + 60);
+        expect(npc.purse).toBe(0);
     });
 
     it('friends bring matters of their own, and an ignored one costs', () => {

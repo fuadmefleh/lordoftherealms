@@ -524,3 +524,25 @@ describe('save, load and determinism', () => {
         expect(a.next).toBe(Utils.random());
     });
 });
+
+describe('a premium is paid to someone', () => {
+    it('with no underwriter and no town keeping a purse, no premium is charged (none vanishes)', () => {
+        const game = fresh();
+        open(game, 'stock');
+        const uwSpy = vi.spyOn(Underwriting, 'underwriter').mockReturnValue({ id: 'gone', status: 'open', ref: null });
+        // (every town barters: none keeps a purse to take it)
+        const views = game.world.getSettlementViews();
+        for (const s of views) { const t = game.world.getTile(s.q, s.r); if (t && t.settlement) t.settlement.inKind = true; }
+        try {
+            const cover = Underwriting.cover(game.player, 'stock');
+            const paid = cover.paid;
+            const g = game.player.gold;
+            tick(game, 1);
+            expect(Underwriting.cover(game.player, 'stock').paid).toBe(paid);
+            expect(game.player.gold).toBe(g);
+        } finally {
+            uwSpy.mockRestore();
+            for (const s of views) { const t = game.world.getTile(s.q, s.r); if (t && t.settlement) delete t.settlement.inKind; }
+        }
+    });
+});

@@ -293,11 +293,16 @@ Object.assign(InnerMapRenderer, {
             dead ? { rim: '#e8604f', color: '#e8604f' } : { rim: '#f5c542', color: '#ffe08a' });
     },
 
-    /** "You" (or "Dead") under the player. */
+    /**
+     * "You" (or "Dead") under the player. In the depth-sorted pass it waits with the townsfolk's
+     * names until every body and building is drawn, so a building in front never covers it.
+     */
     _drawPlayerTag(ctx, dead, x, y, ds, zoom) {
-        drawMapText(ctx, dead ? 'Dead' : 'You', x, y + ds * 0.35, {
+        const draw = () => drawMapText(ctx, dead ? 'Dead' : 'You', x, y + ds * 0.35, {
             size: 12 * labelZoom(zoom), weight: 700, family: 'body', baseline: 'top', color: dead ? '#e8604f' : '#f5c542',
         });
+        if (this._deferredNames) this._deferredNames.push(draw);
+        else draw();
     },
 
     // ══════════════════════════════════════════════
@@ -1288,7 +1293,9 @@ Object.assign(InnerMapRenderer, {
                     if (useSprite) {
                         const charW = ds * 1.2, charH = ds * 1.8;
                         const charScale = nRef._scale || (nRef.type === 'child' ? 0.7 : 1.0);
-                        const cw = charW * charScale, ch = charH * charScale;
+                        // (gaunt with hunger — systems/townsfolk.js npc.gaunt from the person's starve: thinner, stooped, wan)
+                        const gaunt = !!(nRef.gaunt || (nRef._person && nRef._person.starve));
+                        const cw = charW * charScale * (gaunt ? 0.8 : 1), ch = charH * charScale * (gaunt ? 0.95 : 1);
                         const cx = sx - cw / 2, cy = sy - ch + ds * 0.3;
                         const seatImg = seatArt && self._getSheetByPath(seatArt.sheet);
                         if (seatImg) {
@@ -1343,8 +1350,8 @@ Object.assign(InnerMapRenderer, {
                             : swingP != null ? InnerMapFelling.swingTime(swingP, InnerMapCharacters.SLASH_FPS)
                                 : poseDef ? (nRef._pose + 0.5) / poseDef.fps : npcTime;
                         // (the sick look pale and wan: ui/innerMapSickness.js marks them)
-                        const pale = nRef._sick && typeof ctx.filter === 'string';
-                        if (pale) ctx.filter = nRef._sick.abed ? 'saturate(0.35) brightness(1.08) sepia(0.25)' : 'saturate(0.6) brightness(1.05) sepia(0.15)';
+                        const pale = (nRef._sick || gaunt) && typeof ctx.filter === 'string';
+                        if (pale) ctx.filter = nRef._sick ? (nRef._sick.abed ? 'saturate(0.35) brightness(1.08) sepia(0.25)' : 'saturate(0.6) brightness(1.05) sepia(0.15)') : 'saturate(0.45) brightness(0.86) sepia(0.28)';
                         InnerMapCharacters.drawCharacter(ctx, nRef.preset, nAnim, nDir, bodyTime, cx, cy, cw, ch);
                         self._silNote(nRef, nRef.preset, nAnim, nDir, bodyTime, cx, cy, cw, ch);
                         if (pale) ctx.filter = 'none';

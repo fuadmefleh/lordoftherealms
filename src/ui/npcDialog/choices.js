@@ -9,11 +9,11 @@ import { NpcDisposition } from '../../systems/npcDisposition.js';
 import { Gossip } from '../../systems/gossip.js';
 import { NpcKnowledge } from '../../systems/npcKnowledge.js';
 import { House } from '../../systems/house.js';
-import { GREETINGS, RETURNING_GREETINGS, RESPECTFUL_GREETINGS, HOSTILE_GREETINGS, RUMORS, FAREWELLS, THREAT_RESPONSES, THREAT_SUCCESS, FLATTER_RESPONSES, FLATTER_SUCCESS, TIME_COMMENTS, WEATHER_COMMENTS, NPC_QUEST_HOOKS, LOCATION_INFO, KINGDOM_INFO } from '../npcDialog.data.js';
-import { dialogState } from './shared.js';
+import { THREAT_RESPONSES, THREAT_SUCCESS, FLATTER_RESPONSES, FLATTER_SUCCESS, NPC_QUEST_HOOKS, LOCATION_INFO, dialogData } from '../npcDialog.data.js';
+import { dialogState, _say } from './shared.js';
 import { NpcDialog } from './index.js'; // call-time facade ref (ESM cycle-safe)
-import { _mem, _dispositionLabel, _pick, _getTimeOfDay, _getWeather, _getSettlement, _getKingdom, _skillCheck, _getAttributeBonus, _getSkillTotal, _getPlayerTitle, _isPlayerRenowned, _getGreeting, _getRumor, _getFarewell, _getNews, _roadContext, _worldContext, _memoryLines } from './helpers.js';
-import { _buildConversation, _render, _typewrite, _skipTypewrite, _renderChoices, _hasGiftableInventory, _syncTranscript, _showThinking, _renderChoiceList, _voiceLine } from './render.js';
+import { _mem, _dispositionLabel, _pick, _getTimeOfDay, _getSettlement, _getKingdom, _skillCheck, _getFarewell, _getNews, _roadContext, _worldContext, _memoryLines, _noteNewsTold, _linesFor, _seedPick, _jobOf, _personaFacts } from './helpers.js';
+import { _render, _skipTypewrite, _renderChoices, _syncTranscript, _showThinking, _renderChoiceList, _voiceLine, _heard, _tongueGap } from './render.js';
 import { NpcBrain } from '../../systems/npcBrain.js';
 import { NpcChat } from '../../systems/npcChat.js';
 import { renderTalkBox } from '../conversationScene.js';
@@ -23,6 +23,10 @@ import { IllnessPlayer } from '../../systems/illnessPlayer.js';
 import { NpcMemory } from '../../systems/npcMemory.js';
 import { Hearsay } from '../../systems/hearsay.js';
 import { Utils } from '../../core/utils.js';
+import { OutlawLairs } from '../../systems/outlawLairs.js';
+import { NpcTasks } from '../../systems/npcTasks.js';
+import { Hex } from '../../core/hex.js';
+import { FLATTER_REWARDS, THREAT_REWARDS } from '../../systems/npcDisposition.js';
 
 /** The questions a disliked player can be refused, by rebuff topic. */
 const ASK_TOPICS = {
@@ -70,7 +74,7 @@ export function _handleChoice(action) {
     if (choicesEl) choicesEl.innerHTML = '';
     const typing = box.querySelector('.npc-dialog-text');
     const prev = dialogState._lines[dialogState._lines.length - 2];
-    if (typing && prev && !dialogState._typewriteComplete) _skipTypewrite(typing, prev.text);
+    if (typing && prev && !dialogState._typewriteComplete) _skipTypewrite(typing, _heard(prev));
     _syncTranscript(box);
     const submenu = !rebuff && (action === 'ask_about_npc' || action === 'give_gift');
     if (!submenu) _showThinking(box);
@@ -82,6 +86,8 @@ export function _handleChoice(action) {
         let shouldClose = false;
         let dispositionChange = 0;
         let skillGains = null;
+        // (what the answer opens: "Where exactly?", "Who told you?" — shown with the next choices)
+        let followUps = null;
 
         if (rebuff) {
             responseText = rebuff;
@@ -90,8 +96,11 @@ export function _handleChoice(action) {
             case 'ask_rumor': {
                 // (the talk about you comes first, once per tale: systems/hearsay.js)
                 const hwt = InnerMap.currentWorldTile || {};
-                responseText = (hwt.q != null && Hearsay.newsLine(dialogState._game?.player, dialogState._game?.world, dialogState._npc, `${hwt.q},${hwt.r}`)) || _getNews(dialogState._npc);
-                mem.rumorsTold++;
+                const talk = hwt.q != null && Hearsay.newsLine(dialogState._game?.player, dialogState._game?.world, dialogState._npc, `${hwt.q},${hwt.r}`);
+                const news = talk ? null : _getNews(dialogState._npc);
+                responseText = talk || news.text;
+                if (news) followUps = _newsFollowUps(news);
+                _noteNewsTold(dialogState._npc);
                 dispositionChange = 2; // Sharing gossip builds minor rapport
                 // Slight social need boost
                 if (dialogState._game?.player?.modifyNeed) dialogState._game.player.modifyNeed('social', 3);
@@ -125,7 +134,7 @@ export function _handleChoice(action) {
                         setTimeout(() => game.ui.showNotification('🗺️ Local Knowledge', `${dialogState._npc?.name || 'They'} told you of ${marked === 1 ? 'a place' : `${marked} places`} nearby — now on your map.`, 'info'), 1200);
                     }
                 } else {
-                    responseText = _pick(LOCATION_INFO[npcType] || LOCATION_INFO.villager);
+                    responseText = _pick(_linesFor(dialogState._npc, 'location', LOCATION_INFO));
                 }
                 dispositionChange = 1;
                 break;
@@ -169,6 +178,7 @@ export function _handleChoice(action) {
                 if (story || told.length) {
                     responseText = [story, ...told].filter(Boolean).join(' ');
                     dispositionChange = 3;
+                    followUps = _familyFollowUps();
                     if (dialogState._game?.player?.modifyNeed) dialogState._game.player.modifyNeed('social', 5);
                     break;
                 }
@@ -248,9 +258,8 @@ export function _handleChoice(action) {
             }
 
             case 'ask_quest': {
-                const hooks = NPC_QUEST_HOOKS[npcType];
-                if (hooks && hooks.length > 0) {
-                    const hook = _pick(hooks);
+                const hook = _pickQuestHook(dialogState._npc);
+                if (hook) {
                     responseText = hook.text;
                     mem.questOffered = true;
                     mem.pendingHook = hook;
@@ -265,24 +274,32 @@ export function _handleChoice(action) {
                 const hook = mem.pendingHook;
                 const game = dialogState._game;
                 const npc = dialogState._npc;
-                const result = game && game.player ? Quests.createNpcTask(game.player, hook, npc, game.world) : { success: false };
+                const result = game && game.player && hook ? Quests.createNpcTask(game.player, hook, npc, game.world) : { success: false, reason: 'Nothing concrete to do' };
                 if (!result.success && result.reason && result.reason.startsWith('Too many')) {
                     // Keep the offer open — the player can come back once they've room.
                     responseText = "You look stretched thin already. Come back when you've time for me.";
+                    break;
+                }
+                if (!result.success) {
+                    // Nothing was taken on: no thanks, no goodwill (systems/quests.js createNpcTask's reason)
+                    mem.pendingHook = null;
+                    responseText = result.reason && result.reason.startsWith('Already')
+                        ? 'You\'re at it already — I\'m waiting on you, remember?'
+                        : '*thinks better of it* No — forget I asked. It\'s nothing you could mend.';
                     break;
                 }
                 mem.pendingHook = null;
                 mem.questAccepted = true;
                 responseText = 'Thank you! I knew I could count on someone like you.';
                 // A concrete task: they say where to go (systems/npcTasks.js)
-                const first = result.success && result.quest.objectives[0];
+                const first = result.quest.objectives[0];
                 if (first && result.quest.v === 2) {
                     const where = Quests.whereLine(first, game.player, game.world);
                     responseText += ` ${first.text}${where ? ` — ${where.split(' — ').pop()}` : ''}.`;
                     if (result.quest.giver && result.quest.giver.uid) responseText += ' Then come back to me.';
                 }
                 dispositionChange = 10;
-                if (result.success && game?.ui?.showNotification) {
+                if (game?.ui?.showNotification) {
                     const q = result.quest;
                     setTimeout(() => {
                         game.ui.showNotification('📜 Task Accepted', `${q.title}: ${q.objectives[0].text}. Reward: ${Quests.describeRewards(q.rewards)}. Marked on your map and in the journal.`, 'success');
@@ -309,15 +326,16 @@ export function _handleChoice(action) {
                 const success = _skillCheck('diplomacy', difficulty);
                 mem.flattered = true;
                 if (success) {
-                    const pool = FLATTER_SUCCESS[npcType] || FLATTER_SUCCESS.villager;
-                    const lineIndex = Math.floor(Math.random() * pool.length);
-                    responseText = pool[lineIndex];
-                    // Keep the promise in that line (once per NPC)
+                    const table = FLATTER_SUCCESS[npcType] && FLATTER_REWARDS[npcType] ? npcType : 'villager';
+                    const pool = FLATTER_SUCCESS[table];
+                    const lineIndex = Math.floor(Utils.hashStr(`${dialogState._npc.uid || dialogState._npc.id}|flatter|${mem.timesSpoken}`) >>> 0) % pool.length;
+                    // Keep the promise in that line (once per NPC): its place filled from the world, or their own words when there is none
                     const game = dialogState._game;
                     const gift = NpcDisposition.flatterReward(
                         dialogState._npc, lineIndex,
-                        { player: game?.player, world: game?.world, kingdom: _getKingdom(), type: FLATTER_SUCCESS[npcType] ? npcType : 'villager' });
-                    if (gift && game?.ui?.showNotification) {
+                        { player: game?.player, world: game?.world, kingdom: _getKingdom(), settlement: _getSettlement(), type: table });
+                    responseText = _promised(pool[lineIndex], gift, mem.flatterRewarded && !gift);
+                    if (gift && gift.summary && game?.ui?.showNotification) {
                         setTimeout(() => {
                             game.ui.showNotification('😊 Flattery Pays', gift.summary, 'success');
                             if (game.ui.updateStats) game.ui.updateStats(game.player, game.world);
@@ -330,7 +348,7 @@ export function _handleChoice(action) {
                         dialogState._game.player.modifyNeed('fun', 5);
                     }
                 } else {
-                    responseText = _pick(FLATTER_RESPONSES[npcType] || FLATTER_RESPONSES.villager);
+                    responseText = _pick(_linesFor(dialogState._npc, 'flatter', FLATTER_RESPONSES));
                     dispositionChange = 3;
                     if (dialogState._game?.player?.modifyNeed) {
                         dialogState._game.player.modifyNeed('social', 5);
@@ -346,19 +364,32 @@ export function _handleChoice(action) {
                 // Someone you've already cowed folds more easily
                 const difficulty = dialogState._npc ? NpcDisposition.threatDifficulty(dialogState._npc, baseDifficulty, dialogState._game?.player) : baseDifficulty;
                 const success = _skillCheck('combat', difficulty);
+                const threatTable = THREAT_SUCCESS[npcType] && THREAT_REWARDS[npcType] ? npcType : 'villager';
+                const threatPool = THREAT_SUCCESS[threatTable];
+                const threatIndex = Math.floor(Utils.hashStr(`${dialogState._npc.uid || dialogState._npc.id}|threat|${mem.timesSpoken}`) >>> 0) % threatPool.length;
+                const wasExtorted = !!mem.extorted;
                 if (success) {
-                    const pool = THREAT_SUCCESS[npcType] || THREAT_SUCCESS.villager;
-                    responseText = _pick(pool);
                     dispositionChange = -15;
                     skillGains = { combat: 1 };
                 } else {
-                    responseText = _pick(THREAT_RESPONSES[npcType] || THREAT_RESPONSES.villager);
+                    responseText = _pick(_linesFor(dialogState._npc, 'threat', THREAT_RESPONSES));
                     dispositionChange = -10;
                 }
-                // Concrete outcome: coin handed over, and maybe a report to the guard
+                // Concrete outcome: what the line promised handed over (coin, a place, the realm's books), and maybe a report to the guard
                 const game = dialogState._game;
                 const threatNpc = dialogState._npc;
-                const outcome = NpcDisposition.resolveThreat(threatNpc, game?.player, success, game?.world || null);
+                const outcome = NpcDisposition.resolveThreat(threatNpc, game?.player, success, game?.world || null, {
+                    lineIndex: threatIndex, type: threatTable, kingdom: _getKingdom(), settlement: _getSettlement(),
+                });
+                if (success) {
+                    // (cowed again, with nothing left to give: they say so, and promise nothing)
+                    // (or with an empty purse: a line promising coin they haven't got is not said)
+                    const spec = (THREAT_REWARDS[threatTable] || [])[threatIndex];
+                    const broke = spec && spec.kind === 'gold' && !(outcome.gold > 0);
+                    responseText = wasExtorted || broke
+                        ? _seedPick((dialogData().byType || {}).threatEmpty || ['*cowers* I\'ve nothing left to give you! Nothing!'], `${threatNpc.uid || threatNpc.id}|empty|${mem.timesSpoken}`)
+                        : _promised(threatPool[threatIndex], outcome.reward, false);
+                }
                 // (a threat is talked of about town, and beyond: systems/hearsay.js)
                 const twt = InnerMap.currentWorldTile || {};
                 if (game?.player && twt.q != null) Hearsay.noteThreat(game.player, game.world, threatNpc, `${twt.q},${twt.r}`);
@@ -367,6 +398,9 @@ export function _handleChoice(action) {
                     setTimeout(() => {
                         if (outcome.gold > 0) {
                             game.ui.showNotification('💪 Intimidation', `${threatNpc.name} hands over ${Utils.formatGold(outcome.gold)} gold. They'll fear you — and charge you more.`, 'success');
+                            if (game.ui.updateStats) game.ui.updateStats(game.player, game.world);
+                        } else if (success && outcome.reward && outcome.reward.summary) {
+                            game.ui.showNotification('💪 Intimidation', `${threatNpc.name} gives it up: ${outcome.reward.summary}.`, 'success');
                             if (game.ui.updateStats) game.ui.updateStats(game.player, game.world);
                         } else if (success) {
                             game.ui.showNotification('💪 Intimidation', `${threatNpc.name} cowers${outcome.alreadyExtorted ? ', but has nothing left to give' : ''}.`, 'info');
@@ -420,7 +454,7 @@ export function _handleChoice(action) {
                         dialogState._game.player.modifyNeed('fun', 5);
                     }
                 } else {
-                    responseText = 'I... I\'m sorry, but I can\'t share that. It\'s not safe. Please don\'t ask again.';
+                    responseText = NpcDisposition.persuadeRefusal(dialogState._npc, `${dialogState._game?.world?.day || 0}|${mem.timesSpoken}`);
                     dispositionChange = -3;
                 }
                 _showSkillCheckResult(success, 'Persuade');
@@ -464,7 +498,7 @@ export function _handleChoice(action) {
             }
 
             case 'farewell': {
-                responseText = _getFarewell(npcType);
+                responseText = _getFarewell(dialogState._npc);
                 shouldClose = true;
                 // Disposition boost for polite goodbye
                 dispositionChange = 1;
@@ -505,6 +539,7 @@ export function _handleChoice(action) {
         // the game decides what they tell you, the model only says it; the thinking
         // dots stay up until its first words come (or a few seconds pass)
         const npcLine = { speaker: dialogState._npc.name, icon: dialogState._npc.icon, text: responseText, isNpc: true, _action: action };
+        if (followUps && followUps.length && !rebuff) npcLine.followUps = followUps;
         let shown = false;
         const show = () => {
             if (shown || !dialogState._active || !dialogState._overlay) return;
@@ -558,9 +593,11 @@ export function _startFreeTalk() {
     const npc = dialogState._npc;
     if (!game || !game.player || !npc || !dialogState._overlay) return;
     const settlement = _getSettlement();
+    const own = _personaFacts(npc);
     const subject = NpcChat.townSubject(game.player, npc, {
         place: settlement && settlement.name, role: npc.roleTitle || npc.type,
         worldContext: _worldContext(npc), memories: _memoryLines(npc),
+        family: own.family, situation: own.situation, tongue: _tongueGap(),
     });
     const can = NpcChat.canTalk(game.player, game.world, subject);
     if (!can.ok) { game.ui.showNotification('💬 Talk', can.reason, 'warning'); return; }
@@ -652,16 +689,17 @@ export function _taskChoice(opt, how) {
         if (!dialogState._active) return;
         let text;
         let change = 0;
+        let stats = false;
         if (opt.kind === 'return') {
             const res = Quests.handInNpcTask(game.player, game.world, quest.id);
             if (res.success) {
                 text = res.line || 'Thank you. I won\'t forget this.';
                 change = NpcDisposition.adjustDisposition(npc, res.disposition, game.player);
-                NpcFamily.applySocialRipple(npc, change, InnerMap.npcs || []);
                 House.recordPlayerDeed(game.player, game.world, 'quest', { reason: `quest: ${quest.title}` });
                 if (game.ui?.showNotification) {
                     setTimeout(() => {
-                        game.ui.showNotification('Quest Complete!', `${quest.title} — Rewards: ${Quests.describeRewards(quest.rewards)}`, 'success');
+                        const shortBy = Quests.shortfallText(quest);
+                        game.ui.showNotification('Quest Complete!', `${quest.title} — Rewards: ${Quests.describeRewards(quest.rewards)}.${shortBy}`, shortBy ? 'warning' : 'success');
                         if (game.ui.updateStats) game.ui.updateStats(game.player, game.world);
                     }, 900);
                 }
@@ -680,7 +718,7 @@ export function _taskChoice(opt, how) {
                 if (how === 'steal') _showSkillCheckResult(true, 'Stealth');
                 if (res.carrying) text += ` (Take ${res.carrying} back to ${quest.giver?.name || 'them'}.)`;
                 else if (res.done && game.ui?.showNotification) game.ui.showNotification('Quest Complete!', quest.title, 'success');
-                if (game.ui?.updateStats) game.ui.updateStats(game.player, game.world);
+                stats = true;
             } else if (res.caught) {
                 text = '*grabs your wrist* Thief! Get out before I call the watch!';
                 change = NpcDisposition.adjustDisposition(npc, -30, game.player);
@@ -690,10 +728,8 @@ export function _taskChoice(opt, how) {
                 text = res.line || res.reason || 'I can\'t help you with that.';
             }
         }
-        if (change) _animateDispositionChange(change);
-        dialogState._lines.push({ speaker: npc.name, icon: npc.icon, text, isNpc: true, _action: 'task' });
-        dialogState._lineIndex = dialogState._lines.length - 1;
-        _render();
+        // (the giver's own words, said through the shared voice: shared.js _say)
+        _say('task', said, () => ({ text, shown: change, stats, remember: opt.kind === 'return' && change > 0 ? `the player did what you asked: ${quest.title}` : null }), { already: true, social: 0 });
     }, 550);
 }
 
@@ -807,18 +843,13 @@ export function _giveGoldGift(amount) {
     };
 
     let responseText = responses[npcType] || 'Thank you for your generosity!';
+    // (one gaunt with hunger, or with a new mouth at home, says what it means to them)
+    const st = _stateOfNeed(dialogState._npc);
+    if (st) responseText += ` ${st}`;
     if (giftResult.forgiven) responseText += ' ...Very well. I suppose I can put your threats behind us.';
 
-    dialogState._lines.push({ speaker: 'You', text: `*gives ${Utils.formatGold(amount)} gold*`, isNpc: false, _action: 'give_gift' });
-    dialogState._lines.push({ speaker: dialogState._npc.name, icon: dialogState._npc.icon, text: responseText, isNpc: true, _action: 'give_gift' });
-    dialogState._lineIndex = dialogState._lines.length - 1;
-
-    _animateDispositionChange(boost);
-    _render();
-
-    if (dialogState._game?.player?.modifyNeed) {
-        dialogState._game.player.modifyNeed('social', 8);
-    }
+    // (said through the shared voice: their kin hear of it, the AI says it in their words — shared.js _say)
+    _say('give_gift', `*gives ${Utils.formatGold(amount)} gold*`, () => ({ text: responseText, shown: boost, stats: true, remember: `the player gave you ${Utils.formatGold(amount)} gold` }), { social: 8 });
 }
 
 export function _giveItemGift(itemId) {
@@ -832,7 +863,7 @@ export function _giveItemGift(itemId) {
 
     // Item-specific disposition boosts
     let boost = 5;
-    if (itemId === 'bread' || itemId === 'food') boost = npcType === 'beggar' ? 15 : 6;
+    if (itemId === 'bread' || itemId === 'food') boost = npcType === 'beggar' || _stateOfNeed(dialogState._npc) ? 15 : 6;
     if (itemId === 'ale' || itemId === 'wine') boost = npcType === 'traveler' ? 10 : 6;
     // Medicine or food for the sick: their care the better, now and then the fever breaks (systems/illnessPlayer.js)
     const nursed = IllnessPlayer.giveToSick(dialogState._npc, itemId, dialogState._game?.world, dialogState._game?.player);
@@ -852,14 +883,17 @@ export function _giveItemGift(itemId) {
     if (nursed) responseText = nursed.text;
     if (giftResult.forgiven) responseText += ' ...All right. Let\'s forget about those threats.';
 
-    dialogState._lines.push({ speaker: 'You', text: `*gives ${displayName}*`, isNpc: false, _action: 'give_gift' });
-    dialogState._lines.push({ speaker: dialogState._npc.name, icon: dialogState._npc.icon, text: responseText, isNpc: true, _action: 'give_gift' });
-    dialogState._lineIndex = dialogState._lines.length - 1;
+    _say('give_gift', `*gives ${displayName}*`, () => ({ text: responseText, shown: boost, remember: `the player gave you ${displayName.toLowerCase()}` }), { social: 5 });
+}
 
-    _animateDispositionChange(boost);
-    _render();
-
-    if (dialogState._game?.player?.modifyNeed) dialogState._game.player.modifyNeed('social', 5);
+/** Their hunger, said when a gift answers it ('' when they are not in want). */
+function _stateOfNeed(npc) {
+    const p = npc && npc._person;
+    if (!p) return '';
+    const day = dialogState._game?.world?.day || 0;
+    if (npc.gaunt || p.starve) return '*voice breaks* We\'ve not had enough this whole season.';
+    if (p.hungry != null && day - p.hungry < 2) return 'I\'d not eaten today.';
+    return '';
 }
 
 export function _showAskAboutSubmenu() {
@@ -895,7 +929,15 @@ export function _showAskAboutSubmenu() {
 
 function _askAbout(entry) {
     const other = entry.npc;
-    const gossip = NpcFamily.getGossipAbout(dialogState._npc, other);
+    const npc = dialogState._npc;
+    const game = dialogState._game;
+    // What they truly know of them: their trade, their marriage, the children,
+    // a grudge from the brawls, a courtship, what they make of your House
+    // (systems/npcKnowledge.js personFacts) — the old opinion line only for a
+    // stranger off the town's roll. Picked by a hash, not drawn from the RNG.
+    const seed = `${npc.uid || npc.id}|about|${(game && game.world && game.world.day) || 0}`;
+    const facts = game && game.world ? NpcKnowledge.personFacts(game.world, npc, other, game.player, seed) : [];
+    const gossip = NpcFamily.getGossipAbout(npc, other, { seed, facts });
 
     // Family bond gives extra flavor
     let fullResponse = gossip;
@@ -911,28 +953,123 @@ function _askAbout(entry) {
             : '';
         fullResponse = familyPrefix + gossip;
     }
+    // (showing interest warms them a little — and their kin)
+    _say('ask_about_npc', `What can you tell me about ${other.name}?`, () => ({ text: fullResponse, change: 2 }), { social: 4 });
+}
 
-    dialogState._lines.push({
-        speaker: 'You', text: `What can you tell me about ${other.name}?`,
-        isNpc: false, _action: 'ask_about_npc',
-    });
-    dialogState._lines.push({
-        speaker: dialogState._npc.name, icon: dialogState._npc.icon, text: fullResponse,
-        isNpc: true, _action: 'ask_about_npc',
-    });
-    dialogState._lineIndex = dialogState._lines.length - 1;
+/**
+ * A promise line as said: its {place} tokens filled from the reward (a
+ * real lair, ruin, market), the reward's own words where the world had
+ * nothing to give, or — the promise already kept once — a warm word only.
+ */
+function _promised(template, reward, spent) {
+    if (spent) return _pick(_linesFor(dialogState._npc, 'flatter', FLATTER_RESPONSES));
+    if (reward && reward.line) return reward.line;
+    const vars = (reward && reward.vars) || {};
+    const text = String(template || '').replace(/\{(\w+)\}/g, (m, k) => (vars[k] != null ? String(vars[k]) : m));
+    // (a place the line names but the reward could not find: never said with its braces showing)
+    return /\{\w+\}/.test(text) ? _pick(_linesFor(dialogState._npc, 'flatter', FLATTER_RESPONSES)) : text;
+}
 
-    // Small disposition boost for showing interest
-    const gain = NpcDisposition.adjustDisposition(dialogState._npc, 2);
-    _animateDispositionChange(gain);
+/**
+ * What a piece of news opens (helpers.js _getNews): "Where exactly?" when
+ * the place is real (it goes on the map), "Who told you?" (a person of this
+ * town, by name, where there is one).
+ */
+function _newsFollowUps(news) {
+    const N = dialogData().news || {};
+    const out = [];
+    const npc = dialogState._npc;
+    const seed = `${npc.uid || npc.id}|${dialogState._game?.world?.day || 0}|${_mem(npc).rumorsTold}`;
+    if (news.place) {
+        out.push({
+            icon: '📍', label: N.whereAsk || 'Where exactly?', tooltip: `They'll tell you the way to ${news.place.name} — and it goes on your map.`,
+            onPick: () => _say('news_where', N.whereAsk || 'Where exactly?', (k) => _newsWhere(k, news.place, seed), { social: 1 }),
+        });
+    }
+    if (news.source) {
+        out.push({
+            icon: '👂', label: N.whoAsk || 'Who told you that?', tooltip: 'Who they had it from — someone you could ask yourself.',
+            onPick: () => _say('news_who', N.whoAsk || 'Who told you that?', () => _newsWho(news.source, seed), { social: 1 }),
+        });
+    }
+    return out;
+}
 
-    // Social need boost
-    if (dialogState._game?.player?.modifyNeed) dialogState._game.player.modifyNeed('social', 4);
+function _newsWhere(k, place, seed) {
+    const N = dialogData().news || {};
+    const world = k.world;
+    const player = k.player;
+    const from = InnerMap.currentWorldTile || player;
+    const d = world && from ? (world.width ? Hex.wrappingDistance(from.q, from.r, place.q, place.r, world.width) : Hex.distance(from.q, from.r, place.q, place.r)) : 0;
+    if (!world || !from) return { text: _seedPick(N.whereUnknown, `${seed}|wu`) || 'Out there somewhere.' };
+    const dir = NpcTasks.direction(world, from.q, from.r, place.q, place.r) || 'east';
+    const pool = d <= 1 ? N.whereNear : N.where;
+    const text = (_seedPick(pool, `${seed}|where`) || '{place}, {dist} to the {dir}.')
+        .replace(/\{place\}/g, place.name).replace(/\{dist\}/g, NpcTasks.distanceWords(d)).replace(/\{dir\}/g, dir);
+    // Put it on the map: the lair known, the ruin or the town seen
+    if (place.kind === 'lair' && place.lairId != null) OutlawLairs.reveal(player, place.lairId);
+    const t = world.getTile ? world.getTile(place.q, place.r) : null;
+    if (t && !t.explored) t.explored = true;
+    return { text, change: 1, note: ['🗺️ Marked on your map', `${place.name}: ${NpcTasks.distanceWords(d)} to the ${dir}.`], stats: true };
+}
 
-    // Apply social ripple
-    NpcFamily.applySocialRipple(dialogState._npc, 2, InnerMap.npcs || []);
+function _newsWho(src, seed) {
+    const N = dialogData().news || {};
+    const when = ['this morning', 'yesterday', 'a day or two back'][src.ago || 0] || _seedPick(N.whenWords, `${seed}|when`);
+    if (!src.real || !src.name) {
+        return { text: (_seedPick(N.whoStranger, `${seed}|ws`) || 'Some {role} passing through.').replace(/\{role\}/g, src.role) };
+    }
+    const text = (_seedPick(N.who, `${seed}|who`) || '{source}, the {role}.')
+        .replace(/\{source\}/g, src.name).replace(/\{role_cap\}/g, src.role.charAt(0).toUpperCase() + src.role.slice(1))
+        .replace(/\{role\}/g, src.role).replace(/\{when\}/g, when);
+    // (one on the street map now: say where they stand)
+    const here = (InnerMap.npcs || []).find(n => n && n.uid && n.uid === src.uid);
+    return { text: here ? `${text} *nods down the street* That's them, there.` : text };
+}
 
-    _render();
+/** After their family's story: a kind word for one they lost lately (once). */
+function _familyFollowUps() {
+    const npc = dialogState._npc;
+    const grief = _stateOfGrief(npc);
+    if (!grief || _mem(npc).condoled === grief) return null;
+    return [{
+        icon: '🕯️', label: 'I\'m sorry for your loss.', needs: 'gesture', tooltip: 'A kind word, for one they buried not long since.',
+        onPick: () => _say('condole', 'I\'m sorry for your loss.', () => {
+            _mem(npc).condoled = grief;
+            return { text: '*nods, and swallows* Thank you. Not many have said it.', change: 4, remember: 'the player was kind about your loss' };
+        }),
+    }];
+}
+
+/** The one they mourn ("parentDied:12"), or null — the same loss helpers.js _stateOf reads. */
+function _stateOfGrief(npc) {
+    const p = npc && npc._person;
+    const day = dialogState._game?.world?.day || 0;
+    const e = p && (p.log || []).slice().reverse().find(x => x && ['widowed', 'parentDied', 'childDied'].includes(x.k) && day - x.d <= 30);
+    return e ? `${e.k}:${e.o}` : null;
+}
+
+/**
+ * The favours this person might ask: the town's real troubles first
+ * (NpcKnowledge.worldHooks: a lair, a shortage, their own child), then their
+ * trade's (data/npcDialog.json jobHooks), then their type's.
+ */
+export function _questHooksFor(npc) {
+    const g = dialogState._game;
+    const settlement = _getSettlement();
+    const world = g && g.world && settlement ? NpcKnowledge.worldHooks(g.world, g.player, npc, settlement, `${(g.world.day || 0)}`) : [];
+    const job = ((dialogData().jobHooks || {})[_jobOf(npc)]) || [];
+    const type = NPC_QUEST_HOOKS[npc.type || 'villager'] || [];
+    return [...world, ...job, ...type];
+}
+
+/** One of them, by a hash of who and when: the town's own troubles twice as likely. */
+function _pickQuestHook(npc) {
+    const all = _questHooksFor(npc);
+    if (!all.length) return null;
+    const weighted = all.flatMap(h => (h.real ? [h, h] : [h]));
+    return _seedPick(weighted, `${npc.uid || npc.id}|hook|${dialogState._game?.world?.day || 0}`);
 }
 
 // What the seal reads for each skill check
@@ -1086,7 +1223,7 @@ export function _createOverlay() {
         if (dialogState._typewriteComplete) return false;
         const textEl = overlay.querySelector('.npc-dialog-text');
         const line = dialogState._lines[dialogState._lineIndex];
-        if (textEl && line) _skipTypewrite(textEl, line.text);
+        if (textEl && line) _skipTypewrite(textEl, _heard(line));
         return true;
     };
     overlay.querySelector('.npc-dialog-transcript').addEventListener('click', skip);

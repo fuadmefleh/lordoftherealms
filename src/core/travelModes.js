@@ -208,8 +208,10 @@ export const TravelModes = {
         const H = TravelModes.horseConfig();
         const f = _num(player.mount.fatigue);
         const from = _num(H.tiredFrom, 50);
-        if (!(f > from)) return 1;
-        return 1 + _num(H.tiredExtra, 0.5) * Math.min(1, (f - from) / Math.max(1, 100 - from));
+        // (a fast horse of good blood covers a hex in fewer days: systems/horses.js sets mount.pace)
+        const pace = _num(player.mount.pace) > 0 ? _num(player.mount.pace) : 1;
+        if (!(f > from)) return 1 / pace;
+        return (1 + _num(H.tiredExtra, 0.5) * Math.min(1, (f - from) / Math.max(1, 100 - from))) / pace;
     },
 
     /** Multiplier on a hex's days from a heavily laden cart (1 off the cart). */
@@ -257,7 +259,8 @@ export const TravelModes = {
         if (!(days > 0) || !TravelModes.horseWorking(player)) return null;
         const H = TravelModes.horseConfig();
         const m = player.mount;
-        m.fatigue = Math.min(100, _num(m.fatigue) + days * _num(H.workPerDay, 30));
+        // (a horse of stamina tires slower: systems/horses.js sets mount.endurance)
+        m.fatigue = Math.min(100, _num(m.fatigue) + days * _num(H.workPerDay, 30) / (_num(m.endurance) > 0 ? _num(m.endurance) : 1));
         m._worked = _num(m._worked) + days;
         if (Number.isFinite(m.hunger)) m.hunger = Math.max(0, m.hunger - days * _num(H.workHunger, 15));
         const from = _num(H.lameFrom, 85);

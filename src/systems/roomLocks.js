@@ -39,6 +39,7 @@
 import { Utils } from '../core/utils.js';
 import { Hospitality } from './hospitality.js';
 import { Locks } from './locks.js';
+import { InnGuests } from './innGuests.js';
 
 const _num = (v, d = 0) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
 const _day = world => (world && Number.isFinite(world.day) ? world.day : 0);
@@ -126,6 +127,14 @@ export const RoomLocks = {
         const guest = (doors || []).filter(d => d.kind === 'guest');
         if (L.room && L.room.key && (!guest.length || guest.some(d => d.key === L.room.key))) return L.room;
         if (!guest.length) return null;
+        // The room planned at booking (a slot on the house's register, systems/innGuests.js)
+        if (L.slot != null) {
+            const d = InnGuests.layout(world, houseId, L.night, doors).get('player');
+            if (d) {
+                L.room = { key: d.key, no: d.no != null ? d.no : null, floor: d.floor };
+                return L.room;
+            }
+        }
         const want = RoomLocks.cfg().tierRooms[L.tier] || [];
         const pref = guest.filter(d => want.includes(String(d.roomId).replace(/_\d+$/, '')));
         const pool = pref.length ? pref : guest;
@@ -203,6 +212,8 @@ export const RoomLocks = {
         const days = Math.round(lo + (Math.max(lo, hi) - lo) * _u(`${_seed(world)}|${_day(world)}|${ctx.houseId}|ban`));
         if (!player.innBans || typeof player.innBans !== 'object') player.innBans = {};
         player.innBans[ctx.houseId] = _day(world) + days;
+        // (the keeper writes the name in his register of troublemakers)
+        InnGuests.troublemaker(world, ctx.houseId, 'player', where, days);
         // The booking here is forfeit, and the key taken back
         const L = RoomLocks.lodgingHere(player, world, ctx.houseId);
         let lost = '';
@@ -246,6 +257,8 @@ export const RoomLocks = {
     knock(player, world, door, occupants = []) {
         const what = door && door.no != null ? `No. ${door.no}` : ((door && door.name) || 'the room').toLowerCase();
         const awake = occupants.find(o => o && !o.asleep);
+        const lodger = occupants.find(o => o && o.asleep);
+        if (!awake && lodger) return { answered: false, text: `You knock at ${what}. No answer: ${lodger.name || 'the guest'} sleeps on behind the door.` };
         if (awake) {
             const lines = ['"Who\'s there? I\'ve paid for the night — leave me be."', '"Wrong door, friend."', '"Not now!"', '"If it\'s the keeper, the water can wait till morning."'];
             const line = lines[Math.floor(_u(`${_seed(world)}|${_day(world)}|${door && door.key}|knock`) * lines.length)];

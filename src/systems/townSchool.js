@@ -41,6 +41,9 @@ import { Mail } from './mail.js';
 import { MailVoice } from './mailVoice.js';
 import { FarHire } from './farHire.js';
 import { Ledger } from './ledger.js';
+import { Cultures } from '../world/cultures.js';
+import { Languages } from './languages.js';
+import { LanguageDepth } from './languageDepth.js';
 
 const DEFAULTS = {
     enabled: true,
@@ -417,6 +420,135 @@ export const TownSchool = {
         const pr = TownSchool.priest(folk);
         const m = TownSchool.master(world, folk, day);
         return { pupils: by, priest: pr ? Townsfolk.name(pr) : null, master: m ? Townsfolk.name(m) : null, fund: _num(st.fund), fees: _num(st.fees), literacy: TownSchool.townLiteracy(folk, day) };
+    },
+
+    // ──────────── THE SPOKEN TONGUE AT SCHOOL ────────────
+    // (data/languageDepth.json school) The parish priest and the schoolmaster, who speak the
+    // town's tongue and a neighbour's, take you through the words for a few coin (the teacher's
+    // purse and the town's), more slowly and only so far as a school goes; and the House's
+    // children of school age are taught the town's tongue and then a region's second tongue.
+
+    tongueConfig() {
+        const g = DataLoader._gamedata;
+        const s = (g && _obj(g.languageDepth) && _obj(g.languageDepth.school)) || {};
+        return {
+            fee: 3, teacherShare: 0.7, gain: 1.2, cap: 50, childFee: 1, childPerDay: 0.3, childCap: 70, ...s,
+        };
+    },
+
+    /** The school's teachers here (the schoolmaster, the priest), real townspeople who keep the school */
+    _tongueTeachers(world, folk, day) {
+        const out = [];
+        for (const p of [TownSchool.master(world, folk, day), TownSchool.priest(folk)]) {
+            if (p && Townsfolk.isHere(p) && !out.includes(p)) out.push(p);
+        }
+        return out;
+    },
+
+    /** The tongues the school's teachers speak: [{ lang, teacher }] (the town's own first) */
+    tongueTaught(world, settlement, folk, day) {
+        const teach = Languages.teachable(world, settlement);
+        const own = Languages.settlementLanguage(world, settlement);
+        const out = [];
+        const seen = new Set();
+        for (const t of TownSchool._tongueTeachers(world, folk, day)) {
+            const speaks = Languages.folkTongues(world, folk, settlement, t, teach);
+            for (const lang of speaks) if (!seen.has(lang)) { seen.add(lang); out.push({ lang, teacher: t }); }
+        }
+        return out.sort((a, b) => (b.lang === own) - (a.lang === own));
+    },
+
+    /** The school's lessons in the spoken tongue for the player here → [{ lang, name, teacher, role, fee, gain, cap, fluency, can, reason }] */
+    tongueLessons(player, world, settlement) {
+        if (!player || !world || !settlement || !TownSchool.config().enabled) return [];
+        const t = { q: player.q, r: player.r };
+        const folk = LanguageDepth._folkOf(world, settlement, t);
+        if (!folk) return [];
+        const C = TownSchool.tongueConfig();
+        const day = _num(world.day);
+        const done = player.langTalk && player.langTalk.day === day && player.langTalk.schoolLesson;
+        return TownSchool.tongueTaught(world, settlement, folk, day).filter(x => x.lang !== player.nativeLanguage).slice(0, 4).map(({ lang, teacher }) => {
+            const fluency = Math.round(Languages.fluency(player, lang));
+            const fee = _num(C.fee);
+            let reason = '';
+            if (!TownSchool.schoolDay(day)) reason = 'There is no school today.';
+            else if (done) reason = 'You have had your schooling for today.';
+            else if (fluency >= _num(C.cap)) reason = `The school can take you no further than ${_num(C.cap)}; a tutor or the streets will.`;
+            else if (_num(player.gold) < fee) reason = `The fee is ${fee} gold.`;
+            return {
+                lang, name: Cultures.languageName(lang), teacher: Townsfolk.name(teacher), role: Townsfolk.roleTitle(teacher),
+                fee, gain: _num(C.gain), cap: _num(C.cap), fluency, can: !reason, reason,
+            };
+        });
+    },
+
+    /** A morning at the school's benches in the spoken tongue → { success, text } | { success: false, reason } */
+    takeTongueLesson(player, world, settlement, lang) {
+        const lesson = TownSchool.tongueLessons(player, world, settlement).find(l => l.lang === lang);
+        if (!lesson) return { success: false, reason: `No one at the school here teaches that tongue.` };
+        if (!lesson.can) return { success: false, reason: lesson.reason };
+        const folk = LanguageDepth._folkOf(world, settlement, { q: player.q, r: player.r });
+        const day = _num(world.day);
+        const hit = TownSchool.tongueTaught(world, settlement, folk, day).find(x => x.lang === lang);
+        const C = TownSchool.tongueConfig();
+        const fee = lesson.fee;
+        const toTeacher = Math.round(fee * _num(C.teacherShare, 0.7));
+        player.gold -= fee;
+        Ledger.record(player, 'languages', -fee);
+        if (toTeacher > 0) {
+            Townsfolk.purse(folk, hit.teacher, world);
+            hit.teacher.purse = _num(hit.teacher.purse) + toTeacher;
+            TownSchool.state(folk).fees = _num(TownSchool.state(folk).fees) + toTeacher;
+        }
+        // (the rest into the town's purse, the school's upkeep; a town with none, to the teacher)
+        const rest = fee - toTeacher;
+        if (rest > 0 && !Economy.payTown(settlement, rest)) hit.teacher.purse = _num(hit.teacher.purse) + rest;
+        if (!player.langTalk || player.langTalk.day !== day) player.langTalk = { day, n: 0 };
+        player.langTalk.schoolLesson = true;
+        const g = Languages._gain(player, lang, _num(C.gain, 1.2));
+        const lv = g && g.levelUp ? Languages._levelNotice(lang, g.levelUp) : null;
+        const extra = LanguageDepth.lessonExtras(player, world, settlement, lang);
+        return {
+            success: true, spent: fee,
+            text: `A morning at the school bench with ${lesson.teacher}: ${lesson.name} ${Math.round(g ? g.to : Languages.fluency(player, lang))}/100 (${fee} gold, ${toTeacher} of it to ${lesson.teacher}).${extra}${lv ? ` ${lv.text}` : ''}`,
+        };
+    },
+
+    /**
+     * The House's children of school age, at the school where the House is lodged: each school day
+     * the town's tongue (then a region's second tongue) is taught them for a small fee out of the
+     * House's purse to the teacher. Quietly; no notices. → children taught
+     */
+    houseLessons(player, world) {
+        if (!player || !world || !TownSchool.config().enabled || !Array.isArray(player.children) || !player.children.length) return 0;
+        const tile = world.getTile(player.q, player.r);
+        const s = tile && tile.settlement;
+        if (!s) return 0;
+        const day = _num(world.day);
+        if (!TownSchool.schoolDay(day)) return 0;
+        const folk = LanguageDepth._folkOf(world, s, { q: player.q, r: player.r });
+        if (!folk) return 0;
+        const taught = TownSchool.tongueTaught(world, s, folk, day);
+        if (!taught.length) return 0;
+        const C = TownSchool.tongueConfig();
+        const [lo, hi] = TownSchool.config().ages;
+        let n = 0;
+        for (const c of player.children) {
+            if (!c || c.isAlive === false || c.pathKind || _num(c.age) < lo || _num(c.age) > hi) continue;
+            if (!_obj(c.languages)) c.languages = {};
+            const mother = Cultures.languageOfCulture(c.culture) || player.nativeLanguage;
+            const pick = taught.find(x => x.lang !== mother && _num(c.languages[x.lang]) < _num(C.childCap, 70));
+            if (!pick) continue;
+            const fee = _num(C.childFee, 1);
+            if (_num(player.gold) < fee) break;
+            player.gold -= fee;
+            Ledger.record(player, 'languages', -fee);
+            Townsfolk.purse(folk, pick.teacher, world);
+            pick.teacher.purse = _num(pick.teacher.purse) + fee;
+            c.languages[pick.lang] = Math.round(Math.min(_num(C.childCap, 70), _num(c.languages[pick.lang]) + _num(C.childPerDay, 0.3)) * 100) / 100;
+            n++;
+        }
+        return n;
     },
 
     // ──────────── A SCHOOLMASTER SENT FOR FROM AFAR ────────────

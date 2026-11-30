@@ -890,6 +890,8 @@ export const Graveyards = {
         const ground = groundId === 'town' ? GraveBook.townGround(s) : Graveyards.ground(s, groundId);
         if (!ground) return { ok: false, reason: 'No such ground.' };
         if (ground.owner === 'player' && !Graveyards.isOpen(ground, _day(world))) return { ok: false, reason: 'The ground is not yet blessed.' };
+        // One cast out of the faith (player.churchShut, systems/churchDepth.js): the parish churchyard is shut to their dead
+        if (ground.owner === 'town' && player && Array.isArray(player.churchShut) && player.churchShut.length) return { ok: false, reason: 'The priest bars the churchyard gate: no one under the ban of the Church may lay their dead in consecrated ground. Your own ground is yours to bless.' };
         const inCrypt = markerId === 'crypt';
         if (inCrypt && (!ground.crypt || ground.crypt.graves.length >= _num(ground.crypt.holds, 8))) return { ok: false, reason: ground.crypt ? 'The crypt is full.' : 'Raise a family crypt first.' };
         if (!inCrypt && !GraveBook.freePlots(ground).length) return { ok: false, reason: 'No free plot.' };

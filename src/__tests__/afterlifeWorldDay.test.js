@@ -45,7 +45,7 @@ describe('the world day of the interregnum', () => {
 
     it('runs the world systems found in the wait (the rivers among them)', () => {
         const run = Afterlife.worldDaySystems();
-        for (const n of ['RiverFlotsam', 'RiverDrift', 'RiverNets', 'RiverLife', 'Labour', 'Literacy', 'Plague', 'IllnessPlayer', 'RivalHouses']) expect(run).toContain(n);
+        for (const n of ['RiverFlotsam', 'RiverDrift', 'RiverNets', 'RiverLife', 'Labour', 'Literacy', 'Plague', 'IllnessPlayer', 'RivalHouses', 'Languages']) expect(run).toContain(n);
         // (the rival Houses live on in the wait; the player's own rivals and schemes against the House wait)
         const skipped = Afterlife.worldDaySkipped();
         expect('RivalHouses' in skipped).toBe(false);

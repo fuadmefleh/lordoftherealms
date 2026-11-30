@@ -806,12 +806,14 @@ export const MailVoice = {
         let lang = letter.lang || null;
         if (lang && player && _obj(player.languages)) {
             const c = Languages.comprehension(player, lang);
-            if (c.value < 80) {
+            // (a foreign script is read apart from speech: systems/languageDepth.js)
+            const script = Languages.readShare(player, lang);
+            if (c.value < 80 || script < 1) {
                 const name = Cultures.languageName(lang);
                 if (c.via === 'translator' && player.translator) {
                     notes.push(`It is written in ${name}; ${player.translator.name || 'your interpreter'} reads it to you.`);
                 } else {
-                    share = Math.max(0, Math.min(1, (c.value - 10) / 70));
+                    share = Math.min(script, Math.max(0, Math.min(1, (c.value - 10) / 70)));
                     notes.push(share <= 0.05
                         ? `It is written in ${name}, and you cannot read a word of it. An interpreter could read it to you.`
                         : `It is written in ${name}; you make out ${share >= 0.6 ? 'most' : share >= 0.3 ? 'some' : 'a little'} of it.`);

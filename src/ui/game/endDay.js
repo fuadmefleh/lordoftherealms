@@ -12,6 +12,8 @@ import { Thirst } from '../../player/thirst.js';
 import { Water } from '../../systems/water.js';
 import { BackRooms } from '../../systems/backRooms.js';
 import { PitFights } from '../../systems/pitFights.js';
+import { Contests } from '../../systems/contests.js';
+import { Minstrelry } from '../../systems/minstrelry.js';
 import { Afterlife } from '../../player/afterlife.js';
 import { DawnBirth } from '../../player/dawnBirth.js';
 import { Barter } from '../../world/barter.js';
@@ -19,6 +21,7 @@ import { Parentage } from '../../player/parentage.js';
 import { StandingOrders } from '../../player/standingOrders.js';
 import { Languages } from '../../systems/languages.js';
 import { Commissions } from '../../systems/commissions.js';
+import { CraftWorks } from '../../player/craftWorks.js';
 import { Traits } from '../../systems/traits.js';
 import { Hospitality } from '../../systems/hospitality.js';
 import { RiverDrift } from '../../systems/riverDrift.js';
@@ -27,11 +30,15 @@ import { InnerMapGroundGoods } from '../innerMapGroundGoods.js';
 import { RiverFlotsam } from '../../systems/riverFlotsam.js';
 import { RiverNets } from '../../systems/riverNets.js';
 import { FishTraps } from '../../systems/fishTraps.js';
+import { Ecology } from '../../world/ecology.js';
 import { RiverLife } from '../../systems/riverLife.js';
 import { Ports } from '../../systems/ports.js';
 import { OceanCurrents } from '../../world/oceanCurrents.js';
 import { Crops } from '../../systems/crops.js';
 import { AnimalCompanions } from '../../systems/animalCompanions.js';
+import { PetLife } from '../../systems/petLife.js';
+import { Armourer } from '../../systems/armourer.js';
+import { Childhood } from '../../systems/childhood.js';
 import { Delves } from '../../systems/delves.js';
 import { Ailments } from '../../systems/ailments.js';
 import { ShipOfficers } from '../../systems/shipOfficers.js';
@@ -79,6 +86,7 @@ import { Brawls } from '../../systems/brawls.js';
 import { IllnessPlayer } from '../../systems/illnessPlayer.js';
 import { InnerMapSickness } from '../innerMapSickness.js';
 import { Livestock } from '../../systems/livestock.js';
+import { Husbandry } from '../../systems/husbandry.js';
 import { Sagas } from '../../systems/sagas.js';
 import { Whispers } from '../../systems/whispers.js';
 import { NpcChatImpact } from '../../systems/npcChatImpact.js';
@@ -132,6 +140,7 @@ import { Guilds } from '../../systems/guilds.js';
 import { PriceKnowledge } from '../../systems/priceKnowledge.js';
 import { PriceNews } from '../../systems/priceNews.js';
 import { Concessions } from '../../systems/concessions.js';
+import { Mineworks } from '../../systems/mineworks.js';
 import { LandMarket } from '../../systems/landMarket.js';
 import { PuttingOut } from '../../systems/puttingOut.js';
 import { Harvests } from '../../world/harvests.js';
@@ -161,6 +170,7 @@ import { PeasantRevolts } from '../../systems/peasantRevolts.js';
 import { Harrying } from '../../systems/harrying.js';
 import { Plague } from '../../systems/plague.js';
 import { Climate } from '../../world/climate.js';
+import { Calamities } from '../../world/calamities.js';
 import { RealmTimeline } from '../../systems/realmTimeline.js';
 import { onVoyageDay } from '../actionMenu/voyage.js';
 import { onPassageDay } from '../actionMenu/passage.js';
@@ -822,6 +832,12 @@ export function endDay() {
                 // Formative paths, hostages and their terms, wards kept as leverage (systems/heirPaths.js)
                 for (const n of HeirPaths.processDay(this.player, this.world).notices) this.ui.showNotification(`${n.icon} ${n.title}`, n.text, n.type);
                 yield;
+                // Stages, aptitudes, lessons, indentures, mishaps and the coming-of-age ceremony (systems/childhood.js)
+                {
+                    const here = this.world.getTile(this.player.q, this.player.r);
+                    for (const n of Childhood.processDay(this.player, this.world, { settlement: here && here.settlement }).notices) this.ui.showNotification(`${n.icon} ${n.title}`, n.text, n.type);
+                }
+                yield;
                 for (const n of Regency.processDay(this.player, this.world).notices) this.ui.showNotification(`${n.icon} ${n.title}`, n.text, n.type);
                 yield;
                 // The rulers who stepped down: pensions, counsel, plots; the court's pressure to step down (systems/abdication.js)
@@ -954,8 +970,10 @@ export function endDay() {
                 }
                 for (const r of plots.resolved) {
                     if (r.outcome === 'struck') {
+                        // (remembered, so Rival Houses can offer the answer in kind: systems/playerSchemes.js)
+                        PlayerSchemes.noteStruck(this.player, r.scheme.rivalId, r.scheme.type, this.world.day, `${r.scheme.rivalName}: ${r.text}`);
                         this.ui.showNotification(r.revealed ? '🗡️ Scheme Strikes' : '🗡️ Struck Without Warning',
-                            `${r.scheme.rivalName}: ${r.text}`, 'error');
+                            `${r.scheme.rivalName}: ${r.text} Answer them from Rival Houses (Dynasty).`, 'error');
                     } else if (r.outcome === 'foiled') {
                         this.ui.showNotification('🛡️ Plot Foiled', r.text, 'success');
                     }
@@ -994,6 +1012,7 @@ export function endDay() {
             }
             for (const name of delveDay.slain) this.ui.showNotification('⚔️ Guardian Slain', `${name} will trouble the land no more.`, 'success');
             for (const name of delveDay.faded) this.ui.showNotification('🌫️ Guardian Returns', `${name} has gone back to the depths.`, 'info');
+            for (const n of delveDay.notices || []) this.ui.showNotification(`${n.icon} ${n.title}`, n.text, n.type);
 
             yield;
             // Rival adventurers — their deeds near you, races, ambushes, slander
@@ -1100,15 +1119,26 @@ export function endDay() {
             yield;
             // Your fish traps: the hours' fish, a poacher in the night, an otter, a flood (systems/fishTraps.js)
             for (const n of FishTraps.processDay(this.world, this.player, this.world.day).notices) this.ui.showNotification(`${n.icon} ${n.title}`, n.text, n.type);
+            // The wild stocks: records long since regrown are dropped at each season's turn (world/ecology.js)
+            Ecology.processDay(this.world, this.player, this.world.day);
             yield;
             // River life: spring floods, the water bailiff and poachers at your nets, fish going off (systems/riverLife.js)
             for (const n of RiverLife.processDay(this.world, this.player, this.world.day).notices) this.ui.showNotification(`${n.icon} ${n.title}`, n.text, n.type);
             yield;
             // Your beasts: fodder, eggs and milk, births, sickness, wolves (systems/livestock.js)
             _tellNotices(this.ui, Livestock.processDay(this.world, this.player).notices, 4);
+            // ...their pasture, young, sickness, herdsmen, thieves, and each horse's body; the race meets (systems/husbandry.js)
+            _tellNotices(this.ui, Husbandry.processDay(this.world, this.player).notices, 4);
             yield;
             // Your dog, cat, hawk and horse: hungry, fed, older, closer to you (systems/animalCompanions.js)
             for (const n of AnimalCompanions.processDay(this.world, this.player, { larder: (key) => { const h = Household.home(this.player, key); return h ? h.larder : null; } }).notices) this.ui.showNotification(`${n.icon} ${n.title}`, n.text, n.type);
+            // Temperaments, ailments, litters, rats in the larders, grief, the hawk's moult (systems/petLife.js)
+            for (const n of PetLife.processDay(this.world, this.player, { homes: Household.homes(this.player).map(h => h.key), larder: (key) => { const h = Household.home(this.player, key); return h ? h.larder : null; } }).notices) this.ui.showNotification(`${n.icon} ${n.title}`, n.text, n.type);
+            // Your arms known in the streets, an armourer's order ready (systems/armourer.js)
+            {
+                const here = this.world.getTile(this.player.q, this.player.r);
+                for (const n of Armourer.processDay(this.player, this.world, { settlement: here && here.settlement }).notices) this.ui.showNotification(`${n.icon} ${n.title}`, n.text, n.type);
+            }
             yield;
             // Your own fields: crops grow, thirst, ripen, freeze or rot (systems/crops.js)
             _tellNotices(this.ui, Crops.processDay(this.world, this.player).notices, 3);
@@ -1116,6 +1146,8 @@ export function endDay() {
             // Hired work finished in a town's mill, bakery, smithy… (systems/commissions.js)
             // (and refunds a short town still owed you for work called off, paid as its purse fills)
             _tellNotices(this.ui, Commissions.processDay(this.player, this.world).notices, 4);
+            // Your hands at the bench work a batch from the store-room (player/craftWorks.js)
+            _tellNotices(this.ui, CraftWorks.processDay(this.player, this.world).notices, 3);
             yield;
             // Tongues: living among speakers teaches; the interpreter is paid (systems/languages.js)
             for (const n of Languages.processDay(this.player, this.world).notices) this.ui.showNotification(`${n.icon} ${n.title}`, n.text, n.type);
@@ -1138,6 +1170,9 @@ export function endDay() {
             yield;
             // The town pits' fight nights: bouts, the bear, the birds, your bets and fighters, the crowns' bans (systems/pitFights.js)
             _tellNotices(this.ui, PitFights.processDay(this.world, this.player).notices, 4);
+            // Festival-day contests in the towns, and your ballads, troupe and lord's wage (systems/contests.js, systems/minstrelry.js)
+            Contests.processDay(this.world, this.player);
+            _tellNotices(this.ui, Minstrelry.processDay(this.world, this.player).notices, 3);
 
             yield;
             // Outlaw lairs — formation, growth, raiding parties, realm expeditions (systems/outlawLairs.js)
@@ -1350,6 +1385,8 @@ export function endDay() {
             // are paid, auctioned and revoked (world/hinterland.js, systems/concessions.js)
             const hinterlandDay = Concessions.processDay(this.world, this.player);
             for (const n of hinterlandDay.notices) this.ui.showNotification(`${n.icon} ${n.title}`, n.text, n.type);
+            // The player's mine works: crews, props, water, air, cave-ins, smelting, the week's sale (systems/mineworks.js)
+            for (const n of Mineworks.processDay(this.world, this.player).notices) this.ui.showNotification(`${n.icon} ${n.title}`, n.text, n.type);
             yield;
             // The land: each town's month of rents, tenants and land values, estates changing
             // hands; the cottagers' putting-out work (systems/landMarket.js, systems/puttingOut.js)
@@ -1522,6 +1559,8 @@ export function endDay() {
             yield;
             // The climate of centuries: little ice ages, warm periods, droughts, wet decades (world/climate.js)
             for (const n of Climate.processDay(this.world, this.player).notices) this.ui.showNotification(`${n.icon} ${n.title}`, n.text, n.type);
+            // Floods, droughts, fires, gales and the other calamities begin, rage and end (world/calamities.js)
+            for (const n of Calamities.processDay(this.world, this.world.day, this.player).notices) this.ui.showNotification(`${n.icon} ${n.title}`, n.text, n.type);
             yield;
             // Age-defining crises: invasions, great plagues, schisms, famines, gold rushes (systems/crises.js)
             for (const n of Crises.processDay(this.world, this.player).notices) this.ui.showNotification(`${n.icon} ${n.title}`, n.text, n.type);
@@ -2188,7 +2227,8 @@ export function _reportWeather(fx) {
         const effects = this.world.weather.describeEffects(fx.weather);
         this.ui.showNotification(`${info.icon} ${info.name}`, effects || 'The weather has turned.', 'info');
     }
-    if (fx.weatherHealthLost > 0) {
+    if (fx.calamityNote) this.ui.showNotification('⚠️ Calamity', fx.calamityNote, 'warning');
+    if (fx.weatherHealthLost > 0 && !fx.calamityNote) {
         this.ui.showNotification(`${info.icon} Exposure`,
             `A night in the open in the ${info.name.toLowerCase()} cost you ${fx.weatherHealthLost} health. Shelter in a settlement, an inn or your own house.`, 'warning');
     }

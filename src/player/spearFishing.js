@@ -23,6 +23,10 @@
 //   • catchFor(player, species, rng): the good a species becomes.
 //   • tick(player, dt): the cooldown runs down.
 //
+//   • ecology: strike(player, target, rng, eco) with eco = { world, tile, day } takes each
+//     speared fish from the water's stock (world/ecology.js, gear 'spear') and writes it in
+//     the nature journal; the fish a water shows are thinned by Ecology (SpearFishing.densityFor).
+//
 // Numbers in data/diving.json `spear`. Player passed in; no globals.
 
 import { DataLoader } from '../core/dataLoader.js';
@@ -31,6 +35,7 @@ import { PlayerInventory } from '../core/inventory.js';
 import { Utils } from '../core/utils.js';
 import { Containers } from '../systems/containers.js';
 import { FoodSkills } from '../systems/foodSkills.js';
+import { NatureLore } from './natureLore.js';
 
 const _num = (v, d = 0) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
 const _clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -203,7 +208,7 @@ export const SpearFishing = {
      *     kept (into the packs), full (the packs were full: let go), wear, durability, broke, snapped,
      *     breath (left), cooldown, xp, levelUp, scare: { radius, seconds }|null }
      */
-    strike(player, target, rng = Utils.random) {
+    strike(player, target, rng = Utils.random, eco = null) {
         const can = SpearFishing.canStrike(player);
         if (!can.ok) return { ...can, hit: false };
         const C = SpearFishing.config();
@@ -241,6 +246,10 @@ export const SpearFishing = {
                 d.speared = _num(d.speared) + 1;
                 player.fishSpeared = _num(player.fishSpeared) + 1;
                 xp += _num((FoodSkills.xpCfg('fishing') || {})[c.rarity], 2);
+                if (eco && eco.world && eco.tile) {
+                    const r = NatureLore.spearTaken(eco.world, eco.tile, player, c.item, eco.day);
+                    if (r && r.learned) out.learned = r.learned;
+                }
             } else {
                 out.full = true;
                 out.reason = g.reason || 'Your packs are full.';
@@ -265,6 +274,11 @@ export const SpearFishing = {
         out.xp = Math.round(xp * 10) / 10;
         if (xp > 0) out.levelUp = FoodSkills.gain(player, 'fishing', xp);
         return out;
+    },
+
+    /** How thick the water's fish are shown to a diver (0..1.15 on the usual count): by the stock, the season and the water. 1 without ecology. */
+    densityFor(world, tile, day = null) {
+        return NatureLore.fishDensity(world, tile, day);
     },
 
     /** A good's name and icon. */

@@ -44,7 +44,8 @@ function _ctx(game, unitId) {
 }
 
 function _standing(player, kingdom, lord, world = null) {
-    const opinion = NPCLords.getLordOpinion(lord, player, world) + PlayerEffects.lordOpinionBonus(player, lord);
+    // (speaking the court's tongue well, or badly: systems/languageDepth.js)
+    const opinion = NPCLords.getLordOpinion(lord, player, world) + PlayerEffects.lordOpinionBonus(player, lord) + Languages.courtRespect(player, world, kingdom);
     const reputation = player.reputation ? (player.reputation[kingdom.id] || 0) : 0;
     return { opinion, reputation, total: opinion + reputation };
 }
@@ -387,6 +388,11 @@ function _do(game, state, key, fn) {
         return;
     }
     state.used.add(key);
+    // (a slip of the tongue before the court: an oath misworded, a clause misread)
+    try {
+        const slip = Languages.audienceSlip(game.player, game.world, c.kingdom, key);
+        if (slip) state.scene.note(`🗣️ ${slip.text}${slip.rep ? ` · 📉 Reputation ${slip.rep}` : ''}`, 'bad');
+    } catch { /* never blocks an audience */ }
     fn(game, state, c);
 }
 

@@ -2,6 +2,7 @@
 import { PlayerMilitary } from './_ref.js';
 import { PlayerCoin } from '../playerCoin.js';
 import { PenalLabour } from '../../systems/penalLabour.js';
+import { Horses } from '../../systems/horses.js';
 import { Utils, Technology, House, SettlementServices, PlayerEffects, Peoples, Ships, Economy, SettlementSize, Arms } from './_imports.js';
 
 Object.assign(PlayerMilitary, {
@@ -494,7 +495,9 @@ Object.assign(PlayerMilitary, {
         // Iron, horses and coal near the settlement arm recruits cheaply
         // (resourceBonuses.military; read from the daily cache without a world)
         const resources = Economy.recruitCostMultiplier(world, settlement);
-        return Math.round(unit.cost * PlayerEffects.recruitCostMultiplier(player) * peoples * resources);
+        // A horse of yours schooled for war mounts the cavalryman: he costs less (systems/horses.js)
+        const remount = unit.id === 'cavalry' || unit.id === 'knight' ? Horses.remountMult(player) : 1;
+        return Math.round(unit.cost * PlayerEffects.recruitCostMultiplier(player) * peoples * resources * remount);
     },
 
     recruitUnit(player, unitType, settlement, context = {}) {
@@ -527,6 +530,8 @@ Object.assign(PlayerMilitary, {
         }
 
         player.gold -= cost;
+        // (the war horse of yours goes with him)
+        if ((unit.id === 'cavalry' || unit.id === 'knight') && Horses.remountMult(player) < 1) Horses.takeWarHorse(player);
         // The bounty goes to the recruits, who spend it in town
         Economy.payTown(settlement, cost);
 

@@ -27,6 +27,7 @@
 // by its weight) and is only butchered by hand (butcherAnimal).
 import { InnerMap } from './_ref.js';
 import { Utils, DataLoader, TownProps } from './_imports.js';
+import { Ecology } from '../ecology.js';
 
 /** A well-mixed 32-bit hash of the parts (as encounters.js). */
 function _hash(...parts) {
@@ -227,7 +228,7 @@ Object.assign(InnerMap, {
                 const [hq, hr] = pen.cells[_hash(s, 'penHome', worldQ, worldR, i) % pen.cells.length].split(',').map(Number);
                 const before = out.length;
                 this._placeHerd(out, cfg.herds[herd], `${worldQ},${worldR}:pen${i}`, { q: hq, r: hr },
-                    (q, r) => cells.has(`${q},${r}`), { s, cfg, culled, taken, season: o.season });
+                    (q, r) => cells.has(`${q},${r}`), { s, cfg, culled, taken, season: o.season, thin: 0 });
                 for (let k = before; k < out.length; k++) out[k].penned = true;
             });
         }
@@ -257,7 +258,7 @@ Object.assign(InnerMap, {
                 if (!home) continue;
                 homes.push(home);
                 const key = legacy ? `${worldQ},${worldR}:${h}` : `${worldQ},${worldR}:${group.herd}${h}`;
-                this._placeHerd(out, herdDef, key, home, ground, { s, cfg, culled, taken, season: o.season });
+                this._placeHerd(out, herdDef, key, home, ground, { s, cfg, culled, taken, season: o.season, thin: o.thin });
             }
         });
         // An encounter that names a beast (a wolf pack, a bear) brings the beasts themselves
@@ -265,7 +266,7 @@ Object.assign(InnerMap, {
             const herdName = (cfg.encounterHerds || {})[e.id];
             const herdDef = herdName && cfg.herds && cfg.herds[herdName];
             if (!herdDef || !inside(e.q, e.r)) continue;
-            this._placeHerd(out, herdDef, `${worldQ},${worldR}:enc${e.slot}`, { q: e.q, r: e.r }, inside, { s, cfg, culled, taken, season: o.season, skipHome: true });
+            this._placeHerd(out, herdDef, `${worldQ},${worldR}:enc${e.slot}`, { q: e.q, r: e.r }, inside, { s, cfg, culled, taken, season: o.season, skipHome: true, thin: o.thin });
         }
         return out;
     },
@@ -288,6 +289,8 @@ Object.assign(InnerMap, {
         const spread = Math.max(1, _num(herdDef.spread, 3));
         members.forEach((mb, i) => {
             if (c.culled.has(mb.id)) return;
+            // (hunted out, or a lean winter: some of the wild herd are simply not there)
+            if (c.thin > 0 && !herdDef.livestock && _u(_hash(c.s, 'thin', mb.id)) < c.thin) return;
             for (let attempt = 0; attempt < 30; attempt++) {
                 const hq = _hash(c.s, 'mq', mb.id, attempt), hr = _hash(c.s, 'mr', mb.id, attempt);
                 const first = i === 0 && attempt === 0 && !c.skipHome;
@@ -315,8 +318,12 @@ Object.assign(InnerMap, {
     /** A living animal from a plan entry. */
     _makeAnimal(p, cfg) {
         const sp = this.animalSpecies(p.species, cfg) || {};
-        const hp = Math.max(1, _num(sp.hp, 30));
+        const hp0 = Math.max(1, _num(sp.hp, 30));
+        // (the rut: a stag or a boar in season is bold and tougher: data/ecology.json)
+        const rut = !p.livestock && !sp.livestock && Ecology.rutting(Ecology.kindOf({ kind: sp.kind, species: p.species }), this.season || (this.currentWorldTile && this.currentWorldTile.season) || Ecology.seasonOf(0)) ? 1 : 0;
+        const hp = rut ? Math.round(hp0 * ((Ecology.cfg().rutAggression || {}).hp || 1.15)) : hp0;
         return {
+            rut,
             id: p.id, species: p.species, kind: sp.kind || p.species, herd: p.herd || null,
             q: p.q, r: p.r, homeQ: p.homeQ != null ? p.homeQ : p.q, homeR: p.homeR != null ? p.homeR : p.r,
             next: null, progress: 0, facing: 'down', state: 'graze', timer: 0, steps: 0, target: null,
@@ -372,6 +379,7 @@ Object.assign(InnerMap, {
             temperature: typeof worldTile.temperature === 'number' ? worldTile.temperature : null,
             season: (world && world.season) || this.season || null,
             culled: this.culledAnimals(world, worldQ, worldR, cfg),
+            thin: worldTile.settlement ? 0 : Ecology.thin(world, worldQ, worldR),
             people: (this.npcs || []).map(n => ({ q: n.q, r: n.r })),
             encounters,
         });
@@ -409,6 +417,7 @@ Object.assign(InnerMap, {
         const inside = (q, r) => q >= 1 && r >= 1 && q < W - 1 && r < H - 1 && tiles[r] && this._animalGround(tiles[r][q]);
         const spread = Math.max(1, _num(o.spread, 3));
         const added = [];
+        const placedAt = {};   // (where each owned animal stands, for a foal to stand by its dam)
         const byHerd = new Map();
         for (const e of entries) {
             if (!e || !this.animalSpecies(e.species, cfg)) continue;
@@ -443,11 +452,15 @@ Object.assign(InnerMap, {
                 if (ground(q, r) && !taken.has(`${q},${r}`)) home = { q, r };
             }
             if (!home) continue;
+            // (dams first: a foal is put at its dam's side)
+            list.sort((x, y) => (x.damId ? 1 : 0) - (y.damId ? 1 : 0));
             list.forEach((e, i) => {
+                const dam = e.damId ? placedAt[e.damId] : null;
                 for (let attempt = 0; attempt < 40; attempt++) {
-                    const s = attempt < 20 ? spread : spread * 2;
-                    const q = home.q + (i === 0 && attempt === 0 ? 0 : (_hash('ownMq', e.id, attempt) % (2 * s + 1)) - s);
-                    const r = home.r + (i === 0 && attempt === 0 ? 0 : (_hash('ownMr', e.id, attempt) % (2 * s + 1)) - s);
+                    const s = dam ? 1 : attempt < 20 ? spread : spread * 2;
+                    const bq = dam ? dam.q : home.q, br = dam ? dam.r : home.r;
+                    const q = bq + (i === 0 && attempt === 0 ? 0 : (_hash('ownMq', e.id, attempt) % (2 * s + 1)) - s);
+                    const r = br + (i === 0 && attempt === 0 ? 0 : (_hash('ownMr', e.id, attempt) % (2 * s + 1)) - s);
                     if (taken.has(`${q},${r}`) || !(ground(q, r) || (attempt >= 20 && inside(q, r)))) continue;
                     taken.add(`${q},${r}`);
                     const a = this._makeAnimal({ id: e.id, species: e.species, herd: `own:${key}`, q, r, homeQ: home.q, homeR: home.r, livestock: true,
@@ -457,6 +470,8 @@ Object.assign(InnerMap, {
                     a.ownedHerd = e.herdKey;
                     a.placeName = e.placeName || null;
                     if (e.young) a.young = true;
+                    if (e.coat) a.coat = e.coat;
+                    placedAt[e.animalId] = { q, r };
                     if (this._animalRng) {
                         const g = _pair((cfg.behaviour || {}).grazeSeconds, 5);
                         a.timer = g[0] + this._animalRng() * (g[1] - g[0]);
@@ -758,7 +773,7 @@ Object.assign(InnerMap, {
             const d = Math.hypot(a.q - me.q, a.r - me.r);
             const near = _cheb(a, me);
             // Noticed: it flees, watches, warns or stalks, by its temper
-            if ((a.state === 'graze' || a.state === 'walk' || a.state === 'alert') && d <= this.animalNoticeRadius(a, o, cfg)) {
+            if ((a.state === 'graze' || a.state === 'walk' || a.state === 'alert') && d <= this.animalNoticeRadius(a, o.wind && d < 14 ? { ...o, stalk: _num(o.stalk) + Ecology.windEdge(o.wind, a.q - me.q, a.r - me.r) } : o, cfg)) {
                 this._animalNotice(a, me, d, o, events, cfg);
             }
             // The player is down (or not to be had): the hunt is off
@@ -934,7 +949,7 @@ Object.assign(InnerMap, {
             this._animalNotice(a, from, Math.min(d, _num(sp.threatRadius, d)), { noTarget: false }, events, cfg);
             return events;
         }
-        const fight = _num(sp.fightChance, 0) * (how === 'shot' && sp.temper !== 'territorial' && sp.temper !== 'hunter' ? 0.5 : 1);
+        const fight = _num(sp.fightChance, 0) * (a.rut ? _num((Ecology.cfg().rutAggression || {}).fightChance, 1.5) : 1) * (how === 'shot' && sp.temper !== 'territorial' && sp.temper !== 'hunter' ? 0.5 : 1);
         if (hurt >= _num(sp.fleeBelow, 0.4) && fight > 0 && (fight >= 1 || HOSTILE.has(a.state) || this._animalRng() < fight)) {
             this._animalCharge(a, from, events, cfg, sp.temper === 'hunter');
         } else {
@@ -1007,6 +1022,11 @@ Object.assign(InnerMap, {
     /** Note a kill on its hex: gone from the herd until it grows back. */
     _recordCull(world, a) {
         if (!a || a.temporary || a.ownedBy || !world || !this.currentWorldTile) return;
+        // (a wild kill comes off the land's stock of game: world/ecology.js)
+        if (!a.livestock && !a.owner) {
+            const wt = this.currentWorldTile;
+            Ecology.take(world, (typeof world.getTile === 'function' && world.getTile(wt.q, wt.r)) || wt, 'game', 1);
+        }
         if (!world.wildlife || typeof world.wildlife !== 'object') world.wildlife = {};
         if (!world.wildlife.culled) world.wildlife.culled = {};
         const key = `${this.currentWorldTile.q},${this.currentWorldTile.r}`;
@@ -1105,6 +1125,8 @@ Object.assign(InnerMap, {
         }
         a.carcassHex = key;
         const rec = { id: a.carcassId, animal: a.id, species: a.species, q: a.q, r: a.r, facing: a.facing, day: _num(a.diedDay, _num(world.day, 0)) };
+        if (a.woundedKill) rec.w = 1;
+        if (a.shots > 1) rec.sh = a.shots;
         if (a.livestock) rec.livestock = true;
         if (a.owner) rec.owner = { ...a.owner };
         const i = list.findIndex(c => c && c.id === a.carcassId);
@@ -1176,6 +1198,8 @@ Object.assign(InnerMap, {
             a.butchered = false;
             a.facing = rec.facing || 'down';
             a.diedDay = _num(rec.day, 0);
+            if (rec.w) a.woundedKill = true;
+            if (rec.sh) a.shots = rec.sh;
             a.carcassId = rec.id;
             a.carcassHex = key;
             this.animals.push(a);

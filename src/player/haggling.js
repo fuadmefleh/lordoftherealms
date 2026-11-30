@@ -129,7 +129,8 @@ export const Haggling = {
      */
     tongue(player, world, settlement) {
         const lang = Languages.settlementLanguage(world, settlement);
-        const c = Languages.comprehension(player, lang);
+        // (the local tongue's trade words, or the pidgin of the quays: systems/languageDepth.js)
+        const c = Languages.tradeComprehension(player, world, settlement);
         const W = _obj(Haggling.config().words);
         const words = c.value >= _num(W.need, 40);
         return {

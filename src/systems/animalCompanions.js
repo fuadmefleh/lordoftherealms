@@ -237,6 +237,7 @@ export const AnimalCompanions = {
         let f = 0.5 + 0.5 * _clamp(_num(a.bond, 50), 0, 100) / 100;
         if (_num(a.hunger, 80) <= 15) f *= 0.5;
         if (_num(a.health, 100) <= 30) f *= 0.6;
+        if (a.ail) f *= 0.7;
         if (world && AnimalCompanions.isYoung(a, world)) f *= 0.5;
         return f;
     },
@@ -517,7 +518,7 @@ export const AnimalCompanions = {
 
     _remember(player, a, how, world) {
         const st = AnimalCompanions.state(player);
-        st.gone.push({ name: a.name, species: a.species, breed: a.breed, how, day: _day(world) });
+        st.gone.push({ name: a.name, species: a.species, breed: a.breed, how, day: _day(world), bond: Math.round(_num(a.bond)) });
         const cap = AnimalCompanions.config().goneCap;
         if (st.gone.length > cap) st.gone.splice(0, st.gone.length - cap);
     },

@@ -6,6 +6,10 @@
         "_doc": "The AI realms' rulers change their laws (systems/lawCouncil.js, every everyDays). Each rule names a law, the trigger that weighs the danger (plague: the plague in, or within radius hexes of, one of the realm's towns: a town's roster sick of it, or the plague world event's town; a town's sickness record counts staleDays), the option proclaimed while it stands (on) and the one gone back to after (off). Hysteresis: the danger must stand actDays before the crown acts; it relents only once nothing is within clearRadius (wider than radius) for clearDays, and the law has held minHoldDays. The ruler's traits shift act and clear (days) and radius (hexes): the wise and the fearful act sooner and relent later; the greedy and merchant princes, who lose the trade, wait and open early. A proclamation pays the option's own stability, not the treasury, and the heralds cry it (data/chatter.json heralds law_<law>_<option>). A realm the player rules is the player's to decide.",
         "enabled": true,
         "everyDays": 1,
+        "heresy": {
+            "_doc": "The AI's heresy law (systems/lawCouncil.js _heresy), weighed every `every` days: a realm's strongest heresy at or over surgeAt for actDays brings the Holy Office (and from tolerance to the bishops' courts at courtsAt); a ruler's piety under pietyLow for toleranceDays with no heresy to speak of (under relentBelow) turns the crown to tolerance (back above pietyBack it may be moved again); the Holy Office relents to the bishops' courts after clearDays under relentBelow. A law held under minHoldDays is not changed.",
+            "enabled": true, "every": 7, "surgeAt": 30, "actDays": 20, "courtsAt": 12, "relentBelow": 8, "clearDays": 120, "pietyLow": 22, "pietyBack": 35, "toleranceDays": 60, "minHoldDays": 180
+        },
         "rules": {
             "pestilence": {
                 "trigger": "plague", "on": "quarantine", "off": "open",

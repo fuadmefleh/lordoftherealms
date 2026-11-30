@@ -5,6 +5,7 @@
 // ============================================
 
 import { Hex } from '../../core/hex.js';
+import { Arms } from '../../systems/arms.js';
 import { Commissions } from '../../systems/commissions.js';
 import { Colonization } from '../../world/colonization.js';
 import { LegendaryArtifacts } from '../../systems/legendaryArtifacts.js';
@@ -18,6 +19,7 @@ import { RealmPolitics } from '../realmPolitics.js';
 import { Generalship } from '../generalship.js';
 import { RealmEscort } from '../realmEscort.js';
 import { Throne } from '../../systems/throne.js';
+import { Accession } from '../../systems/accession.js';
 import { PlayerReligion } from '../playerReligion.js';
 import { SeasonalWork } from '../seasonalWork.js';
 import { Underworld } from '../../systems/underworld.js';
@@ -183,6 +185,14 @@ export function addSettlementActions(actions, player, tile, world, ctx) {
             description: 'The mill grinds your grain, the baker bakes your bread, the smithy forges your iron… for gold, or a share of what they make',
         });
     }
+
+    // The trade around the bench: tools and fittings, recipes to learn, hands, orders (player/craftWorks.js)
+    actions.push({
+        type: 'craft_works',
+        label: 'Craft & Trade',
+        icon: '⚒️',
+        description: 'Mend your tools, fit out your workshop, learn new methods, set your hands to work and fill the orders of the town',
+    });
 
     // Guest houses, inns and grand hotels (systems/hospitality.js): a room, a meal, a bath
     const lodgings = Hospitality.listAt(world, player, tile.q, tile.r);
@@ -518,6 +528,17 @@ export function addSettlementActions(actions, player, tile, world, ctx) {
         });
     }
 
+    // The town's armourer: fitting, lining, rivets, arms painted, orders (systems/armourer.js)
+    if (Arms.hasSmith(tile.settlement)) {
+        actions.push({ type: 'armourer', label: 'The Armourer', icon: '🛡️', description: 'Have your arms cut to your measure, lined, re-riveted and tempered; paint your House\'s arms; order a piece; fit your soldiers\' kits' });
+    }
+
+    // Music and the stage, and the town's contests (systems/minstrelry.js, systems/contests.js)
+    if (tile.settlement && tile.settlement.folk) {
+        actions.push({ type: 'minstrel', label: 'Music & the Stage', icon: '🎵', description: 'Learn an instrument and songs, play the taverns and courts, have ballads made, lead a troupe of players' });
+        actions.push({ type: 'contests', label: 'Contests & Games', icon: '🏆', description: 'Wrestling, archery, races, the cooks and brewers tables on festival days; tafl and merels at the tavern board' });
+    }
+
     // The town's fighting pit: tonight's card, the book, the fighters, the bear and the birds (systems/pitFights.js);
     // where the law bans it, a cellar behind some honest front
     if (tile.settlement && tile.settlement.folk && (tile.settlement.pit || PitFights.keepsPit(tile.settlement))) {
@@ -826,6 +847,19 @@ export function addSettlementActions(actions, player, tile, world, ctx) {
         });
     }
 
+    // Invite to Join — ask this place, in peace, to come under your crown (systems/accession.js)
+    if (!isPlayerSettlement && Accession.assess(player, world, tile, 0).ok) {
+        const inv = Accession.assess(player, world, tile, 0);
+        actions.push({
+            type: 'invite_to_realm',
+            label: 'Invite to Join',
+            icon: '🤝',
+            description: Throne.ruledKingdom(player, world)
+                ? `Ask ${tile.settlement.name}'s elders to join ${Throne.ruledKingdom(player, world).name} (about ${Math.round(inv.chance * 100)}% without a gift)`
+                : `Ask ${tile.settlement.name}'s elders to come under your protection, a step to founding a kingdom (about ${Math.round(inv.chance * 100)}% without a gift)`,
+        });
+    }
+
     if (isPlayerSettlement && playerSettlementCount >= 3 && !hasPlayerFoundedKingdom && !Throne.ruledKingdom(player, world)) {
         const isSecession = !!(player.allegiance && (!playerKingdom || !playerKingdom.createdByPlayer));
         actions.push({
@@ -1085,6 +1119,9 @@ export function addSettlementActions(actions, player, tile, world, ctx) {
     }
 
     // Manage Family / Heirs (if player has children)
+    if (player.children && player.children.some(c => c && c.isAlive !== false)) {
+        actions.push({ type: 'your_children', label: 'Your Children', icon: '👶', description: 'Their lessons and teachers, apprenticeships, pilgrimages, mishaps, and the coming of age' });
+    }
     if (player.children && player.children.length > 0) {
         actions.push({
             type: 'manage_dynasty',
@@ -1092,6 +1129,24 @@ export function addSettlementActions(actions, player, tile, world, ctx) {
             icon: '👑',
             description: 'View your family tree and designate an heir'
         });
+    }
+
+    // The rival Houses: their lords and purses, and your plots against them — revenge, a saboteur in
+    // their household, an assassin (systems/playerSchemes.js)
+    {
+        const rivals = player.house && player.house.rivals ? Object.values(player.house.rivals).filter(r => r && r.head) : [];
+        if (rivals.length) {
+            const struck = player.playerSchemes && player.playerSchemes.lastStruck;
+            actions.push({
+                type: 'rival_houses',
+                label: 'Rival Houses: Revenge & Plots',
+                icon: '🗡️',
+                description: struck && (world.day - struck.day) <= 90
+                    ? `${struck.text || 'A House struck at you'} — answer them: sabotage, raids, slander, theft, a saboteur in their household`
+                    : 'Their lords and purses; set a plot going, plant a saboteur or an informant in their household',
+                notice: struck && (world.day - struck.day) <= 30 ? 'A rival House struck at you: answer them' : null,
+            });
+        }
     }
 
     // Fleet overview (if player owns ships)

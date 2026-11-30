@@ -243,6 +243,11 @@ export const Economy = {
         for (const c of Object.values(crops || {})) {
             if (c && c.seed && (!Array.isArray(c.markets) || c.markets.includes(type))) add(c.seed.toUpperCase(), Number(c.qtyMult) || 0.01);
         }
+        // Manure, marl, ash and the farm tools (data/farming.json markets; systems/farming.js)
+        const fm = DataLoader._gamedata && DataLoader._gamedata.farming && DataLoader._gamedata.farming.markets;
+        for (const [gid, m] of Object.entries(fm || {})) {
+            if (m && Array.isArray(m.types) && m.types.includes(type)) add(gid.toUpperCase(), Number(m.qtyMult) || 0.01);
+        }
         // Local resources stock the market: coal from the pits, rock oil
         // from the seeps, beef and hides from the herds
         const resId = tile && tile.resource && tile.resource.id;

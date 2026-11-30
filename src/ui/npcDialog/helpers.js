@@ -8,6 +8,7 @@ import { GREETINGS, RETURNING_GREETINGS, RESPECTFUL_GREETINGS, HOSTILE_GREETINGS
 import { dialogState } from './shared.js';
 import { Traits } from '../../systems/traits.js';
 import { Chatter } from '../../systems/chatter.js';
+import { ChurchDepth } from '../../systems/churchDepth.js';
 import { NpcKnowledge } from '../../systems/npcKnowledge.js';
 import { SocialSkills } from '../../systems/socialSkills.js';
 import { Fame } from '../../systems/fame.js';
@@ -143,6 +144,14 @@ export function _getGreeting(npc) {
     // A threatened NPC is afraid of you (or refuses to talk at all)
     const fear = NpcDisposition.threatReaction(npc);
     if (fear) return fear.text;
+
+    // Under the Church's weight: an inquisitor's hearing, a banned crown, the player cast out, a saint's day (systems/churchDepth.js)
+    {
+        const dg = dialogState._game;
+        const ds = dg && dg.world ? _getSettlement() : null;
+        const dread = ds ? ChurchDepth.dreadLine(dg.world, ds, `${seed}|dread`, dg.player) : null;
+        if (dread && roll('dread') < dread.chance) return dread.text;
+    }
 
     // Word of who you have become travels ahead of you (earned traits)
     const traitLine = Traits.greetingLine(dialogState._game?.player, roll('trait'), roll('traitPick'));

@@ -22,7 +22,7 @@ const topLevel = [
     'kingdomAI', 'kingdoms', 'market', 'military', 'npcLords', 'objects',
     'peoples', 'playerEconomy', 'quests', 'relationships', 'religion',
     'ships', 'tavern', 'technology', 'terrain', 'titles', 'units', 'worldEvents',
-    'gossip', 'streetCrime', 'traits', 'petitions', 'companions', 'delves',
+    'gossip', 'streetCrime', 'traits', 'petitions', 'companions', 'delves', 'delveDepths',
     'underworld', 'throne', 'holdings', 'rivals', 'ailments', 'upbringing',
     'sagas', 'discovery', 'merchantHouses', 'kingship', 'counsel', 'chatter',
     'patronage', 'digging', 'carrying', 'downed', 'npcChat', 'llmModels',
@@ -44,6 +44,8 @@ const topLevel = [
     'guilds',
     'priceKnowledge',
     'hinterland',
+    // Mines and quarries as real places: levels, seams, crews, water, air, props, smelting (systems/mineworks.js)
+    'mineworks',
     'tradePolicy',
     'harvests',
     'chronicle',
@@ -104,6 +106,8 @@ const topLevel = [
     // The commons rise: grievances, risings, rebel hosts, charters (systems/peasantRevolts.js)
     'peasantRevolts',
     'climate',
+    // Calamities: floods, droughts, fires and the other disasters (world/calamities.js)
+    'calamities',
     'rivalHouses',
     // Children promised to bind Houses and realms (systems/betrothals.js)
     'betrothals',
@@ -124,6 +128,9 @@ const topLevel = [
     'gibbets',
     // Pit fights and blood sports: bouts, bear-baiting, cockfights, the book, the law (systems/pitFights.js)
     'pitFights',
+    // Music, song and the stage; contests beyond the lists (systems/minstrelry.js, systems/contests.js)
+    'minstrelry',
+    'contests',
     // Lesser punishments and penal labour: the lash, the pillory, the iron, the mines and the oar (systems/penalLabour.js)
     'penalLabour',
     // Flaying: a traitor's skin on the gate, a corrupt judge's over his chair (systems/flaying.js)
@@ -149,6 +156,8 @@ const topLevel = [
     'eras',
     'birth',
     'cultures',
+    // The depth under the tongues: word-kinds, primers, tutors, the trade pidgin, dialects (systems/languageDepth.js)
+    'languageDepth',
     'architecture',
     'shipHulls',
     'commissions',
@@ -173,17 +182,33 @@ const topLevel = [
     // The player's own house, lived in: rooms, servants, guests, larder (player/household.js)
     'household',
     'crops',
+    // Soil, rotation, pests, tools, hands, barns, seed saving, tithe, estate hazards (systems/farming.js)
+    'farming',
     'craftGrades',
+    // Tools that wear, workshop fittings, learned recipes, marks, hands, orders (player/craftDepth.js, craftWorks.js)
+    'craftDepth',
     'livestock',
     'stables',
+    // Horses as individuals, animal husbandry, and the race meets (systems/horses.js, husbandry.js, horseRaces.js)
+    'horses',
+    'husbandry',
+    'horseRaces',
     'faithFollowers',
     // Your own dogs, cats, hawks and the horse, walking with you (systems/animalCompanions.js)
     'animalCompanions',
+    // The armourer's trade: fitting, padding, rivets, temper, balance, heraldry, masters, stock (systems/armourer.js)
+    'armourer',
+    // Growing up: stages, aptitudes, lessons, mishaps, the coming-of-age (systems/childhood.js)
+    'childhood',
+    // Pets' temperaments, guarding, ratting, hounds, litters, grief, falconry's seasons (systems/petLife.js)
+    'petLife',
     // Your horse through fords and swimming you across rivers on the street map (player/horseSwim.js, ui/innerMapHorseSwim.js)
     'horseSwim',
     // Flying your hawk at quarry on the street map (systems/falconry.js, ui/innerMapHawk.js)
     'falconry',
     'graves',
+    // The mine yard standing on the street map of a works of yours (world/innerMap/mineYards.js)
+    'mineYard',
     'ambient',
     'autoUpkeep',
     // What the spare hours of each day go on (player/standingOrders.js)
@@ -203,6 +228,8 @@ const topLevel = [
     'riverLife',
     // Wicker fish traps set in the edge water and checked later (systems/fishTraps.js)
     'fishTraps',
+    // Game, fish and forage stocks that run out and grow back, the nature journal (world/ecology.js, player/natureLore.js)
+    'ecology',
     // Small things built with your own hands on the street map: fences, gates, sheds, wells (world/handBuilding.js, ui/innerMapHandBuild.js)
     'handBuilding',
     // A torch or lantern carried at night; fishing by torchlight (systems/carriedLight.js, ui/innerMapTorchlight.js)
@@ -270,6 +297,10 @@ const topLevel = [
     'damnatio',
     // Holy wars, the sees of the faiths, excommunication (systems/holyWars.js); the inquisition (systems/inquisition.js)
     'holyWars', 'inquisition',
+    // The Church beyond your own faith: bans' consequences, holy orders, relics, routes, saints' days (systems/churchDepth.js)
+    'churchDepth',
+    // The lodgers of the inns: rooms, luggage, routines, the keeper's register (systems/innGuests.js)
+    'innGuests',
     // The realm's affairs seen in a town's streets (systems/townWorld.js, ui/innerMapTownWorld.js)
     'townWorld',
     // Friends & Bonds: sworn kin, drinking companions, mentors, protégés (systems/bonds.js)

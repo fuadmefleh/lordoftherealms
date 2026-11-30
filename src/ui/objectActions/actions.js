@@ -28,6 +28,7 @@ import {
 } from './logic.js';
 import { Devotion } from '../../systems/devotion.js';
 import { Books } from '../../systems/books.js';
+import { ChurchDepth } from '../../systems/churchDepth.js';
 import { DevotionPanel } from '../actionMenu/devotion.js';
 import { PlayerActions } from '../../player/playerActions.js';
 import { FurnitureActions } from '../../player/furnitureActions.js';
@@ -237,6 +238,8 @@ export const OBJECT_ACTIONS = {
                 shelfKey: `${tile ? `${tile.q},${tile.r}` : 'wilds'}:${inside ? inside.type : 'out'}:${anchorQ},${anchorR}`,
                 settlementType: tile && tile.settlement ? tile.settlement.type : null,
                 temple: !!(inside && TEMPLE_BUILDINGS.includes(inside.type)),
+                // (a monastery in the town copies books: its shelves rise a tier, systems/churchDepth.js)
+                monastery: !!(tile && ChurchDepth.orderAt(game.world, tile.q, tile.r)),
                 // (a seat's own library, systems/library.js: its shelves are the seat building's)
                 townKey: tile ? `${tile.q},${tile.r}` : null,
                 building: inside ? inside.type : null,

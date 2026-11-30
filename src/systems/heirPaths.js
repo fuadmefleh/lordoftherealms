@@ -74,6 +74,7 @@ import { NPCLords } from '../world/npcLords.js';
 import { Economy } from '../world/economy.js';
 import { MoneySupply } from '../world/moneySupply.js';
 import { Cultures } from '../world/cultures.js';
+import { LanguageDepth } from './languageDepth.js';
 import { Upbringing } from './upbringing.js';
 import { HeirAgency } from './heirAgency.js';
 import { Raising } from './raising.js';
@@ -1371,6 +1372,8 @@ export const HeirPaths = {
             if (!_obj(player.languages)) player.languages = {};
             if (_num(v) > _num(player.languages[lang])) player.languages[lang] = Math.round(_num(v) * 100) / 100;
         }
+        // ...and a share of the late ruler's practised word-kinds and letters (systems/languageDepth.js)
+        LanguageDepth.takeHeir(player, child);
         // The standing and Prestige of the years away, and their line in the Annals
         // (merged into the life-before-the-throne record HeirAgency.onSuccession wrote)
         const plan = HeirPaths.payoffLines(player, world, child);

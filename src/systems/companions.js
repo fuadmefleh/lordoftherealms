@@ -352,7 +352,9 @@ export const Companions = {
         Companions.ensure(npc);
         const cfg = Companions.config();
         const base = _num(Companions.tier(npc).effectiveness) || 1;
-        return Math.max(0.2, base * (1 + cfg.bondEffect * Companions.bondBalance(player, npc)));
+        // (a limp from the dark under a delve: systems/delves.js)
+        const limp = npc.companion && npc.companion.limp ? 0.85 : 1;
+        return Math.max(0.2, base * limp * (1 + cfg.bondEffect * Companions.bondBalance(player, npc)));
     },
 
     /** A devoted companion's perk bonus for one key (power, trade, diplomacy, heal). */

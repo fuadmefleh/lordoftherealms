@@ -165,7 +165,7 @@ export const PlayerActions = {
                 label: 'Eat a Meal',
                 icon: '🍖',
                 description: `Eat from your pack (hunger ${Math.round(player.needs.hunger)}%)`,
-                // (a notice lifts the action into the menu's "At Hand" list — ui/actionMenu/core.js)
+                // (a notice lifts the action into the menu's "Best here" list — ui/actionMenu/core.js)
                 notice: player.needs.hunger < 35 ? 'You are hungry' : null,
             });
         }

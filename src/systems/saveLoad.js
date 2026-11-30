@@ -49,9 +49,12 @@ import { HouseQuests } from './houseQuests.js';
 import { Mail } from './mail.js';
 import { Couriers } from './couriers.js';
 import { Hospitality } from './hospitality.js';
+import { InnGuests } from './innGuests.js';
+import { ChurchDepth } from './churchDepth.js';
 import { RiverDrift } from './riverDrift.js';
 import { GroundGoods } from './groundGoods.js';
 import { FishTraps } from './fishTraps.js';
+import { Ecology } from '../world/ecology.js';
 import { HandBuilding } from '../world/handBuilding.js';
 import { RiverLife } from './riverLife.js';
 import { LlmProse } from './llmProse.js';
@@ -79,6 +82,7 @@ import { GreatWorks } from './greatWorks.js';
 import { NamedLegacy } from './namedLegacy.js';
 import { GeoNames } from '../world/geoNames.js';
 import { Climate } from '../world/climate.js';
+import { Calamities } from '../world/calamities.js';
 import { PriceAnchors } from '../world/priceAnchors.js';
 import { RealmTimeline } from './realmTimeline.js';
 import { Sagas } from './sagas.js';
@@ -120,6 +124,7 @@ import { LossBook } from './lossBook.js';
 import { Labour } from './labour.js';
 import { Migration } from './migration.js';
 import { Hinterland } from '../world/hinterland.js';
+import { Mineworks } from './mineworks.js';
 import { Harvests } from '../world/harvests.js';
 import { Harrying } from './harrying.js';
 import { Transport } from '../world/transport.js';
@@ -446,6 +451,9 @@ export const SaveLoad = {
             // keepers, stars, prices and guests (systems/hospitality.js; the player's own
             // houses travel with their properties: property.hosp)
             hospitality: Hospitality.serialize(world),
+            // (the inns' registers of lodgers; the holy orders, relics and feasts: systems/innGuests.js, systems/churchDepth.js)
+            innGuests: InnGuests.serialize(world),
+            churchDepth: ChurchDepth.serialize(world),
             // A world begun at the Dawn of Man: its progress and the paths its
             // villages have trodden since (world/dawn.js; null for other worlds)
             dawn: Dawn.serialize(world),
@@ -468,6 +476,8 @@ export const SaveLoad = {
             // The rural sites around the towns (deposits, reserves), mining leases,
             // auctions and prospectors (world/hinterland.js, systems/concessions.js)
             hinterland: Hinterland.serialize(world),
+            // The player's mine works: levels, seams, crews, supplies (systems/mineworks.js)
+            mineworks: Mineworks.serialize(world),
             // Trade-policy news for the heralds; each realm's policy travels with it (kingdom.tradePolicy, systems/tradePolicy.js)
             tradePolicy: TradePolicy.serialize(world),
             // The growing season, the harvests reckoned and their news (world/harvests.js;
@@ -524,6 +534,8 @@ export const SaveLoad = {
             groundGoods: GroundGoods.serialize(world),
             // The player's fish traps set in the edge water, and what is in them (systems/fishTraps.js)
             fishTraps: FishTraps.serialize(world),
+            // The game, fish and forage stocks taken from, tile by tile, and the lean-land news (world/ecology.js)
+            ecology: Ecology.serialize(world),
             // What the player built by hand on the street maps: sites, fences, sheds, wells, their stores, camps staked (world/handBuilding.js)
             handBuilt: HandBuilding.serialize(world),
             // Fishing rights leased, spring floods up and coming down the rivers (systems/riverLife.js)
@@ -571,6 +583,8 @@ export const SaveLoad = {
             peasantRevolts: PeasantRevolts.serialize(world),
             // The climate's eras begun and their chronicle (world/climate.js)
             climate: Climate.serialize(world),
+            // The calamities in force and warned of: floods, droughts, fires (world/calamities.js)
+            calamities: Calamities.serialize(world),
             // Each good's price anchor, learnt from the markets (world/priceAnchors.js)
             priceAnchors: PriceAnchors.serialize(world),
             // The Timeline of the Realm: borders by season as deltas, wars, crises, reigns, deeds with places (systems/realmTimeline.js)
@@ -784,7 +798,7 @@ export const SaveLoad = {
         'prisonerFates',
         // The cross taken, vows kept and broken, crusades served (systems/holyWars.js); the inquisition's summons,
         // its favour and the hearings stood (systems/inquisition.js)
-        'holyWars', 'inquisition',
+        'holyWars', 'inquisition', 'churchDepth',
         // Where the player has begged lately, and what it brought (player/begging.js)
         'begging',
         // The household guard's standing order: defend against anyone, the watch too (ui/innerMapEscort.js)
@@ -798,6 +812,8 @@ export const SaveLoad = {
         'loans', 'taxRate', 'activeContract',
         'mapDeceptions', 'marriageAllianceKingdom', 'cultureIncomeCarry',
         'foragingTrips', 'huntingTrips', 'jobsCompleted', 'performancesGiven',
+        // The nature journal: plants, look-alikes, beasts, fish, trophies (player/natureLore.js)
+        'natureLore',
         'plantingContracts', 'voyageStats', 'lastTournamentDay',
         // Theatres, academies, … the player built (systems/culture.js): their
         // daily income, construction and the Patron of the Arts achievement
@@ -807,7 +823,8 @@ export const SaveLoad = {
         // Crafting rank and the grades of made goods held (player/crafting.js, core/grades.js;
         // craftQuality is an old save's averaged record, converted on first touch),
         // trained stats' progress (player/oddJobs.js), sellsword standing (player/mercContracts.js)
-        'crafting', 'craftGrades', 'craftQuality', 'attrXp', 'skillXp', 'mercRep',
+        // (and the tools' condition, fittings, recipes learned, marks and works: player/craftDepth.js)
+        'craftState', 'crafting', 'craftGrades', 'craftQuality', 'attrXp', 'skillXp', 'mercRep',
         // How worn each bow carried is (player/huntingBow.js)
         'bowWear',
         // The arms and armour worn, their condition and edge (systems/arms.js)
@@ -880,8 +897,12 @@ export const SaveLoad = {
         'theftBook',
         // Your bets, fighters, birds and record at the town pits (systems/pitFights.js; each pit travels with its town: settlement.pit)
         'pitFights',
+        // Your instruments, songs, ballads and troupe; your ribbons, titles and ladders (systems/minstrelry.js, systems/contests.js)
+        'minstrelry', 'contests',
         // Tilled ground and crops on the hexes' inner maps (systems/crops.js; re-laid by world/innerMap/farmPlots.js)
         'farmPlots',
+        // The soil of each patch, tools' wear, hired hands, barns, seed lots, tithe owed and the ledger (systems/farming.js)
+        'farmSoil', 'farmTools', 'farmHands', 'farmStores', 'seedLots', 'farmLedger', 'farmTithe',
         // Your beasts, head by head, at the places you keep them (systems/livestock.js;
         // each town's livestock market travels with it: settlement.livestockMarket)
         'livestock',
@@ -889,6 +910,8 @@ export const SaveLoad = {
         // (inn, camp) and the last one slept (systems/hospitality.js, player/core/lifecycle.js;
         // _lastRestType is read by ailments.js, worldEvents.js and firstSteps.js)
         'lodging', '_restTypeOverride', '_lastRestType',
+        // How well you read the signs of the weather (world/calamities.js: forecast accuracy)
+        'weatherLore',
         // Let room doors picked today, and the houses that have thrown you out until a day (systems/roomLocks.js)
         'pickedDoors', 'innBans',
         // The houses that have asked you in (keys read by ui/objectActions/furniture.js) and how long each welcome holds (player/guests.js)
@@ -919,6 +942,8 @@ export const SaveLoad = {
         // Your dogs, cats and hawks (the horse rides on player.mount), and who walks the streets with you
         // (systems/animalCompanions.js, systems/streetFollowers.js; both backfilled when missing)
         'animalCompanions', 'walkWith',
+        // The armourer's book (arms, orders, whetstone) and the pets' book (litters, grief) — systems/armourer.js, systems/petLife.js
+        'armourer', 'petLife',
     ],
 
     _pickDefined(obj, keys) {
@@ -988,6 +1013,7 @@ export const SaveLoad = {
             nativeLanguage: player.nativeLanguage || null,
             translator: player.translator || null,
             langTalk: player.langTalk || null,
+            langDepth: player.langDepth || null, // kinds of words, scripts, tutor, primers (systems/languageDepth.js)
             // Work left with a town's tradesmen (systems/commissions.js)
             commissions: player.commissions || [],
             commissionRefundsOwed: player.commissionRefundsOwed || null, // refunds a short town still owes
@@ -1326,6 +1352,8 @@ export const SaveLoad = {
         // The courier houses (older saves: none — the first are founded on the next days)
         Couriers.restore(saveData.post, world);
         Hospitality.restore(saveData.hospitality, world);
+        InnGuests.restore(saveData.innGuests, world);
+        ChurchDepth.restore(saveData.churchDepth, world);
         Dawn.restore(saveData.dawn, world);
         world.barter = saveData.barter && typeof saveData.barter === 'object' ? saveData.barter : null;
         // The map units' crews' books (older saves: none — counted afresh from here)
@@ -1339,6 +1367,7 @@ export const SaveLoad = {
         TownPoor.restore(saveData.townPoor, world);
         // The hinterland (older saves: none — the sites are derived from the terrain on the next day)
         Hinterland.restore(saveData.hinterland, world);
+        Mineworks.restore(saveData.mineworks, world);
         // Trade policy news (older saves: none; realms set their policy on their next turn)
         TradePolicy.restore(saveData.tradePolicy, world);
         // The harvests (older saves: none — the next day sows and the towns derive their fields)
@@ -1386,6 +1415,8 @@ export const SaveLoad = {
         GroundGoods.restore(saveData.groundGoods, world);
         // The fish traps (older saves: none)
         FishTraps.restore(saveData.fishTraps, world);
+        // The wilderness stocks (older saves: none — every tile full)
+        Ecology.restore(saveData.ecology, world);
         // What was built by hand (older saves: nothing)
         HandBuilding.restore(saveData.handBuilt, world);
         RiverLife.restore(saveData.riverLife, world);
@@ -1432,6 +1463,8 @@ export const SaveLoad = {
         PeasantRevolts.restore(saveData.peasantRevolts, world);
         // The climate's eras (older saves: none recorded — the curve is the seed's, so it runs on the same)
         Climate.restore(saveData.climate, world);
+        // The calamities (older saves: none — the first begin from the next week)
+        Calamities.restore(saveData.calamities, world);
         // The price anchors (older saves: none - they start again from the data prices), the markets bound to them
         PriceAnchors.restore(saveData.priceAnchors, world);
         // The timeline (older saves: none — recording begins on the next day)

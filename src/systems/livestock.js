@@ -166,6 +166,31 @@ export const Livestock = {
         return `${w}s`;
     },
 
+    // Shared with the husbandry modules (systems/horses.js, husbandry.js, horseRaces.js)
+    townNear(world, q, r) { return _townNear(world, q, r); },
+    stream(seed) { return _stream(seed); },
+    roll(...parts) { return _roll(...parts); },
+    seed(world) { return _seed(world); },
+    /** Coin into (+) or out of (−) a town's purse (what the dealers, farriers and herdsmen are paid out of or into). */
+    purse(world, s, amount, why = 'livestock') { _purse(world, s, amount, why); },
+
+    /**
+     * The husbandry ledger (player.livestock.books): money by kind (sales,
+     * purchases, fodder, oats, wages, farrier, treatment, droving, prizes,
+     * entries, stakes, winnings) and counts by '#kind' (born, lost:*), this
+     * year and last. A year is data/husbandry.json books.yearDays days.
+     */
+    book(player, kind, amount, world = null) {
+        const a = _num(amount);
+        if (!player || !kind || !a) return;
+        const st = Livestock.state(player);
+        const yd = Math.max(1, _num(((DataLoader.get && DataLoader.get('husbandry')) || {}).books && DataLoader.get('husbandry').books.yearDays, 120));
+        const year = world ? Math.floor(_day(world) / yd) : _num(st.books && st.books.year);
+        if (!_obj(st.books)) st.books = { year, flow: {}, prev: {} };
+        if (world && st.books.year !== year) { st.books.prev = st.books.flow || {}; st.books.flow = {}; st.books.year = year; }
+        st.books.flow[kind] = _r2(_num(st.books.flow[kind]) + a);
+    },
+
     isYoung(a, sp = Livestock.species(a && a.sp)) {
         return _num(a && a.age) < _num(sp && sp.matureDays, 60);
     },
@@ -468,6 +493,8 @@ export const Livestock = {
             if (Livestock.isYoung(a, sp)) p *= _num(M.young, 0.5);
             else if (Livestock.isOld(a, sp)) p *= _num(M.old, 0.6);
             if (a.sick) p *= _num(M.sick, 0.3);
+            // (a horse of good blood and schooling: systems/horses.js sets its worth)
+            if (a.worth > 0) p *= a.worth;
         }
         return Math.max(1, p);
     },
@@ -548,14 +575,17 @@ export const Livestock = {
         // the dealer's price and the drover's wage stay in the town
         _purse(world, s, cost + fee);
         Ledger.record(player, 'livestock', -cost);
-        if (fee) Ledger.record(player, 'livestockFeed', -fee);
+        Livestock.book(player, 'purchases', -cost, world);
+        if (fee) { Ledger.record(player, 'livestockFeed', -fee); Livestock.book(player, 'droving', -fee, world); }
         book.stock[id] = _r2(_num(book.stock[id]) - n);
         const rng = _stream(`${_seed(world)}:lsBuy:${_day(world)}:${Livestock.state(player).seq}`);
         const age = () => Math.round(_num(sp.matureDays, 60) + rng() * _num(sp.lifespanDays, 1000) * 0.3);
         if (ride) {
             const names = ((Livestock.config().names || {}).horse) || ['Bramble'];
             const sex = o.sex === 'f' ? 'f' : 'm';
-            player.mount = { name: names[Math.floor(rng() * names.length)], price: cost, acquiredDay: _day(world), fromHerd: true, sex, age: age() };
+            const mage = age();
+            player.mount = { name: names[Math.floor(rng() * names.length)], price: cost, acquiredDay: _day(world), fromHerd: true, sex, age: mage, horse: { id: Livestock._newId(player), sp: 'horse', sex, age: mage, hp: 100 } };
+            player.mount.horse.name = player.mount.name;
             return { success: true, cost, fee: 0, text: `You buy ${player.mount.name}, a ${sex === 'f' ? 'mare' : 'gelding'}, for ${Utils.formatGold(cost)}g, and ride away.` };
         }
         const herd = Livestock.herd(player, pl.key, pl.place);
@@ -604,7 +634,7 @@ export const Livestock = {
         const herd = Livestock.herd(player, herdKey);
         const sp = Livestock.species(id);
         if (!herd || !sp || !s) return { success: false, reason: 'No such beasts.' };
-        if (!Livestock.herdsNear(world, player, s).includes(herd)) return { success: false, reason: 'They are kept too far from this market: sell them nearer home.' };
+        if (!o.far && !Livestock.herdsNear(world, player, s).includes(herd)) return { success: false, reason: 'They are kept too far from this market: sell them nearer home.' };
         const picks = Livestock._pick(herd, id, n);
         if (!picks.length) return { success: false, reason: `You keep no ${String(sp.plural || sp.name).toLowerCase()} there.` };
         const { book, offer } = Livestock._book(world, s, o.tile);
@@ -616,7 +646,7 @@ export const Livestock = {
         let earned = 0;
         const sold = [];
         for (const a of picks) {
-            const p = Livestock.unitSellPrice(world, s, id, stock + 1, target, a, o.tile);
+            const p = Livestock.unitSellPrice(world, s, id, stock + 1, target, a, o.tile) * (o.priceMul > 0 ? o.priceMul : 1);
             if (Math.round(earned + p) > purse) break;
             earned += p;
             stock += 1;
@@ -631,6 +661,7 @@ export const Livestock = {
         herd.animals = herd.animals.filter(a => !picks.includes(a));
         player.gold = _num(player.gold) + earned;
         Ledger.record(player, 'livestock', earned);
+        Livestock.book(player, 'sales', earned, world);
         const k = picks.length;
         return { success: true, earned, sold: k, text: `You sell ${k === 1 ? `a ${Livestock.headName(picks[0], sp)}` : `${k} ${String(sp.plural || sp.name).toLowerCase()}`} for ${Utils.formatGold(earned)}g.` };
     },
@@ -703,18 +734,23 @@ export const Livestock = {
     },
 
     /** Saddle a horse from the herd as your mount. */
-    ride(world, player, herdKey) {
+    ride(world, player, herdKey, horseId = null) {
         const herd = Livestock.herd(player, herdKey);
         if (!herd) return { success: false, reason: 'No such herd.' };
         if (player.mount) return { success: false, reason: `You already ride ${player.mount.name}.` };
         const sp = Livestock.species('horse');
-        const a = herd.animals.filter(x => x.sp === 'horse' && !Livestock.isYoung(x, sp) && !x.sick)
-            .sort((x, y) => (x.sex === 'm' ? 0 : 1) - (y.sex === 'm' ? 0 : 1) || x.age - y.age)[0];
+        const sound = (x) => x.sp === 'horse' && !Livestock.isYoung(x, sp) && !x.sick && !(_num(x.lame) > 0) && !x.ill && !x.inFoal;
+        // (the one you name, else the best schooled and fastest: systems/horses.js sets worth)
+        const a = (horseId ? herd.animals.find(x => x.id === horseId && sound(x)) : null)
+            || herd.animals.filter(sound).sort((x, y) => _num(y.worth, 1) - _num(x.worth, 1) || (x.sex === 'm' ? 0 : 1) - (y.sex === 'm' ? 0 : 1) || x.age - y.age)[0];
         if (!a) return { success: false, reason: 'There is no grown, sound horse there to ride.' };
         herd.animals = herd.animals.filter(x => x !== a);
         const names = ((Livestock.config().names || {}).horse) || ['Bramble'];
         const name = a.name || names[_strHash(`${a.id}`) % names.length];
-        player.mount = { name, price: Math.round(Livestock.baseValue('horse')), acquiredDay: _day(world), fromHerd: true, sex: a.sex, age: a.age };
+        a.name = name;
+        player.mount = { name, price: Math.round(Livestock.baseValue('horse')), acquiredDay: _day(world), fromHerd: true, sex: a.sex, age: a.age, horse: a };
+        if (_num(a.fat) > 0) player.mount.fatigue = a.fat;
+        if (_num(a.lame) > 0) player.mount.lame = a.lame;
         return { success: true, text: `You saddle ${name}, ${a.sex === 'f' ? 'a mare' : 'a stallion'} of your own breeding stock, and ride.` };
     },
 
@@ -727,7 +763,15 @@ export const Livestock = {
         const m = player.mount;
         const herd = Livestock.herd(player, pl.key, pl.place);
         const sp = Livestock.species('horse');
-        Livestock._addHead(player, herd, 'horse', m.sex === 'f' ? 'f' : 'm', _num(m.age, _num(sp.matureDays, 360) + 200), { name: m.name });
+        const back = Livestock._addHead(player, herd, 'horse', m.sex === 'f' ? 'f' : 'm', _num(m.age, _num(sp.matureDays, 360) + 200), { name: m.name });
+        // (its pedigree, schooling and health come home with it)
+        if (m.horse && typeof m.horse === 'object') {
+            herd.animals = herd.animals.filter(x => x !== back);
+            Object.assign(m.horse, { name: m.name, fat: _num(m.fatigue), lame: _num(m.lame) });
+            if (!(m.horse.fat > 0)) delete m.horse.fat;
+            if (!(m.horse.lame > 0)) delete m.horse.lame;
+            herd.animals.push(m.horse);
+        }
         player.mount = null;
         return { success: true, text: `You turn ${m.name} out at ${pl.name}. Saddle a horse there to ride again.` };
     },
@@ -774,7 +818,7 @@ export const Livestock = {
         for (const a of herd.animals) {
             const sp = Livestock.species(a.sp);
             if (!sp || Livestock.isYoung(a, sp)) continue;
-            lift += _num(sp.draft) + _num(sp.manure);
+            lift += _num(sp.draft) * (a.skill && a.skill.plough > 0 ? 1 + a.skill.plough / 100 : 1) + _num(sp.manure);
         }
         return 1 + Math.min(_num(P.draftMax, 0.2), lift);
     },
@@ -804,10 +848,14 @@ export const Livestock = {
     // ── The day ───────────────────────────────────────────
 
     /** The share of a head's fodder bought today at this place. */
-    _feedShare(pl, sp, season) {
+    _feedShare(pl, sp, season, herd = null) {
         const P = Livestock.config().places || {};
         let share = 1;
-        if (pl.grazing) share = _num((P.feedShare || {})[season], season === 'Winter' ? 1 : 0);
+        if (pl.grazing) {
+            share = _num((P.feedShare || {})[season], season === 'Winter' ? 1 : 0);
+            // (overgrazed ground gives less: systems/husbandry.js keeps the range)
+            if (herd && herd.range != null) share = Math.max(share, 1 - _clamp(_num(herd.range, 1), 0, 1));
+        }
         if (sp.hardy && season === 'Winter') share *= _num(P.hardyWinter, 0.6);
         // Small beasts and pigs scratch a living in a town yard
         if (!pl.grazing && sp.scrounges) share *= 1 - _num(sp.scrounges);
@@ -824,7 +872,7 @@ export const Livestock = {
             const sp = Livestock.species(a.sp);
             if (!sp) continue;
             if (covered > 0 && pl.works && _num((pl.works.species || {})[a.sp]) > 0) { covered--; continue; }
-            cost += _num(sp.feed, 0.1) * Livestock._feedShare(pl, sp, season) * (Livestock.isYoung(a, sp) ? 0.5 : 1);
+            cost += _num(sp.feed, 0.1) * Livestock._feedShare(pl, sp, season, herd) * (Livestock.isYoung(a, sp) ? 0.5 : 1);
         }
         return _r2(cost);
     },
@@ -875,6 +923,7 @@ export const Livestock = {
             _purse(world, town, -value);
             player.gold = _num(player.gold) + value;
             Ledger.record(player, 'livestock', value);
+            Livestock.book(player, 'sales', value, world);
             notices.push({ icon: '🐾', title: 'Beasts Sold Off', text: `With nowhere left to keep them, your ${n} beast${n === 1 ? '' : 's'} were sold off for ${Utils.formatGold(value)}g.`, type: 'warning' });
         }
         Livestock.state(player).herds = Livestock.state(player).herds.filter(h => h !== herd);
@@ -904,6 +953,7 @@ export const Livestock = {
                     if (te.food != null) te.food = _r2(Math.max(0, _num(te.food) - food));
                 }
                 Ledger.record(player, 'livestockFeed', -whole);
+                Livestock.book(player, 'fodder', -whole, world);
                 herd.hungry = 0;
             } else {
                 herd.hungry = _num(herd.hungry) + 1;
@@ -940,7 +990,7 @@ export const Livestock = {
             if (hungry) a.hp = _num(a.hp, 100) - _num(H.hungerLoss, 12);
             else if (!a.sick) a.hp = Math.min(100, _num(a.hp, 100) + _num(H.recover, 5));
             if (a.sick) {
-                if (Utils.random() < _num(H.deathPerDay, 0.04)) { deaths.push([a, 'sickness']); continue; }
+                if (!a.mild && Utils.random() < _num(H.deathPerDay, 0.04)) { deaths.push([a, 'sickness']); continue; }
                 a.sick -= 1;
                 if (a.sick <= 0) delete a.sick;
             }
@@ -954,7 +1004,7 @@ export const Livestock = {
             const groups = [].concat((animals.terrain || {})[t.terrain.id] || []);
             for (const pr of H.predators || []) {
                 const g = groups.find(x => x && x.herd === pr.herd);
-                if (!g || Utils.random() >= _num(g.chance) * _num(pr.rate)) continue;
+                if (!g || Utils.random() >= _num(g.chance) * _num(pr.rate) * (herd.herdsman ? _num(H.herdsmanGuard, 0.4) : 1)) continue;
                 const prey = herd.animals.filter(a => (pr.takes || []).includes((Livestock.species(a.sp) || {}).size) && !deaths.some(d => d[0] === a));
                 if (!prey.length) continue;
                 const young = prey.filter(a => Livestock.isYoung(a));
@@ -1003,7 +1053,7 @@ export const Livestock = {
         for (const a of herd.animals.slice()) {
             const sp = Livestock.species(a.sp);
             const b = sp && _obj(sp.breeding);
-            if (!b || a.sex !== 'f' || a.sick || hungry || Livestock.isYoung(a, sp) || a.rest > 0) continue;
+            if (!b || b.gestation || a.sex !== 'f' || a.sick || hungry || Livestock.isYoung(a, sp) || a.rest > 0) continue; // (those that carry their young: systems/husbandry.js)
             if (Array.isArray(b.seasons) && !b.seasons.includes(season)) continue;
             if (!herd.animals.some(m => m.sp === a.sp && m.sex === 'm' && !Livestock.isYoung(m, sp))) continue;
             if (Utils.random() >= _num(b.chance, 0.03)) continue;
@@ -1100,7 +1150,7 @@ export const Livestock = {
             for (const [, list] of Object.entries(by)) {
                 const n = Math.max(1, Math.round(list.length / total * Math.min(max, total)));
                 for (const a of list.slice(0, n)) {
-                    out.push({ id: `own:${a.id}`, animalId: a.id, herdKey: herd.key, species: a.sp, sex: a.sex, young: Livestock.isYoung(a), place: herd.place, placeName: pl.name });
+                    out.push({ id: `own:${a.id}`, animalId: a.id, herdKey: herd.key, species: a.sp, sex: a.sex, young: Livestock.isYoung(a), coat: a.coat || null, damId: a.damId || null, place: herd.place, placeName: pl.name });
                 }
             }
         }

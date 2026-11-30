@@ -360,7 +360,7 @@ export const InnerMapHorseSwim = {
         const saddle = feet - backH;
         const pseudo = {
             id: m.a.id, facing: ['up', 'left', 'down', 'right'][dir] || 'down', state: 'walk',
-            moving: !!moving, animT: _num(m.t) * 0.6, idleT: _num(m.t), atkT: 9, hp: 1, maxHp: 1,
+            moving: !!moving, animT: _num(m.t) * 0.6, idleT: _num(m.t), atkT: 9, hp: 1, maxHp: 1, coat: m.a.horse && m.a.horse.coat,
         };
         if (before) before(saddle, waterY);
         ctx.save();

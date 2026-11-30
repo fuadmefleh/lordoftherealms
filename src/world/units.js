@@ -9,6 +9,7 @@ import { Difficulty } from '../core/difficulty.js';
 import { Kingdom } from './kingdom.js';
 import { Colonization } from './colonization.js';
 import { WEATHER_EFFECTS } from './weather.js';
+import { Calamities } from './calamities.js';
 import { Seasons } from './seasons.js';
 import { MountainBarriers } from './mountainBarriers.js';
 import { TownSiting } from './townSiting.js';
@@ -950,7 +951,10 @@ export class WorldUnit {
         const fx = WEATHER_EFFECTS[world.weather.getWeather(this.q, this.r).type] || {};
         const isWaterUnit = ['ship', 'pirate', 'fishing_boat', 'war_fleet'].includes(this.type);
         const slow = isWaterUnit ? -(fx.seaDanger || 0) * 0.5 : (fx.travelSpeed || 0);
-        return slow ? Math.max(1, Math.round(speed * (1 + slow))) : speed;
+        // (floods, snowed-in roads, fog and gales: world/calamities.js)
+        const cal = Calamities.travelFactor(world, this.q, this.r, world.day);
+        const pace = slow ? Math.max(1, Math.round(speed * (1 + slow))) : speed;
+        return cal < 1 ? Math.max(1, Math.round(pace * cal)) : pace;
     }
 
     moveTowardsTarget(world) {

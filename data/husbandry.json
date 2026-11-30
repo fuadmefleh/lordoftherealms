@@ -1,0 +1,23 @@
+{
+    "_doc": "Animal husbandry (systems/husbandry.js; the panel in ui/actionMenu/horses.js 'Husbandry'). pasture: a grazing place feeds capacityShare of its room (its capacity in space units) off the grass by terrain (terrain), season (seasons) and what the weather has done (calamities: id -> share of grass lost at full severity, read through world.calamities when the world keeps one); past that the herd overgrazes: its range (1 good grass .. 0 bare) falls overgraze x the shortfall a day and mends regrow a day when the land has room; the bought share of fodder is never less than 1 - range. gestation: the species that carry their young (data/livestock.json breeding.gestation) conceive in their seasons, a female with a male of her kind kept with her, and give birth that many days later (lambing in the dead of winter, calves in the summer); birthDeath: a dam's chance to die at the birth (herdsman: x herdsmanBirth), stillborn: a young's. diseases: id -> { species who take it, base: a day's chance for a herd (x crowding), calamities: multipliers while that weather lasts, wetSeasons: x wet in those seasons, days: sickness length, death: extra daily death while sick, spread: daily chance each sick head passes it, lameOnly: not fatal, out: share of a sick head's products lost, cure: fee a head to treat it (paid to the town's healer or its purse): the sickness ends in cureDays }. herdsman: a townsperson of the nearest town (a herder, a shepherd, else a farmer) hired by the day at wage x their skill; guards (predators, rustlers), eases sickness and births, and drills one horse a day. rustlers: a day's chance per herd of beasts going out of the yard in the night (x value of the stock), x herdsmanRustle with a herdsman. droving: sell beasts at a market up to droveMax hexes off, the drover's fee a head a hex (the market's droveFee) and shrink of weight a hex off the price. dairy: milk turned to cheese or butter by the herd's store. books: a ledger of the herd's year.",
+    "pasture": {
+        "capacityShare": 0.7, "overgraze": 0.05, "regrow": 0.03,
+        "terrain": { "grassland": 1.3, "plains": 1.2, "savanna": 0.9, "forest": 0.7, "hills": 0.8, "mountains": 0.35, "swamp": 0.5, "tundra": 0.4, "desert": 0.15, "snow": 0.2 },
+        "seasons": { "Spring": 1.2, "Summer": 1, "Autumn": 0.8, "Winter": 0.3 },
+        "calamities": { "drought": 0.6, "frost": 0.4, "flood": 0.3, "blight": 0.5, "locusts": 0.7, "hail": 0.15, "storm": 0.1 }
+    },
+    "birthDeath": 0.008,
+    "stillborn": 0.04,
+    "herdsmanBirth": 0.45,
+    "diseases": {
+        "murrain": { "name": "Murrain", "icon": "🐄", "species": ["cow", "highland_cow", "sheep", "goat"], "base": 0.0009, "crowding": 3, "calamities": { "flood": 2.6, "drought": 1.6, "storm": 1.3 }, "wetSeasons": { "Spring": 1.3, "Autumn": 1.4 }, "days": [8, 14], "death": 0.07, "spread": 0.2, "out": 1, "cure": 0.9, "cureDays": 3, "text": "Murrain is in the herd at {place}: the beasts sicken and many will die." },
+        "foot_rot": { "name": "Foot rot", "icon": "🐑", "species": ["sheep", "goat", "cow"], "base": 0.0012, "crowding": 2.5, "calamities": { "flood": 3, "storm": 1.8 }, "wetSeasons": { "Spring": 1.6, "Autumn": 1.8 }, "days": [8, 16], "death": 0.004, "spread": 0.3, "lameOnly": true, "out": 0.5, "cure": 0.4, "cureDays": 3, "text": "Foot rot has taken hold at {place}: the beasts go lame in the wet." },
+        "swine_fever": { "name": "Swine fever", "icon": "🐖", "species": ["pig"], "base": 0.0007, "crowding": 3.5, "calamities": { "flood": 1.5, "drought": 1.2 }, "days": [6, 11], "death": 0.09, "spread": 0.25, "out": 1, "cure": 0.7, "cureDays": 3, "text": "Fever runs through the pigs at {place}." }
+    },
+    "outbreakNear": { "hexes": 3, "chance": 0.01 },
+    "herdsman": { "wage": 0.55, "guardPredator": 0.4, "guardRustle": 0.35, "guardDisease": 0.6, "drillGain": 0.7, "roles": ["herder", "shepherd", "farmer", "labourer", "unemployed"], "minAge": 17, "maxAge": 62 },
+    "rustlers": { "base": 0.0006, "perHeadValue": 0.00004, "take": [1, 2], "herdsmanRustle": 0.35 },
+    "droving": { "shrink": 0.012, "shrinkMax": 0.15 },
+    "dairy": { "cheese": { "milk": 5, "makes": 1, "good": "cheese", "name": "cheese" }, "butter": { "milk": 3, "makes": 1, "good": "butter", "name": "butter" } },
+    "books": { "yearDays": 120 }
+}

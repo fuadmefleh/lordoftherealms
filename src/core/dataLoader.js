@@ -678,6 +678,7 @@ export const DataLoader = {
         }
 
         // ── Delves (multi-chamber expeditions into ruins and caves) ──
+        DataLoader.delveDepths = data['delveDepths.json'] || null; // (the depths: extra chambers, hazards, light, squatters — applied by Delves.load)
         const delvesData = data['delves.json'];
         if (delvesData) {
             DataLoader.delves = delvesData;

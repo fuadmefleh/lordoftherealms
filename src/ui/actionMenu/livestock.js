@@ -9,6 +9,7 @@
 // beasts on the inner map ('herd_panel').
 import { ActionMenu } from './_ref.js';
 import { Livestock } from '../../systems/livestock.js';
+import { Horses } from '../../systems/horses.js';
 import { AnimalsPanel } from '../animalsPanel.js';
 import { BTN_GOLD, BTN_PLAIN, BTN_OFF, BTN_RED, CARD, esc, lede, bullets, chips, purse, sectionHead } from './uiKit.js';
 import { Utils } from '../../core/utils.js';
@@ -157,7 +158,7 @@ Object.assign(ActionMenu, {
         switch (op) {
             case 'dest': _dest = args[0]; break;
             case 'buy': res = Livestock.buy(world, player, s, args[0], args[1], _dest, { sex: args[2] || null, tile }); break;
-            case 'ride': res = Livestock.buy(world, player, s, 'horse', 1, null, { ride: true, tile }); break;
+            case 'ride': res = Livestock.buy(world, player, s, 'horse', 1, null, { ride: true, tile }); if (res.success) Horses.syncMount(player); break;
             case 'sell': res = Livestock.sell(world, player, s, args[0], args[1], args[2], { tile }); break;
             case 'herds': ActionMenu.showHerds(game); return;
             default: return;
@@ -200,6 +201,7 @@ Object.assign(ActionMenu, {
                 }
             }
         }
+        html += `<div style="margin-top:8px;">${act('showHorses', '🐎 Your horses', [], BTN_PLAIN, 'Blood, schooling, hooves, the race meets')}${act('showHusbandry', '🌾 Husbandry', [], BTN_PLAIN, 'Grass, young to come, sickness, herdsmen, the road to market, the year\'s books')}</div>`;
         html += '</div>';
         game.ui.showCustomPanel('🐑 Your Herds', html);
     },
@@ -211,7 +213,7 @@ Object.assign(ActionMenu, {
         switch (op) {
             case 'collect': res = Livestock.collect(world, player, key); break;
             case 'slaughter': res = Livestock.slaughter(world, player, key, arg); break;
-            case 'ride': res = Livestock.ride(world, player, key); break;
+            case 'ride': res = Livestock.ride(world, player, key); if (res.success) Horses.syncMount(player); break;
             case 'stable': res = Livestock.stableMount(world, player, key); break;
             default: return;
         }

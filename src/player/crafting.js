@@ -48,6 +48,8 @@ import { PlayerInventory } from './inventory.js';
 import { OddJobs } from './oddJobs.js';
 import { PracticeSkills } from '../systems/practiceSkills.js';
 import { TradeSkills } from '../systems/tradeSkills.js';
+import { CraftDepth } from './craftDepth.js';
+import { NatureLore } from './natureLore.js';
 
 const _num = (v, d = 0) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
 const _clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -167,9 +169,10 @@ export const Crafting = {
     },
 
     /** Hours a piece of this recipe takes the player (a practised craft's minutes; else an hour) */
-    hoursFor(player, recipe) {
+    hoursFor(player, recipe, speed = 1) {
         const m = Crafting.perk(player, Crafting.skillOf(recipe), 'minutes');
-        return m > 0 ? Math.round((m / 60) * 100) / 100 : 1;
+        const base = m > 0 ? m / 60 : 1;
+        return Math.round(base * (speed > 0 ? speed : 1) * 100) / 100;
     },
 
     /** The XP a craft's `xp` gives its skill (a practised craft's own rate; shown in notices) */
@@ -279,10 +282,26 @@ export const Crafting = {
     canCraft(player, recipe) {
         const inv = (player && player.inventory) || {};
         if (!recipe) return false;
+        if (!CraftDepth.knows(player, recipe)) return false;
         for (const [item, amt] of Object.entries(recipe.ingredients || {})) {
             if ((inv[item] || 0) < amt) return false;
         }
         return true;
+    },
+
+    /** May the player work this recipe (no `learn` on it, or it has been learned)? */
+    knows(player, recipe) {
+        return CraftDepth.knows(player, recipe);
+    },
+
+    /** Is this building a workshop of the player's own that suits the recipe's station? */
+    ownedShop(recipe, building) {
+        return Crafting.workshopBonus(recipe, building) > 1;
+    },
+
+    /** Why the recipe can't be worked here (not learned, wants a fitting), or null. ctx: { building }. */
+    blocked(player, recipe, ctx = {}) {
+        return CraftDepth.blocked(player, recipe, { owned: Crafting.ownedShop(recipe, ctx.building) });
     },
 
     /** Does this building suit the recipe's station? 0, 1 (a fitting workshop) or 1 + ownedBonus (one the player owns). */
@@ -300,15 +319,21 @@ export const Crafting = {
      * best set carried → { item, power, grade (index), effect } or null.
      */
     toolsFor(player, recipe) {
-        if (!recipe || !Crafting.config().toolStations.includes(recipe.station)) return null;
+        if (!recipe) return null;
+        const stationOk = Crafting.config().toolStations.includes(recipe.station);
+        const skill = Crafting.skillOf(recipe);
         const powers = _gradesData().tools || { tools: 1 };
         let best = null;
         for (const [item, power] of Object.entries(powers)) {
             if (!(_num(player && player.inventory && player.inventory[item]) > 0)) continue;
+            // (a specialist tool helps its own craft wherever it is worked; the generic sets only at the benches)
+            if (CraftDepth.isSpecialist(item) ? !CraftDepth.toolFits(item, skill) : !stationOk) continue;
             const grade = Grades.bestIndex(player, item);
             const effect = Grades.effectMult(grade == null ? Grades.COMMON : grade);
-            const value = _num(power, 1) * effect;
-            if (!best || value > best.value) best = { item, power: _num(power, 1), grade: grade == null ? Grades.COMMON : grade, effect, value };
+            // (a worn tool helps less: player/craftDepth.js condition)
+            const factor = CraftDepth.toolFactor(player, item);
+            const value = _num(power, 1) * effect * factor;
+            if (!best || value > best.value) best = { item, power: _num(power, 1), grade: grade == null ? Grades.COMMON : grade, effect, factor, condition: CraftDepth.condition(player, item), value };
         }
         return best;
     },
@@ -341,6 +366,7 @@ export const Crafting = {
         const skill = Crafting.skillOf(recipe);
         const level = Crafting.skillLevel(player, skill);
         const shop = Crafting.workshopBonus(recipe, ctx.building);
+        const dep = CraftDepth.modifiers(player, recipe, { owned: shop > 1, day: ctx.day != null ? ctx.day : (ctx.world ? ctx.world.day : null) });
         const tool = Crafting.toolsFor(player, recipe);
         const tools = tool ? 1 : 0;
         const diff = Math.max(1, _num(recipe.difficulty, 1));
@@ -350,17 +376,21 @@ export const Crafting = {
         // A practised craft's levels give their craftsmanship perk in place of level x perLevel
         const practised = !!TradeSkills.forCraft(skill);
         const skillScore = practised ? Crafting.perk(player, skill, 'quality') : level * R.perLevel;
-        let score = R.base + skillScore + shop * R.workshop + (tool ? R.tools * tool.power * tool.effect : 0)
+        let score = R.base + skillScore + shop * R.workshop + (tool ? R.tools * tool.power * tool.effect * _num(tool.factor, 1) : 0)
             + (attr - 5) * R.perAttr - (diff - 1) * R.perDifficulty + (input - Grades.COMMON) * R.perInputGrade;
         if (forge != null) score += ((forge - 50) / 50) * R.forge;
+        score += dep.score;
+        const herb = NatureLore.herbCraft(player, recipe); // (herb lore: the nature journal's healing recipes)
+        score += herb.score;
         let fail = F.base + diff * F.perDifficulty - level * F.perLevel - shop * F.workshop - tools * F.tools;
         if (forge != null) fail += (50 - forge) * F.forgePer;
+        fail += dep.fail - herb.fail;
         fail = _clamp(fail, F.min, F.max);
         const dist = recipe.quality === false ? Grades.list().map((g, i) => (i === Grades.COMMON ? 1 : 0)) : Grades.distribution(score, R.noise);
         let tier = Grades.COMMON;
         for (let i = 0; i < dist.length; i++) if (dist[i] > dist[tier]) tier = i;
         const waste = practised ? Crafting.perk(player, skill, 'waste') / 100 : _num(F.loss, 0.5);
-        return { fail: _r2(fail), score: _r2(score), tier, dist, skill, level, waste: _r2(waste), parts: { level, shop, tools, tool, diff, forge, input, skillScore: _r2(skillScore) } };
+        return { fail: _r2(fail), score: _r2(score), tier, dist, skill, level, waste: _r2(waste), speed: dep.speed, depth: dep, parts: { level, shop, tools, tool, diff, forge, input, skillScore: _r2(skillScore) } };
     },
 
     /** Grade index (0 poor … 4 masterwork) for a quality score. */
@@ -386,6 +416,8 @@ export const Crafting = {
     craft(player, recipeOrId, ctx = {}) {
         const recipe = typeof recipeOrId === 'string' ? Crafting.recipe(recipeOrId) : recipeOrId;
         if (!player || !recipe) return { success: false, reason: 'No such recipe.' };
+        const why = Crafting.blocked(player, recipe, ctx);
+        if (why) return { success: false, reason: why };
         if (!Crafting.canCraft(player, recipe)) return { success: false, reason: 'You lack the materials.' };
         const C = Crafting.config();
         const st = Crafting._state(player);
@@ -395,14 +427,16 @@ export const Crafting = {
         const xpFull = _num(recipe.xp, 2 + Math.max(1, _num(recipe.difficulty, 1)) * 3);
         const inv = player.inventory;
 
-        // Tools wear with use (a better set lasts longer)
+        // Tools wear with use (a better set lasts longer; condition, player/craftDepth.js), the fire burns its fuel
         let toolWorn = false;
+        let toolCondition = null;
+        const fuel = odds.depth ? odds.depth.parts.fuel : null;
+        let burned = null;
         const wearTools = () => {
-            const tool = odds.parts.tool;
-            if (tool && Utils.random() < _num(C.toolWear) / Math.max(0.5, tool.effect)) {
-                Grades.remove(player, tool.item, 1, { order: 'best' });
-                toolWorn = true;
-            }
+            const w = CraftDepth.wearTool(player, odds.parts.tool, recipe);
+            if (w.broke) toolWorn = true;
+            toolCondition = w.condition;
+            burned = CraftDepth.burnFuel(player, fuel);
         };
 
         if (Utils.random() < odds.fail) {
@@ -417,14 +451,21 @@ export const Crafting = {
                 }
             }
             wearTools();
+            // What is left of the wreck: scrap, a real good, from what was lost
+            const scrap = CraftDepth.salvage(skill, lost);
+            const salvaged = {};
+            for (const [g, n] of Object.entries(scrap)) {
+                const put = PlayerInventory.addItems(player, { [g]: n }, { ceiling: PlayerInventory.getLoad(player) });
+                if (!put.full) salvaged[g] = n;
+            }
             const xp = Math.round(xpFull * _num(C.failure.xpShare, 0.5) * 10) / 10;
             st.xp = _r2(_num(st.xp) + xp);
             st.failed = _num(st.failed) + 1;
             const upF = Crafting.trainSkill(player, skill, xp);
             const after = Crafting.rank(player);
             return {
-                success: false, failed: true, recipe, lost, xp, skill, skillUp: Crafting._levelUp(player, skill, odds.level),
-                levelUp: Crafting._practiceEvent(upF), hours: Crafting.hoursFor(player, recipe), rankUp: after.level > before ? after : null, toolWorn, odds,
+                success: false, failed: true, recipe, lost, salvaged, burned, toolCondition, xp, skill, skillUp: Crafting._levelUp(player, skill, odds.level),
+                levelUp: Crafting._practiceEvent(upF), hours: Crafting.hoursFor(player, recipe, odds.speed), rankUp: after.level > before ? after : null, toolWorn, odds,
             };
         }
 
@@ -456,10 +497,12 @@ export const Crafting = {
             }
         }
         wearTools();
+        // Practice at this piece, and the maker's mark on work worth one (renown, a better price)
+        const mark = CraftDepth.recordMade(player, recipe, tierIdx, { level: odds.level, day: ctx.world ? ctx.world.day : 0 });
         st.xp = _r2(_num(st.xp) + xpFull);
         st.made = _num(st.made) + 1;
         if (tierIdx >= Grades.index('masterwork') && recipe.quality !== false) st.masterworks = _num(st.masterworks) + 1;
-        const hours = Crafting.hoursFor(player, recipe);
+        const hours = Crafting.hoursFor(player, recipe, odds.speed);
         const up = Crafting.trainSkill(player, skill, xpFull);
         const skillUp = Crafting._levelUp(player, skill, odds.level);
         const tier = Crafting.tier(tierIdx);
@@ -467,7 +510,7 @@ export const Crafting = {
         return {
             success: true, recipe, tier: tierIdx, tierName: tier.name, tierIcon: tier.icon, tierColor: tier.color, quality: recipe.quality !== false,
             results: spare ? { ...recipe.result, [spare]: _num(recipe.result[spare]) + 1 } : { ...recipe.result }, spare, xp: xpFull, skill, skillUp,
-            levelUp: Crafting._practiceEvent(up), hours,
+            levelUp: Crafting._practiceEvent(up), hours, mark: mark.marked ? mark : null, burned, toolCondition,
             rankUp: after.level > before ? after : null, toolWorn, odds,
         };
     },
@@ -494,7 +537,8 @@ export const Crafting = {
 
     /** Price multiplier for selling `qty` of the `item` held (sold without naming a grade: Common first). */
     saleMult(player, item, qty = 1, grade = null) {
-        return Grades.peek(player, item, qty, grade ? { grade } : { order: 'sale' }).price;
+        // (a piece that carries your mark fetches more: player/craftDepth.js)
+        return Grades.peek(player, item, qty, grade ? { grade } : { order: 'sale' }).price * CraftDepth.markMult(player, item, qty);
     },
 
     /** Effect multiplier of the `item` held: the best of it is what you wear, wield or use. */
@@ -535,6 +579,18 @@ export const Crafting = {
         return { sale: r.price, effect: r.effect, drawn: r.drawn };
     },
 
+    /** `qty` of `item` are about to be sold (call before the pack is decremented): marked pieces spread the maker's name. */
+    onSold(player, item, qty) {
+        const n = Math.min(Math.max(0, qty), CraftDepth.marked(player, item));
+        if (n > 0) {
+            const st = CraftDepth.state(player);
+            const gain = _r2(n * _num((Crafting.config().markSaleRenown), 0.05));
+            st.renown = _r2(st.renown + gain);
+            player.renown = _r2(_num(player.renown) + gain);
+        }
+        CraftDepth.trimMarks(player, item, qty);
+    },
+
     /** Use up `qty` of `item` (eaten, drunk, applied; the best first): returns its effect multiplier. */
     consume(player, item, qty = 1) {
         return Grades.take(player, item, qty, { order: 'best' }).effect;
@@ -542,6 +598,9 @@ export const Crafting = {
 
     /** Sell `qty` of `item` (a grade, or Common first): returns its price multiplier. */
     takeForSale(player, item, qty, grade = null) {
-        return Grades.take(player, item, qty, grade ? { grade } : { order: 'sale' }).price;
+        const mult = CraftDepth.markMult(player, item, qty);
+        const price = Grades.take(player, item, qty, grade ? { grade } : { order: 'sale' }).price;
+        CraftDepth.trimMarks(player, item, qty);
+        return price * mult;
     },
 };

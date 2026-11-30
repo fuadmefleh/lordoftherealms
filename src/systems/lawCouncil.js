@@ -37,6 +37,7 @@ import { Hex } from '../core/hex.js';
 import { Kingdom } from '../world/kingdom.js';
 import { Laws } from './laws.js';
 import { Illness } from './illness.js';
+import { Religion } from './religion.js';
 
 const _num = (v, d = 0) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
 const _obj = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : null);
@@ -160,8 +161,57 @@ export const LawCouncil = {
                 const ch = LawCouncil._weigh(world, k, towns, lawId, rule, trig(world, k, towns, rule, ctx), day);
                 if (ch) out.changes.push(ch);
             }
+            // The heresy law: a surging heresy brings the Holy Office, a faithless court tolerance
+            const hc = LawCouncil._heresy(world, k, day);
+            if (hc) out.changes.push(hc);
         }
         return out;
+    },
+
+    /** The AI's rule for the heresy law (data/laws.json ai.heresy), with defaults. */
+    heresyRule() {
+        const d = _obj(LawCouncil.config().heresy) || {};
+        return { enabled: d.enabled !== false, every: 7, surgeAt: 30, actDays: 20, courtsAt: 12, relentBelow: 8, clearDays: 120, pietyLow: 22, pietyBack: 35, toleranceDays: 60, minHoldDays: 180, ...d };
+    },
+
+    /**
+     * One realm's heresy law, weighed weekly. The strongest heresy surging
+     * past surgeAt for actDays: the Holy Office (the bishops' courts at
+     * courtsAt, from tolerance); a ruler's piety under pietyLow for
+     * toleranceDays with no heresy to speak of: tolerance; the Holy Office
+     * relents to the bishops' courts after clearDays below relentBelow. A law
+     * must have held minHoldDays. → the change or null.
+     */
+    _heresy(world, k, day) {
+        const R = LawCouncil.heresyRule();
+        if (!R.enabled || day % Math.max(1, Math.round(R.every)) !== 0) return null;
+        if (!k.religion || !Laws.law('heresy')) return null;
+        const h = Religion.strongestHeresy(k);
+        const strength = h ? _num(h.strength) : 0;
+        const piety = _num(k.religion.piety, 50);
+        const cur = Laws.value(world, k.id, 'heresy');
+        const m = LawCouncil.memory(k, 'heresy');
+        const held = day - _num(k.laws && k.laws.changed && k.laws.changed.heresy, -Infinity);
+        if (strength >= R.surgeAt) { if (m.since == null) m.since = day; } else m.since = null;
+        if (strength < R.relentBelow) { if (m.calm == null) m.calm = day; } else m.calm = null;
+        if (piety < R.pietyLow && strength < R.relentBelow) { if (m.low == null) m.low = day; } else if (piety >= R.pietyBack || strength >= R.relentBelow) m.low = null;
+        if (held < R.minHoldDays) return null;
+        const change = (to, why) => LawCouncil._changeHeresy(world, k, to, why, day);
+        if (m.since != null && day - m.since >= R.actDays && cur !== 'holy_office') return change('holy_office', 'danger');
+        if (strength >= R.courtsAt && cur === 'tolerance') return change('church_courts', 'danger');
+        if (m.low != null && day - m.low >= R.toleranceDays && cur !== 'tolerance') return change('tolerance', 'passed');
+        if (m.calm != null && day - m.calm >= R.clearDays && cur === 'holy_office') return change('church_courts', 'passed');
+        return null;
+    },
+
+    _changeHeresy(world, k, optionId, why, day) {
+        const r = Laws.proclaim(world, k, 'heresy', optionId, { why });
+        if (!r) return null;
+        const m = LawCouncil.memory(k, 'heresy');
+        m.since = null; m.low = null; m.calm = null;
+        const ruler = k.characterData && k.characterData.ruler;
+        LawCouncil._news(world, { key: `law:${k.id}:heresy:${optionId}:${day}`, kind: `law_heresy_${optionId}`, day, kingdomId: k.id, kingdom: k.name || null, ruler: (ruler && ruler.name) || null, place: null, near: null, q: null, r: null, law: 'heresy', to: optionId, why });
+        return { kingdomId: k.id, law: 'heresy', to: optionId, why };
     },
 
     /** One realm, one rule: act once the danger has stood, relent once it has long gone. → the change or null. */

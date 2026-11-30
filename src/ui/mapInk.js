@@ -56,6 +56,55 @@ export function inkText(ctx, text, x, y, size, color, halo) {
     ctx.restore();
 }
 
+// inkText's look, kept: the text inked once into a small canvas per (face, whole-pixel size, text,
+// colours, alignment, screen scale) and stamped at its exact size. The halo and shadow are slow to
+// raster (stroked paths, a blur), and a zoom glide asks for a new size every frame; stamped, a label
+// costs one drawImage. Falls back to inkText where the context cannot say its scale.
+const _baked = new Map();
+const _BAKED_MAX = 600;
+const _PX = /(\d+(?:\.\d+)?)px/;
+
+export function inkTextBaked(ctx, text, x, y, size, color, halo) {
+    let k = 0;
+    try {
+        const t = typeof ctx.getTransform === 'function' ? ctx.getTransform() : null;
+        if (t && Math.abs(t.b) < 1e-6 && Math.abs(t.c) < 1e-6 && Math.abs(t.a - t.d) < 1e-6) k = t.a;
+    } catch { k = 0; }
+    const m = _PX.exec(ctx.font || '');
+    if (!(k > 0) || !m || !(size > 0) || typeof document === 'undefined') return inkText(ctx, text, x, y, size, color, halo);
+    const qs = Math.max(6, Math.round(size));
+    const kq = Math.round(k * 4) / 4;
+    const align = ctx.textAlign || 'start', base = ctx.textBaseline || 'alphabetic';
+    const font = ctx.font.replace(_PX, `${qs}px`);
+    const key = `${font}|${align}|${base}|${color || ''}|${halo || ''}|${kq}|${text}`;
+    let e = _baked.get(key);
+    if (!e) {
+        // (measured at the bake size: the font is the baked one for the moment)
+        const keep = ctx.font;
+        ctx.font = font;
+        const tw = ctx.measureText(text).width;
+        ctx.font = keep;
+        const pad = Math.ceil(qs * 0.6) + 4;
+        const w = Math.ceil(tw + pad * 2), h = Math.ceil(qs * 1.6 + pad * 2);
+        const c = document.createElement('canvas');
+        c.width = Math.ceil(w * kq); c.height = Math.ceil(h * kq);
+        const g = c.getContext('2d');
+        if (!g) return inkText(ctx, text, x, y, size, color, halo);
+        g.scale(kq, kq);
+        g.font = font;
+        g.textAlign = align;
+        g.textBaseline = base;
+        const ax = align === 'left' || align === 'start' ? pad : align === 'right' || align === 'end' ? w - pad : w / 2;
+        const ay = h / 2;
+        inkText(g, text, ax, ay, qs, color, halo);
+        if (_baked.size >= _BAKED_MAX) _baked.clear();
+        e = { c, w, h, ax, ay };
+        _baked.set(key, e);
+    }
+    const s = size / qs;
+    ctx.drawImage(e.c, x - e.ax * s, y - e.ay * s, e.w * s, e.h * s);
+}
+
 /**
  * Text on a map, inked so it reads over any terrain. Returns the px size used.
  * opts: size, min (floor, default MIN_TEXT_PX), weight, family ('display'
@@ -70,7 +119,8 @@ export function drawMapText(ctx, text, x, y, opts = {}) {
     ctx.textAlign = opts.align || 'center';
     ctx.textBaseline = opts.baseline || 'middle';
     if (opts.alpha != null) ctx.globalAlpha *= opts.alpha;
-    inkText(ctx, String(text), x, y, size, opts.color || '#f4efe4', opts.halo);
+    if (opts.cache) inkTextBaked(ctx, String(text), x, y, size, opts.color || '#f4efe4', opts.halo);
+    else inkText(ctx, String(text), x, y, size, opts.color || '#f4efe4', opts.halo);
     ctx.restore();
     return size;
 }

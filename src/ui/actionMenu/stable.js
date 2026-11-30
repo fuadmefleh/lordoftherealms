@@ -63,6 +63,8 @@ Object.assign(ActionMenu, {
         html += rowList([
             { icon: '🐄', name: 'Livestock market', desc: 'Buy horses here for the stable (choose it as their place)', act: 'showLivestockMarket', args: [], side: '›' },
             { icon: '🐑', name: 'Your herds', desc: 'Move, feed and breed what you keep', act: 'showHerds', args: [], side: '›' },
+            { icon: '🐎', name: 'Your horses', desc: 'Blood, schooling, hooves; the race meets', act: 'showHorses', args: [], side: '›' },
+            { icon: '🌾', name: 'Husbandry', desc: 'Grass, young to come, herdsmen, the year\'s books', act: 'showHusbandry', args: [], side: '›' },
         ], 'Stock the yard');
         html += `<div style="margin-top:8px;"><button type="button" data-am-act="closePanel" style="${BTN_PLAIN}">Close</button></div></div>`;
         game.ui.showCustomPanel('🐴 Your Stable', html);

@@ -66,6 +66,7 @@ import './swimming.js';
 import './currents.js';
 import './animals.js';
 import './farmPlots.js';
+import './mineYards.js';
 import './cliffs.js';
 import './climbing.js';
 import './palms.js';

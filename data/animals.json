@@ -559,6 +559,8 @@
             "rows": {"up": 0, "left": 1, "down": 2, "right": 3},
             "anchor": [64,124],
             "drawTiles": 2.21,
+            "coatable": true,
+            "youngScale": 0.62,
             "scale": 1,
             "walkSpeed": 1,
             "fleeSpeed": 6.5,

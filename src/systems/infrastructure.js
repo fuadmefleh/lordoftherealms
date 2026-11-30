@@ -18,6 +18,7 @@ import { TravelModes } from '../core/travelModes.js';
 import { MoneySupply } from '../world/moneySupply.js';
 import { Utils } from '../core/utils.js';
 import { MountainBarriers } from '../world/mountainBarriers.js';
+import { Calamities } from '../world/calamities.js';
 
 
 /** Player-built works a road search may cross (Infrastructure._roadReach). */
@@ -683,7 +684,8 @@ export const Infrastructure = {
         // a cart's wheels in the river take longer)
         const pen = Infrastructure.getRiverPenalty(tile, player);
         if (pen > 0) days += C.riverFordDays * pen / Infrastructure.RIVER_CROSSING_PENALTY * (moded ? TravelModes.fordFactor(M.eff) : 1);
-        return days;
+        // Floods, bridges swept away, blizzards, smoke (world/calamities.js)
+        return days / Calamities.tileFactor(tile, day);
     },
 
     /** Open land's days per hex (data/travel.json hexDays.default): the crow-flies fallback. */

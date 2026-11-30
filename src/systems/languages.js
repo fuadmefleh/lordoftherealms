@@ -29,7 +29,8 @@
 // visit (rivalVisit, called by systems/rivalHouses.js).
 //
 // State: player.languages ({ lang: 0-100 }), player.nativeLanguage,
-// player.translator, player.langTalk; rival.languages. Tuned in
+// player.translator, player.langTalk, player.langDepth (languageDepth.js);
+// rival.languages. Tuned in
 // data/cultures.json (learning, translator, effects, rivals). No
 // randomness of its own (an interpreter on offer is a hash of the town and
 // the week); world and player passed in.
@@ -45,6 +46,8 @@ import { Utils } from '../core/utils.js';
 import { Townsfolk } from './townsfolk.js';
 import { TownJobs } from './townJobs.js';
 import { FarHire } from './farHire.js';
+// (the kinds of words, writing, dialects, the trade pidgin, hired tutors and primers: systems/languageDepth.js; they call back here, at run time only)
+import { LanguageDepth } from './languageDepth.js';
 
 const _num = (v, d = 0) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
 const _obj = (v) => (v && typeof v === 'object' && !Array.isArray(v) ? v : null);
@@ -106,6 +109,7 @@ export const Languages = {
         player.languages = native ? { [native]: 100 } : {};
         player.translator = null;
         player.langTalk = null;
+        LanguageDepth.reset(player);
         return native;
     },
 
@@ -144,26 +148,48 @@ export const Languages = {
      * What the player makes of `lang`: { value 0-100, level, via: 'self' |
      * 'kin' | 'translator' | null }. (No tongue: everything is understood.)
      */
-    comprehension(player, lang) {
+    comprehension(player, lang, opts = null) {
         // (no tongue here, or a character from before languages until Languages.ensure gives them theirs)
         if (!lang || !_obj(player && player.languages)) return { value: 100, level: Cultures.level(100), via: null };
-        const own = Languages.fluency(player, lang);
-        const kin = Cultures.understands(player && player.languages, lang);
+        let own = Languages.fluency(player, lang);
+        let kin = Cultures.understands(player && player.languages, lang);
         const tr = Languages.translatorIn(player, lang);
+        // (a realm's dialect is strange until you have lived in it: opts.world + opts.settlement | opts.q, opts.r)
+        if (opts && opts.world && Math.max(own, kin) > 0) {
+            const pen = LanguageDepth.dialectPenalty(player, opts.world, lang, opts.settlement ? { settlement: opts.settlement } : { q: opts.q, r: opts.r });
+            if (pen > 0) { own = Math.max(0, own - pen); kin = Math.max(0, kin - pen); }
+        }
         const value = Math.max(own, kin, tr);
         const via = value <= 0 ? null : tr >= value && tr > Math.max(own, kin) ? 'translator' : own >= kin ? 'self' : 'kin';
         return { value, level: Cultures.level(value), via };
     },
 
+    /** What the player makes of a market's talk: the local tongue's trade words, the pidgin of the quays, or the interpreter */
+    tradeComprehension(player, world, settlement) {
+        return LanguageDepth.tradeComprehension(player, world, settlement);
+    },
+
+    /** A slip for want of the words (a trade, an oath, a treaty clause): applied; returns { kind, text } or null */
+    mishap(player, world, kind, ctx = {}) { return LanguageDepth.mishap(player, world, kind, ctx); },
+    audienceSlip(player, world, kingdom, key) { return LanguageDepth.audienceSlip(player, world, kingdom, key); },
+    courtRespect(player, world, kingdom) { return LanguageDepth.courtRespect(player, world, kingdom); },
+    warmTalk(player, world, npc, mem, tile) { return LanguageDepth.warmTalk(player, world, npc, mem, tile); },
+    readBook(player, book) { return LanguageDepth.readBook(player, book); },
+    readShare(player, lang) { return LanguageDepth.readShare(player, lang); },
+    /** The world's tongues drift (conquered towns shift, villages borrow): once a month of days, with or without a player */
+    worldDay(world, out = null) { return LanguageDepth.worldDay(world, out); },
+
     /** The tongue spoken where the player stands, and what they make of it */
     here(player, world) {
         const lang = player ? Cultures.languageAt(world, player.q, player.r) : null;
-        return { lang, ...Languages.comprehension(player, lang) };
+        return { lang, ...Languages.comprehension(player, lang, { world, q: player && player.q, r: player && player.r }) };
     },
 
     /** The tongue of a settlement (its founding culture's) */
     settlementLanguage(world, settlement) {
         if (!settlement) return null;
+        // (a conquered town's speech may have shifted: languageDepth.js worldDay)
+        if (settlement.speaks && Cultures.language(settlement.speaks)) return settlement.speaks;
         const culture = settlement.culture || (world ? Cultures.cultureOf(world, settlement) : null);
         return Cultures.languageOfCulture(culture);
     },
@@ -176,7 +202,9 @@ export const Languages = {
         const lang = Languages.settlementLanguage(world, settlement);
         if (!lang) return 0;
         const T = _obj((Languages.cfg().effects || {}).trade) || {};
-        return _num(T[Languages.comprehension(player, lang).level.id], 0);
+        const c = Languages.tradeComprehension(player, world, settlement);
+        // (an interpreter of doubtful honesty shades the prices against you)
+        return _num(T[c.level.id], 0) + (c.via === 'translator' ? LanguageDepth.skim(player, world, settlement) : 0);
     },
 
     /** Can the player put their case to a lord of this realm? → { ok, reason } */
@@ -213,7 +241,7 @@ export const Languages = {
         if (!_obj(player.languages)) player.languages = {};
         const from = _num(player.languages[lang]);
         if (from >= 100) return null;
-        const to = Math.min(100, from + amount * Languages._pace(from));
+        const to = Math.min(100, from + amount * Languages._pace(from) * LanguageDepth.gainMult(player, lang));
         player.languages[lang] = Math.round(to * 100) / 100;
         const a = Cultures.level(from), b = Cultures.level(to);
         return { from, to, levelUp: a.id !== b.id ? b : null };
@@ -229,13 +257,14 @@ export const Languages = {
     },
 
     /** A conversation in `lang` (ui/npcDialog): a little learned, a few times a day */
-    noteTalk(player, world, lang) {
+    noteTalk(player, world, lang, cat = null) {
         if (!player || !lang || !_obj(player.languages)) return null;
         const L = Languages.learning();
         const day = _day(world);
         if (!_obj(player.langTalk) || player.langTalk.day !== day) player.langTalk = { day, n: 0 };
         if (player.langTalk.n >= _num(L.talkPerDay, 3)) return null;
         player.langTalk.n++;
+        if (cat) LanguageDepth.practice(player, lang, cat, _num((LanguageDepth.cfg().practice || {}).perHaggle, 0.8));
         const g = Languages._gain(player, lang, _num(L.talk, 0.6));
         return g && g.levelUp ? Languages._levelNotice(lang, g.levelUp) : null;
     },
@@ -249,6 +278,8 @@ export const Languages = {
         if (!player || !world) return out;
         Languages.ensure(player, world);
         const L = Languages.learning();
+        // (the market's pidgin, dialects, tutor, partner, children, the drift of tongues: languageDepth.js)
+        LanguageDepth.processDay(player, world, out);
         const { lang } = Languages.here(player, world);
         if (lang) {
             const damp = Languages.translatorIn(player, lang) > 0 ? _num(L.translatorDamp, 0.5) : 1;
@@ -327,9 +358,10 @@ export const Languages = {
         player.langTalk.lessons = _num(player.langTalk.lessons) + 1;
         const g = Languages._gain(player, lang, _num(T.gain, 5));
         const lv = g && g.levelUp ? Languages._levelNotice(lang, g.levelUp) : null;
+        const extra = LanguageDepth.lessonExtras(player, world, s, lang);
         return {
             success: true, spent: cost,
-            text: `A morning's lesson in ${Cultures.languageName(lang)}: ${Math.round(g ? g.to : Languages.fluency(player, lang))}/100.${lv ? ` ${lv.text}` : ''}`,
+            text: `A morning's lesson in ${Cultures.languageName(lang)}: ${Math.round(g ? g.to : Languages.fluency(player, lang))}/100.${extra}${lv ? ` ${lv.text}` : ''}`,
         };
     },
 
@@ -347,6 +379,11 @@ export const Languages = {
         const C = _obj((Languages.cfg().translator || {}).folk) || {};
         const own = Languages.settlementLanguage(world, s);
         if (own) out.add(own);
+        // (a town drifting under its masters, or a village on a big neighbour's doorstep: that share of its folk have the other tongue: languageDepth.js worldDay)
+        if (s && _obj(s.tongueMix)) {
+            const uid0 = `${folk.q},${folk.r}#${p.id}`;
+            for (const [l, v] of Object.entries(s.tongueMix)) if (_num(v) >= 10 && _hash(`${uid0}:mix:${l}`) % 100 < _num(v)) out.add(l);
+        }
         if (typeof p.tongue === 'string') out.add(p.tongue);
         if (Array.isArray(p.langs)) {
             for (const l of p.langs) if (typeof l === 'string') out.add(l);
@@ -400,6 +437,11 @@ export const Languages = {
      * → { name, tongues, hire, wage, fluency, town, folkUid?, home?, far?, days? } or null.
      */
     translatorOffer(player, world) {
+        const offer = Languages._offerRaw(player, world);
+        return offer ? LanguageDepth.shapeInterpreter(offer) : offer;
+    },
+
+    _offerRaw(player, world) {
         const t = world && world.getTile(player.q, player.r);
         const s = t && t.settlement;
         if (!s) return null;

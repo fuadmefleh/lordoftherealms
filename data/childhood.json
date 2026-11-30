@@ -1,0 +1,149 @@
+{
+    "_doc": "Growing up in the House (systems/childhood.js), over systems/upbringing.js (focus, tutors, dilemmas, coming of age), systems/heirPaths.js (squire, apprentice-to-a-guild, novice, scholar, abroad) and systems/heirAgency.js (fostering, betrothals). stages: infancy / childhood / youth / coming (the year of coming of age). aptitudes: what a child hangs around grows a feel for it: each month (tick) the child takes exposure from the places they spend time (the town's smithy, its church, its school, its stables, harbour, the court; the parent's own craft; a pet); a child's bent (a hash of the world seed and the child) is taken in at bentMult; a score of talentAt is a talent, giftedAt a gift. A talent speeds the matching lesson. lessons: one at a time; points a month into what the adult keeps: reading (child.literacy), arms (combat), trade (child.trades -> the heir's practised skills at succession), tongue (child.languages), manners (diplomacy), faith (faith). provider: who teaches (parent, tutor, school, master) and how well (quality) — a school and a master charge a fee into a REAL townsperson's purse. apprenticeship: a town master (TradeSkills.master, a real person) takes the child on indenture: a fee into the master's purse (masterShare) and the town's; a term; the trade's lessons run at the master's quality; broken early if the fee's board is unpaid. mishaps: a hash-rolled month event with choices; unanswered, the default is taken after expiry days. bonds: 0..100 with each sibling, the tutor, the master and the foster hosts; they grow with time together. ceremony: at 15 the House marks the coming of age; the choice sets seeds, a skill, a gift, and, where the child's aptitude suggests a path (suggest), may begin a formative path.",
+    "stages": [
+        { "id": "infancy", "name": "Infancy", "from": 0, "to": 5 },
+        { "id": "childhood", "name": "Childhood", "from": 6, "to": 10 },
+        { "id": "youth", "name": "Youth", "from": 11, "to": 14 },
+        { "id": "coming", "name": "Coming of age", "from": 15, "to": 99 }
+    ],
+    "tickDays": 30,
+    "aptitudes": {
+        "metalwork": { "name": "metalwork", "talent": "a feel for metal", "trade": "smithing", "path": "apprentice", "seeds": {}, "sources": ["smith"] },
+        "horses": { "name": "horsemanship", "talent": "a way with horses", "trade": null, "path": "squire", "seeds": { "brave": 0.2 }, "sources": ["stables", "mount"] },
+        "letters": { "name": "letters", "talent": "a quick head for letters", "trade": null, "path": "scholar", "seeds": { "scholar": 0.3 }, "sources": ["school", "library"] },
+        "faith": { "name": "faith", "talent": "a devout turn of mind", "trade": null, "path": "novice", "seeds": { "pious": 0.3 }, "sources": ["church", "faith"] },
+        "trade": { "name": "trade", "talent": "a head for a bargain", "trade": "trading", "path": "apprentice", "seeds": { "greedy": 0.1, "merchant_prince": 0.15 }, "sources": ["market", "port"] },
+        "arms": { "name": "arms", "talent": "a born fighter", "trade": null, "path": "squire", "seeds": { "brave": 0.3 }, "sources": ["yard", "guard"] },
+        "wild": { "name": "the wild", "talent": "at home in the wild", "trade": null, "path": "abroad", "seeds": { "wanderer": 0.3 }, "sources": ["pet", "road"] },
+        "court": { "name": "the court", "talent": "a courtier's tact", "trade": null, "path": "abroad", "seeds": { "cunning": 0.2 }, "sources": ["court", "guests"] }
+    },
+    "exposure": { "perTick": 1.2, "parentCraft": 0.8, "bentMult": 1.8, "talentAt": 10, "giftedAt": 24, "cap": 60, "decay": 0.97 },
+    "lessons": {
+        "reading": { "name": "Reading and writing", "icon": "📖", "aptitude": "letters", "unit": "literacy", "perTick": 3.5, "cap": 100 },
+        "arms": { "name": "Arms and the yard", "icon": "⚔️", "aptitude": "arms", "unit": "combat", "perTick": 0.12 },
+        "trade": { "name": "A trade", "icon": "🔨", "aptitude": "metalwork", "unit": "trade", "perTick": 1.6 },
+        "tongue": { "name": "A tongue", "icon": "🗣️", "aptitude": "court", "unit": "language", "perTick": 5, "cap": 70 },
+        "manners": { "name": "Courtly manners", "icon": "🎩", "aptitude": "court", "unit": "diplomacy", "perTick": 0.1 },
+        "faith": { "name": "Faith and the saints", "icon": "🕯️", "aptitude": "faith", "unit": "faith", "perTick": 0.08 }
+    },
+    "providers": {
+        "parent": { "name": "taught by the household", "quality": 0.6, "fee": 0 },
+        "tutor": { "name": "taught by the House's tutor", "quality": 1.0, "fee": 0 },
+        "school": { "name": "sent to the town school", "quality": 1.0, "feeYear": 4, "minAge": 6 },
+        "master": { "name": "taught by their master", "quality": 1.5, "fee": 0 }
+    },
+    "talentMult": 1.5,
+    "giftedMult": 2.0,
+    "apprenticeship": {
+        "minAge": 10,
+        "feeBase": 14,
+        "feePerLevel": 2,
+        "masterShare": 0.75,
+        "years": 3,
+        "boardYear": 4,
+        "trades": { "smithing": "metalwork", "trading": "trade" },
+        "tradeNames": { "smithing": "smith", "trading": "merchant", "carpentry": "carpenter", "tanning": "tanner", "brewing": "brewer" },
+        "xpPerTick": 1.6,
+        "masterBondPerTick": 2.5,
+        "finishSeeds": { "honest": 0.3 }
+    },
+    "nursing": {
+        "wetnurseFeeYear": 8,
+        "illnessChance": { "mother": 0.05, "wetnurse": 0.025 },
+        "bondMother": 3
+    },
+    "pilgrimage": {
+        "minAge": 11,
+        "fee": 10,
+        "days": 24,
+        "faithXp": 1.0,
+        "seeds": { "pious": 1.5 },
+        "mishapChance": 0.12,
+        "lateDays": 10,
+        "wiseSeeds": { "wanderer": 0.6 }
+    },
+    "bonds": {
+        "siblingPerTick": 1.5,
+        "tutorPerTick": 1.0,
+        "fosterPerTick": 1.2,
+        "closeAt": 60,
+        "rivalAt": -30,
+        "quarrelChance": 0.04,
+        "decayAway": 0.5,
+        "regardCap": 80
+    },
+    "mishaps": {
+        "chance": 0.22,
+        "expireDays": 20,
+        "illness": {
+            "title": "A fever takes {child}",
+            "text": "{child} lies burning in bed; the house holds its breath.",
+            "icon": "🤒",
+            "minAge": 0,
+            "choices": [
+                { "id": "physician", "label": "Send for a physician (fee)", "cost": 12, "payee": "town", "recover": 0.9, "seeds": {}, "default": false },
+                { "id": "herbs", "label": "Nurse {them} with your own herbs", "goods": { "herbs": 1 }, "recover": 0.75, "seeds": {} },
+                { "id": "pray", "label": "Pray and keep vigil", "recover": 0.6, "seeds": { "pious": 0.5 }, "bondBonus": 4 },
+                { "id": "wait", "label": "Leave it to God and the household", "recover": 0.5, "seeds": {}, "default": true }
+            ],
+            "deathChanceIfNot": 0.5
+        },
+        "runaway": {
+            "title": "{child} has run off",
+            "text": "{child}'s bed is empty at dawn. Neighbours say {they} left before light.",
+            "icon": "🏃",
+            "minAge": 8,
+            "choices": [
+                { "id": "search", "label": "Send men to search (fee)", "cost": 6, "payee": "town", "returnDays": 1, "seeds": {}, "bond": -1 },
+                { "id": "ask", "label": "Ask {sibling} where {they} might go", "returnDays": 3, "seeds": { "wanderer": 0.2 }, "bond": 3, "needsSibling": true },
+                { "id": "wait", "label": "Let {them} come home hungry", "returnDays": 4, "seeds": { "wanderer": 0.5 }, "bond": -2, "default": true }
+            ]
+        },
+        "mischief": {
+            "title": "{child}'s mischief",
+            "text": "{child} has broken a neighbour's window and let their hens out.",
+            "icon": "🧨",
+            "minAge": 5,
+            "choices": [
+                { "id": "pay", "label": "Pay the damages", "cost": 5, "payee": "neighbour", "seeds": { "honest": 0.4 }, "bond": 1 },
+                { "id": "punish", "label": "Punish {them} sharply", "seeds": { "honest": 0.3, "craven": 0.2 }, "bond": -4 },
+                { "id": "laugh", "label": "Laugh it off", "seeds": { "cunning": 0.3 }, "bond": 3, "default": true }
+            ]
+        },
+        "bullying": {
+            "title": "{child} is bullied",
+            "text": "Older boys have been waiting for {child} on the lane after lessons.",
+            "icon": "😠",
+            "minAge": 6,
+            "choices": [
+                { "id": "fight", "label": "Teach {them} to hit back", "seeds": { "brave": 0.6 }, "aptitude": { "arms": 4 }, "bond": 2 },
+                { "id": "complain", "label": "Complain to the other boys' families", "seeds": { "cunning": 0.2 }, "bond": 0, "regard": 2 },
+                { "id": "move", "label": "Keep {them} at home a while", "seeds": { "craven": 0.3 }, "bond": 3 },
+                { "id": "ignore", "label": "Say nothing; boys will be boys", "seeds": { "craven": 0.4 }, "bond": -3, "default": true }
+            ]
+        }
+    },
+    "ceremony": {
+        "age": 15,
+        "expireDays": 60,
+        "choices": {
+            "knighting": { "label": "A knighting: sword and spurs", "icon": "⚔️", "cost": 25, "payee": "town", "skills": { "combat": 1 }, "seeds": { "brave": 1.0 }, "needs": "arms", "bond": 2, "gift": "arms" },
+            "vows": { "label": "Taken to the altar for vows or blessing", "icon": "⛪", "cost": 8, "payee": "town", "stats": { "faith": 1 }, "seeds": { "pious": 1.0 }, "needs": "faith", "bond": 2 },
+            "guild": { "label": "Presented to the guildhall", "icon": "🔨", "cost": 15, "payee": "town", "skills": { "commerce": 1 }, "seeds": { "merchant_prince": 0.8 }, "needs": "trade", "bond": 2 },
+            "court": { "label": "Presented at a court", "icon": "👑", "cost": 20, "payee": "town", "skills": { "diplomacy": 1 }, "seeds": { "cunning": 0.8 }, "needs": "court", "bond": 1 },
+            "wander": { "label": "Sent out into the world with a purse", "icon": "🧭", "cost": 12, "payee": "town", "skills": { "stealth": 1 }, "seeds": { "wanderer": 1.0 }, "needs": "wild", "bond": 0 },
+            "quiet": { "label": "A quiet family supper", "icon": "🍲", "cost": 0, "seeds": {}, "bond": 3, "default": true }
+        }
+    },
+    "lines": {
+        "stage": "{child} is now in {stage}.",
+        "talent": "{child} shows {talent}.",
+        "gift": "{child}'s {name} is a gift.",
+        "apprenticed": "{child} is bound to {master} as {trade} apprentice, for {years} years.",
+        "apprenticeEnd": "{child}'s indenture to {master} is done.",
+        "pilgrim": "{child} sets out on a pilgrimage.",
+        "pilgrimHome": "{child} comes home from the shrine, changed.",
+        "bondClose": "{child} and {other} have grown close.",
+        "bondQuarrel": "{child} and {other} have fallen out."
+    }
+}

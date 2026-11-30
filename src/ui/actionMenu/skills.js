@@ -10,6 +10,8 @@ import { DevotionPanel } from './devotion.js';
 import { WildTaskRunner } from '../mapTasks/wildTasks.js';
 import { FoodSkills } from '../../systems/foodSkills.js';
 import { FishingRods } from '../../player/fishingRods.js';
+import { NatureLore } from '../../player/natureLore.js';
+import { InnerMap as FishMap } from '../../world/innerMap.js';
 import { PracticeSkills } from '../../systems/practiceSkills.js';
 import { PerformTasks } from '../mapTasks/performTasks.js';
 import { SocialSkills } from '../../systems/socialSkills.js';
@@ -447,8 +449,18 @@ Object.assign(ActionMenu, {
 
         // The fish by depth and rarity: data/skillPacks/food.json (skills.fishing.catches);
         // a float cast far out from the bank fishes one band deeper (player/fishingRods.js castDepth)
-        const rollFish = (depth, cast) => FoodSkills.rollFish(player, FishingRods.castDepth(player, depth, cast && cast.offshore), Math.random, luckStat)
-            || { name: 'seaweed', label: 'Seaweed', icon: '🌿', value: 1, rarity: 'junk', color: '#666', fight: 0 };
+        // The water has its say (world/ecology.js, player/natureLore.js): its stock, the season's run, the hour,
+        // the bait (one from the pack for the outing), the weight of the fish; a heavy one is a trophy
+        const bait = NatureLore.chooseBait(player);
+        let baitUsed = false;
+        const rollFish = (depth, cast) => {
+            if (bait && !baitUsed) baitUsed = NatureLore.useBait(player, bait);
+            const fish = NatureLore.fishCast(game.world, tile, player, () => FoodSkills.rollFish(player, FishingRods.castDepth(player, depth, cast && cast.offshore), Math.random, luckStat), {
+                hour: WildTaskRunner.inWorld(game) ? FishMap.timeOfDay : null, bait: baitUsed ? bait : null, gear: netBonus > 0 ? 'net' : 'rod',
+            });
+            if (fish && fish.learned) game.ui.showNotification('📖 Nature Journal', fish.learned, 'info');
+            return fish || { name: 'seaweed', label: 'Seaweed', icon: '🌿', value: 1, rarity: 'junk', color: '#666', fight: 0 };
+        };
         // A rod broken in the day's casting, told
         const brokeNote = (tally) => {
             const broke = (tally && tally.broke) || [];

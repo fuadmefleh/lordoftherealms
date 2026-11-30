@@ -10,6 +10,7 @@ import { Concessions } from '../../systems/concessions.js';
 import { Throne } from '../../systems/throne.js';
 import { BTN_GOLD, BTN_PLAIN, BTN_DIM, BTN_RED, CARD, lede, bullets, chips, purse, sectionHead } from './uiKit.js';
 import { Utils } from '../../core/utils.js';
+import { mineworksHtml, mineAct } from './mineworksPanel.js';
 
 const NOTE = 'font-size: 11px; color: var(--text-secondary);';
 
@@ -133,6 +134,8 @@ export function hinterlandHtml(game, tile) {
     html += sectionHead('Your leases');
     if (!mine.length) html += `<div style="${NOTE}">You hold no mining leases.</div>`;
     for (const row of mine) html += leaseCard(game, row);
+    // Opening a works on a held site, its levels, crew and supplies (ui/actionMenu/mineworksPanel.js)
+    html += mineworksHtml(game, tile);
 
     // A realm the player rules may revoke the houses' leases
     const ruled = Throne.ruledKingdom(player, world);
@@ -182,7 +185,8 @@ Object.assign(ActionMenu, {
         const { player, world } = game;
         const tile = world.getTile(player.q, player.r);
         let res = null;
-        switch (op) {
+        if (typeof op === 'string' && op.startsWith('mw:')) res = mineAct(game, op.slice(3), a, b);
+        else switch (op) {
             case 'petition': res = Concessions.petition(player, world, a, b || null); break;
             case 'bid': res = Concessions.bid(player, world, a, b); break;
             case 'rate': res = Concessions.setRate(player, world, a, b); break;
@@ -192,6 +196,7 @@ Object.assign(ActionMenu, {
             case 'prospect': res = Concessions.prospect(player, world, tile); break;
             default: return;
         }
+        if (typeof op === 'string' && op.startsWith('mw:') && !res) return;
         if (res) {
             const text = res.success ? (res.spent != null ? `Done: −${Utils.formatGold(res.spent)} gold.` : 'Done.') : (res.reason || 'Not possible.');
             game.ui.showNotification('⛏️ Hinterland', text, res.success ? 'success' : 'error');

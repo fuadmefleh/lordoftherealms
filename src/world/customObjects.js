@@ -62,6 +62,7 @@ import { ShipHulls } from './shipHulls.js';
 import { loadSheetInto } from '../core/customSheets.js';
 import { TownProps } from './townProps.js';
 import { GraveArt } from './graveArt.js';
+import { MineYardArt } from './mineYardArt.js';
 import { TownWalls } from './townWalls.js';
 
 // id → full definition (includes sheetName, sheetPath, tileW/H merged in)
@@ -222,6 +223,8 @@ export const CustomObjects = {
                 for (const obj of TownProps.defs()) registerObj(obj);
                 // Grave markers, tombs, the crypt, the rail, ossuary and bone mill (world/graveArt.js)
                 for (const obj of GraveArt.defs()) registerObj(obj);
+                // The yard of a works of yours: headframe, shed, spoil, stone (world/mineYardArt.js)
+                for (const obj of MineYardArt.defs()) registerObj(obj);
                 // A town's walls: palisade and stone pieces, its towers (world/townWalls.js)
                 for (const obj of TownWalls.defs()) registerObj(obj);
                 // The LPC ships, as the artist composed them (world/shipHulls.js)

@@ -87,8 +87,8 @@ export function kv(label, value) {
 }
 
 /** A collapsed "summary ▸" that opens to its body (long lists nobody needs open). */
-export function more(summary, bodyHtml) {
-    return bodyHtml ? `<details class="pk-more"><summary>${summary}</summary>${bodyHtml}</details>` : '';
+export function more(summary, bodyHtml, open = false) {
+    return bodyHtml ? `<details class="pk-more"${open ? ' open' : ''}><summary>${summary}</summary>${bodyHtml}</details>` : '';
 }
 
 export const CARD = 'background: linear-gradient(180deg, rgba(255,255,255,0.035), rgba(255,255,255,0.015)); border: 1px solid rgba(245,197,66,0.12); border-radius: 8px; padding: 9px 12px; margin: 8px 0;';

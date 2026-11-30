@@ -74,6 +74,7 @@ import { Containers } from './containers.js';
 import { SocialSkills } from './socialSkills.js';
 import { TownTrade } from './townTrade.js';
 import { AnimalCompanions } from './animalCompanions.js';
+import { PetLife } from './petLife.js';
 import { Ledger } from './ledger.js';
 import { Utils } from '../core/utils.js';
 // (a public death cows the town's thieves for a while: systems/executions.js deterrence)
@@ -673,7 +674,9 @@ export const NpcTheft = {
         if (!n || !thief) return 0;
         if (thief.pid != null && s.folk && thief.kind !== 'agent') {
             const p = Townsfolk.get(s.folk, thief.pid);
-            if (p) { p.purse = Townsfolk.purse(s.folk, p, world) + n; return n; }
+            // (one who has gone away — migrated, sent off — has no purse the census counts: their coin went with them,
+            // so a fence's pay to them would vanish; it falls through to the town's purse instead)
+            if (p && (!p.away || p.away.temple || p.away.far)) { p.purse = Townsfolk.purse(s.folk, p, world) + n; return n; }
         }
         if (thief.kind === 'outlaw' && player) {
             const lair = thief.lairId != null ? OutlawLairs.find(player, thief.lairId) : null;
@@ -695,7 +698,7 @@ export const NpcTheft = {
         if (!n || !thief) return 0;
         if (thief.pid != null && s.folk && thief.kind !== 'agent') {
             const p = Townsfolk.get(s.folk, thief.pid);
-            if (p) { const got = Math.min(n, Math.max(0, _num(p.purse))); p.purse = _num(p.purse) - got; return got; }
+            if (p && (!p.away || p.away.temple || p.away.far)) { const got = Math.min(n, Math.max(0, _num(p.purse))); p.purse = _num(p.purse) - got; return got; }
         }
         if (thief.kind === 'outlaw' && player) {
             const lair = thief.lairId != null ? OutlawLairs.find(player, thief.lairId) : null;
@@ -935,7 +938,7 @@ export const NpcTheft = {
             const b = player && _obj(player.theftBook);
             if (b && b.waryUntil != null && _num(day) <= b.waryUntil) a += _num(A.wary, 0.2);
             // A dog at your heel barks at a stranger's hand (systems/animalCompanions.js)
-            a += AnimalCompanions.theftWarning(player);
+            a += Math.max(AnimalCompanions.theftWarning(player), PetLife.guardWarning(player, null, `house:${player.q},${player.r}`));
             return _clamp(a, 0, _num(A.max, 0.85));
         }
         const role = mark && (mark._person ? mark._person.role : (mark.role || mark.type));
@@ -1071,7 +1074,7 @@ export const NpcTheft = {
             out.text = res.noticed ? `You feel a hand at your purse — ${thief.name}!` : '';
             // ...a dog at your heel gave the warning (systems/animalCompanions.js theftWarning)
             const dog = res.noticed ? AnimalCompanions.theftWarner(player, world) : null;
-            if (dog) out.text = `${AnimalCompanions.line('warnedThief', { name: dog.name })} ${out.text}`;
+            if (dog) { out.text = `${AnimalCompanions.line('warnedThief', { name: dog.name })} ${out.text}`; PetLife.noteBark(player, world); }
             return out;
         }
         const shareC = _num(P.coinShare[0], 0.15) + _frac(`${key}|coin`) * (_num(P.coinShare[1], 0.45) - _num(P.coinShare[0], 0.15));

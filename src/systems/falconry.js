@@ -121,6 +121,7 @@ export const Falconry = {
         const cfg = Falconry.config();
         if (!hawk) return { ok: false, reason: 'You have no hawk with you' };
         if (hawk.raked) return { ok: false, reason: `${hawk.name} is off in a tree` };
+        if (hawk.moult && _day(world) < _num(hawk.moult.until)) return { ok: false, reason: `${hawk.name} is moulting and will not fly` };
         if (o.onFist === false) return { ok: false, reason: `${hawk.name} is not on your fist` };
         if (o.why) return { ok: false, reason: o.why };
         if (!beast || beast.state === 'dead') return { ok: false, reason: 'Nothing there to fly at' };
@@ -153,6 +154,9 @@ export const Falconry = {
         p *= Falconry.weatherMult(o.weather, o);
         p *= Math.min(1, AnimalCompanions.fitness(hawk, world) / 0.75);
         if (_num(hawk.hunger, 80) > cfg.satedAbove) p *= cfg.satedMult;
+        // (a practised falconer's hand: systems/petLife.js)
+        const F = (DataLoader.get && DataLoader.get('petLife') || {}).falcon || {};
+        p += Math.floor(_num(player && player.petLife && player.petLife.falconer) / Math.max(1, _num(F.falconerPerLevel, 8))) * _num(F.chancePerLevel, 0.015);
         return _clamp(p, cfg.minChance, cfg.maxChance);
     },
 

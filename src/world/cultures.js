@@ -61,7 +61,13 @@ export const Cultures = {
     },
 
     language(id) {
-        return (id && Cultures.languages()[id]) || null;
+        if (!id) return null;
+        const own = Cultures.languages()[id];
+        if (own) return own;
+        // (the trade pidgin of the ports belongs to no culture: data/languageDepth.json lingua)
+        const g = DataLoader._gamedata;
+        const L = g && _obj(g.languageDepth) && _obj(g.languageDepth.lingua);
+        return L && L.id === id ? L : null;
     },
 
     languageName(id) {
@@ -165,7 +171,8 @@ export const Cultures = {
     languageAt(world, q, r) {
         const t = world && typeof world.getTile === 'function' ? world.getTile(q, r) : null;
         if (!t) return null;
-        if (t.settlement) return Cultures.languageOfCulture(Cultures.cultureOf(world, t.settlement));
+        // (a conquered town's speech may have shifted: systems/languageDepth.js worldDay)
+        if (t.settlement) return t.settlement.speaks && Cultures.language(t.settlement.speaks) ? t.settlement.speaks : Cultures.languageOfCulture(Cultures.cultureOf(world, t.settlement));
         if (t.kingdom && typeof world.getKingdom === 'function') {
             const k = world.getKingdom(t.kingdom);
             if (k && k.isAlive !== false) return Cultures.languageOfCulture(k.culture);

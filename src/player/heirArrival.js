@@ -32,6 +32,9 @@ import { SettlementMarket } from '../world/settlementMarket.js';
 import { Household } from './household.js';
 import { Trading } from './playerEconomy.js';
 import { Passage } from '../systems/passage.js';
+import { Crafting } from './crafting.js';
+import { CraftDepth } from './craftDepth.js';
+import { CraftWorks } from './craftWorks.js';
 
 const _num = (v, d = 0) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
 
@@ -197,6 +200,10 @@ export const HeirArrival = {
         const C = HeirArrival.config();
         // A passage the late ruler was taking ends with them (systems/passage.js)
         if (player && world) Passage.onSuccession(player, world);
+        // The craft the House handed down: some recipes, the fittings of workshops still held, tools a little rusted
+        if (player) {
+            try { CraftDepth.inherit(player, Crafting.recipes(), ctx.child, station => CraftWorks.ownsAnyWorkshop(player, station)); } catch (e) { /* no craft record */ }
+        }
         if (!C.enabled || !player || !world || typeof world.getTile !== 'function') return null;
         // Aboard ship, in a delve, in a cell or in service: the heir takes over where they are
         const fixed = !!(player.boardedShip || player.jailState || player.indenturedServitude

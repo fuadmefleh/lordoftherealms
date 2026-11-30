@@ -531,6 +531,8 @@ export const Trading = {
                 if (gid !== 'common') MarketGrades.add(settlement, goodId, n, gid, world ? world.day : 0, avail);
             }
         }
+        // (pieces that bore your mark carry your name to the buyer: renown, player/craftDepth.js)
+        Crafting.onSold(player, goodId, quantity);
         player.inventory[goodId] -= quantity;
         player.gold += totalEarned;
         if (settlement) Economy.drawTown(settlement, totalEarned + duty.duty + Trading._guildToll(player, settlement, goodId, totalEarned));

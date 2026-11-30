@@ -78,7 +78,7 @@ export const AnimalsPanel = {
         let html = '<div style="font-size:12px;">';
         if (msg) html += `<div style="margin-bottom:6px; color:${msg.ok ? '#8fd18a' : '#f0b4a2'};">${esc(msg.text)}</div>`;
         html += lede('The animals that are yours: fed from your packs (or bought scraps in town), they grow closer to you by the day — and older. A year is 120 days.');
-        html += `<div style="margin:4px 0 8px;">${_btn('🚶 Who Walks With You', 'whoWalks', '', '', BTN_GOLD, 'Choose who goes about the streets with you and who waits')}</div>`;
+        html += `<div style="margin:4px 0 8px;">${_btn('🚶 Who Walks With You', 'whoWalks', '', '', BTN_GOLD, 'Choose who goes about the streets with you and who waits')}${_btn('🐕 Temper, Ailments, Litters', 'pets', '', '', BTN_DARK, 'Temperaments, tending the sick, litters, grief, the hawk\'s manning')}</div>`;
         if (!list.length) {
             html += card(`<div style="${NOTE}">You have no animals. A town's Livestock Market sells pups, kittens and (in the bigger towns) a falconer's hawk; a stable or the market a horse to ride. Now and then a stray dog noses about a town's streets: feed it and it may follow you home.</div>`);
         }
@@ -168,6 +168,7 @@ export const AnimalsPanel = {
         switch (op) {
             case 'whoWalks': AnimalsPanel.showWhoWalks(game); return;
             case 'animals': AnimalsPanel.show(game); return;
+            case 'pets': ActionMenu.showPets(game); return;
             case 'pet': res = AnimalCompanions.pet(player, id, world); break;
             case 'feed': res = AnimalCompanions.feed(player, id, null, world); break;
             case 'keep': res = AnimalCompanions.keepAt(player, id, arg || null); break;

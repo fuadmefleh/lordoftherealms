@@ -504,7 +504,7 @@ export const ProfaneCrimes = {
         R.taken += 1;
         t.kingdom.religion.piety = _clamp(_num(t.kingdom.religion.piety, 50) + _num(S.piety), 0, 100);
         const id = `rl${++st.seq}`;
-        const relic = { id, name: ProfaneCrimes._relicName(world, `${s.q},${s.r}|${R.taken}`), faithId: t.faithId, fake: false, from: `the temple of ${s.name}`, day: _day(world) };
+        const relic = { id, name: ProfaneCrimes._relicName(world, `${s.q},${s.r}|${R.taken}`), faithId: t.faithId, fake: false, from: `the temple of ${s.name}`, day: _day(world), hot: true, provenance: [{ day: _day(world), text: `Lifted from the reliquary of the temple of ${s.name}.` }] };
         st.relics.push(relic);
         st.stats.relicsStolen++;
         player.karma = _num(player.karma) - 4;
@@ -531,7 +531,7 @@ export const ProfaneCrimes = {
         _payHere(world, s, player.q, player.r, gold);
         const st = ProfaneCrimes.state(player);
         const id = `rl${++st.seq}`;
-        const relic = { id, name: ProfaneCrimes._relicName(world, `fake|${id}|${_day(world)}`, true), faithId: null, fake: true, quality: ProfaneCrimes.fakeQuality(player), from: 'your own hands', day: _day(world) };
+        const relic = { id, name: ProfaneCrimes._relicName(world, `fake|${id}|${_day(world)}`, true), faithId: null, fake: true, quality: ProfaneCrimes.fakeQuality(player), from: 'your own hands', day: _day(world), provenance: [{ day: _day(world), text: 'Made up from charnel bones and a gilt box, with a story.' }] };
         st.relics.push(relic);
         st.stats.fakesMade++;
         player.karma = _num(player.karma) - 2;

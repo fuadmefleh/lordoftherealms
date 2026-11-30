@@ -1,0 +1,209 @@
+{
+    "_doc": "Contests beyond the lists and the pit (systems/contests.js). A town holds them on its festival days (a fair, or the first day of a season: world/pitRing.js nightOf) and a board game is always to be had in a tavern. Each contest: an entry fee, a prize pool made of the entry fees plus what the host (the town's purse, or the lord's treasury) puts up, and a short resolution of three rounds. In each round the field draws a situation (wind, a wily rival, a slick sod) and you pick one of three tactics: your stat steadies the hand, the tactic that answers the situation lifts you, the one that does not costs you, and a risky one swings both ways. Placings are paid 55/30/15 from the pool; the locals' fees come out of their own purses and their winnings go into them. Rival champions are named and keep the record: beat one and he trains and returns. stats: strength, stamina, charisma, intelligence, luck, combat, music, cooking, brewing, farming.",
+    "config": {
+        "placeShares": [0.55, 0.3, 0.15],
+        "apCost": 1,
+        "dayCapEntries": 2,
+        "entrants": [4, 6],
+        "localSkill": [0.28, 0.62],
+        "noise": 0.12,
+        "statBase": 0.22,
+        "statPer": 0.055,
+        "good": 0.17,
+        "bad": 0.1,
+        "townMult": { "village": 0.6, "town": 1, "city": 1.5, "capital": 2 },
+        "townFarmMult": { "village": 1.2, "town": 1, "city": 0.8, "capital": 0.6 },
+        "renown": { "win": 2.5, "place": 1, "champion": 3, "rivalBeaten": 2 },
+        "rival": { "skill": [0.58, 0.72], "trainOnLoss": 0.045, "growOnWin": 0.03, "maxSkill": 0.95, "chance": 0.5, "returnDays": 120 },
+        "fatigue": 4,
+        "ladder": {
+            "tafl": [
+                { "id": "pilgrim", "name": "a stranded pilgrim", "skill": 0.34, "stake": 2 },
+                { "id": "merchant", "name": "a cautious merchant", "skill": 0.45, "stake": 5 },
+                { "id": "scholar", "name": "a scholar of the game", "skill": 0.58, "stake": 10 },
+                { "id": "lord", "name": "a hall's champion", "skill": 0.72, "stake": 20 },
+                { "id": "master", "name": "a master of the board", "skill": 0.86, "stake": 40 }
+            ],
+            "merels": [
+                { "id": "child", "name": "a sharp child", "skill": 0.32, "stake": 1 },
+                { "id": "ploughman", "name": "an old ploughman", "skill": 0.46, "stake": 3 },
+                { "id": "clerk", "name": "a town clerk", "skill": 0.6, "stake": 8 },
+                { "id": "grandmaster", "name": "a travelling grandmaster", "skill": 0.78, "stake": 18 }
+            ],
+            "winsToRise": 2
+        },
+        "names": {
+            "first": ["Osric", "Brann", "Wulf", "Hild", "Gerda", "Tobias", "Marek", "Ilse", "Corin", "Dagny", "Roald", "Petra", "Ansel", "Sigrun", "Valen"],
+            "last": ["the Red", "Ironarm", "of the Marsh", "Longbow", "the Younger", "Stonehand", "Quickfoot", "the Hale", "Barleycorn", "Swiftwater"]
+        }
+    },
+    "contests": {
+        "wrestling": {
+            "name": "Wrestling Bouts", "icon": "🤼", "fee": 4, "host": "town", "hostPurse": 30, "festival": ["feast", "fair"], "stat": ["strength", "stamina"], "statMix": [0.6, 0.4], "minRank": "village",
+            "intro": "A ring of trodden turf, bare arms and a barrel-chested champion with his sleeves rolled.",
+            "rounds": ["The first fall", "The second fall", "The deciding fall"],
+            "situations": [
+                { "tag": "rush", "text": "Your man charges low, trying to bowl you over." },
+                { "tag": "wary", "text": "He circles, hands out, in no hurry at all." },
+                { "tag": "heavy", "text": "He is half again your weight and knows it." }
+            ],
+            "choices": [
+                { "id": "sidestep", "label": "Sidestep and trip him", "good": ["rush"], "bad": ["wary"], "risk": 0.08 },
+                { "id": "lock", "label": "Close and lock the arms", "good": ["wary"], "bad": ["heavy"], "risk": 0.08 },
+                { "id": "sink", "label": "Sink your weight and wear him down", "good": ["heavy"], "bad": ["rush"], "risk": 0.12 }
+            ]
+        },
+        "archery": {
+            "name": "The Archery Butts", "icon": "🏹", "fee": 5, "host": "town", "hostPurse": 36, "festival": ["feast", "fair"], "stat": ["combat", "luck"], "statMix": [0.8, 0.2], "minRank": "village", "season": ["Spring", "Summer", "Autumn"],
+            "intro": "Straw butts at eighty paces, a bright ribbon on the target and the town's bowmen in a row.",
+            "rounds": ["The first end", "The second end", "The final end"],
+            "situations": [
+                { "tag": "gusty", "text": "A gusting cross-wind pulls at the flags." },
+                { "tag": "still", "text": "The air is dead calm and the sun in your eyes." },
+                { "tag": "far", "text": "The marshal moves the butts back another twenty paces." }
+            ],
+            "choices": [
+                { "id": "allow", "label": "Hold off for the wind", "good": ["gusty"], "bad": ["still"], "risk": 0.07 },
+                { "id": "steady", "label": "Draw slow and loose on the breath", "good": ["still"], "bad": ["far"], "risk": 0.06 },
+                { "id": "full", "label": "Haul to the ear for the distance", "good": ["far"], "bad": ["gusty"], "risk": 0.14 }
+            ]
+        },
+        "popinjay": {
+            "name": "Shooting at the Popinjay", "icon": "🦜", "fee": 5, "host": "town", "hostPurse": 32, "festival": ["fair", "feast"], "stat": ["combat", "intelligence"], "statMix": [0.7, 0.3], "minRank": "town", "season": ["Spring", "Summer"],
+            "intro": "A wooden bird on a pole above the church-tower, and a crown for whoever brings it down.",
+            "rounds": ["The first flight", "The second flight", "The last bolt"],
+            "situations": [
+                { "tag": "high", "text": "The bird is hoisted to the very top of the pole." },
+                { "tag": "swaying", "text": "A breeze sets the pole swaying." },
+                { "tag": "crowd", "text": "The crowd presses close and the noise is deafening." }
+            ],
+            "choices": [
+                { "id": "lob", "label": "Loft the shot high", "good": ["high"], "bad": ["swaying"], "risk": 0.1 },
+                { "id": "time", "label": "Wait for the sway and loose", "good": ["swaying"], "bad": ["crowd"], "risk": 0.08 },
+                { "id": "shut", "label": "Shut out the noise and take your time", "good": ["crowd"], "bad": ["high"], "risk": 0.07 }
+            ]
+        },
+        "race": {
+            "name": "The Foot Race", "icon": "🏃", "fee": 3, "host": "town", "hostPurse": 24, "festival": ["fair", "feast"], "stat": ["stamina", "strength"], "statMix": [0.7, 0.3], "minRank": "village",
+            "intro": "From the market cross, round the green, up the High Street and back: the whole town lines the route.",
+            "rounds": ["The start", "The long middle", "The run-in"],
+            "situations": [
+                { "tag": "fast", "text": "They break at a flat sprint, elbows out." },
+                { "tag": "hill", "text": "The route climbs the High Street, steep and cobbled." },
+                { "tag": "tired", "text": "Legs are burning; the leaders are fading." }
+            ],
+            "choices": [
+                { "id": "match", "label": "Stay on the leaders' shoulders", "good": ["fast"], "bad": ["tired"], "risk": 0.1 },
+                { "id": "pace", "label": "Hold an even pace", "good": ["hill"], "bad": ["fast"], "risk": 0.05 },
+                { "id": "kick", "label": "Save it and kick for the line", "good": ["tired"], "bad": ["hill"], "risk": 0.14 }
+            ]
+        },
+        "stone": {
+            "name": "Lifting the Stones", "icon": "🪨", "fee": 4, "host": "town", "hostPurse": 26, "festival": ["feast", "fair"], "stat": ["strength", "stamina"], "statMix": [0.85, 0.15], "minRank": "village",
+            "intro": "Rounded stones of rising weight laid in a row, and the village's strongest men stripped to the waist.",
+            "rounds": ["The light stone", "The heavy stone", "The great stone"],
+            "situations": [
+                { "tag": "slick", "text": "The stone is slick with rain." },
+                { "tag": "huge", "text": "The great stone is bigger than a man's chest." },
+                { "tag": "cold", "text": "Your hands are cold and your back stiff." }
+            ],
+            "choices": [
+                { "id": "bearhug", "label": "Bear-hug it to your chest", "good": ["huge"], "bad": ["slick"], "risk": 0.1 },
+                { "id": "rock", "label": "Rock it and heave it up in one", "good": ["slick"], "bad": ["cold"], "risk": 0.12 },
+                { "id": "warm", "label": "Chalk your hands and lift smooth", "good": ["cold"], "bad": ["huge"], "risk": 0.05 }
+            ]
+        },
+        "cooking": {
+            "name": "The Cooks' Contest", "icon": "🍲", "fee": 4, "host": "town", "hostPurse": 28, "festival": ["feast", "fair"], "stat": ["cooking", "intelligence"], "statMix": [0.6, 0.4], "minRank": "village",
+            "bring": { "meat_pie": 1 },
+            "intro": "Trestles in the market, a row of pots and pies and three stern judges with spoons.",
+            "rounds": ["The dish", "The seasoning", "The presentation"],
+            "situations": [
+                { "tag": "plain", "text": "The judges favour honest plain fare this year." },
+                { "tag": "rich", "text": "The reeve's wife wants something rich and spiced." },
+                { "tag": "pretty", "text": "A lady judge eats first with her eyes." }
+            ],
+            "choices": [
+                { "id": "simple", "label": "Keep it simple and well made", "good": ["plain"], "bad": ["rich"], "risk": 0.05 },
+                { "id": "spice", "label": "A heavy hand with the spice", "good": ["rich"], "bad": ["pretty"], "risk": 0.12 },
+                { "id": "dress", "label": "Dress the dish to catch the eye", "good": ["pretty"], "bad": ["plain"], "risk": 0.08 }
+            ]
+        },
+        "brewing": {
+            "name": "The Brewers' Tasting", "icon": "🍺", "fee": 5, "host": "town", "hostPurse": 30, "festival": ["feast", "fair"], "stat": ["brewing", "intelligence"], "statMix": [0.6, 0.4], "minRank": "village",
+            "bring": { "beer": 1 },
+            "intro": "Casks on trestles, a row of tasters in leather aprons and the aleconner with his breeches to sit in.",
+            "rounds": ["The nose", "The body", "The finish"],
+            "situations": [
+                { "tag": "thin", "text": "The first taster likes a clean, light ale." },
+                { "tag": "strong", "text": "The second likes strength and a hop-bitter bite." },
+                { "tag": "sweet", "text": "The last has a sweet tooth and a long memory." }
+            ],
+            "choices": [
+                { "id": "clean", "label": "Show off its clarity", "good": ["thin"], "bad": ["strong"], "risk": 0.05 },
+                { "id": "bitter", "label": "Talk up the hops and strength", "good": ["strong"], "bad": ["sweet"], "risk": 0.1 },
+                { "id": "honey", "label": "Offer the honeyed round", "good": ["sweet"], "bad": ["thin"], "risk": 0.08 }
+            ]
+        },
+        "harvest": {
+            "name": "The Harvest Contest", "icon": "🌾", "fee": 3, "host": "town", "hostPurse": 22, "festival": ["feast", "fair"], "stat": ["farming", "stamina"], "statMix": [0.6, 0.4], "minRank": "village", "season": ["Autumn", "Summer"], "farm": true,
+            "intro": "Reapers in a row at the lord's field, a sheaf-binding and the best loaf of the new grain to follow.",
+            "rounds": ["The cutting", "The binding", "The gleaning"],
+            "situations": [
+                { "tag": "ripe", "text": "The wheat is heavy and ready." },
+                { "tag": "wet", "text": "A damp morning, the stalks bending." },
+                { "tag": "race", "text": "The next reaper is half a row ahead." }
+            ],
+            "choices": [
+                { "id": "sweep", "label": "Long sweeps of the sickle", "good": ["ripe"], "bad": ["wet"], "risk": 0.07 },
+                { "id": "gather", "label": "Gather close and cut low", "good": ["wet"], "bad": ["race"], "risk": 0.06 },
+                { "id": "hurry", "label": "Bend your back and hurry", "good": ["race"], "bad": ["ripe"], "risk": 0.14 }
+            ]
+        },
+        "bardic": {
+            "name": "The Bards' Contest", "icon": "🎼", "fee": 6, "host": "town", "hostPurse": 40, "festival": ["feast", "fair"], "stat": ["music", "charisma"], "statMix": [0.7, 0.3], "minRank": "town", "needsGuild": true,
+            "intro": "A raised stage before the minstrel gild's masters, who have heard every song twice and give nothing away.",
+            "rounds": ["The test piece", "The chosen song", "The riddling"],
+            "situations": [
+                { "tag": "solemn", "text": "The masters want something grave." },
+                { "tag": "lively", "text": "The crowd is clamouring for a dance." },
+                { "tag": "clever", "text": "The eldest master wants wit and craft in the verse." }
+            ],
+            "choices": [
+                { "id": "grave", "label": "A slow lament", "good": ["solemn"], "bad": ["lively"], "risk": 0.07 },
+                { "id": "dance", "label": "A rousing reel", "good": ["lively"], "bad": ["clever"], "risk": 0.1 },
+                { "id": "verse", "label": "An intricate new verse", "good": ["clever"], "bad": ["solemn"], "risk": 0.14 }
+            ]
+        },
+        "tafl": {
+            "name": "Tafl", "icon": "♟️", "board": true, "ladderKey": "tafl", "host": "none", "festival": null, "stat": ["intelligence", "luck"], "statMix": [0.85, 0.15],
+            "intro": "The king in the centre and the hunters around him: the long board of the north, played in every tavern.",
+            "rounds": ["The opening", "The middle game", "The endgame"],
+            "situations": [
+                { "tag": "open", "text": "The edges are open and the king has room." },
+                { "tag": "crowded", "text": "The board has closed up and the king is hemmed in." },
+                { "tag": "thin", "text": "Few pieces left and every one counts." }
+            ],
+            "choices": [
+                { "id": "run", "label": "Run the king for an edge", "good": ["open"], "bad": ["crowded"], "risk": 0.12 },
+                { "id": "trade", "label": "Trade pieces and thin them out", "good": ["crowded"], "bad": ["thin"], "risk": 0.07 },
+                { "id": "patient", "label": "Play patiently and hold the lines", "good": ["thin"], "bad": ["open"], "risk": 0.04 }
+            ]
+        },
+        "merels": {
+            "name": "Merels", "icon": "⭕", "board": true, "ladderKey": "merels", "host": "none", "festival": null, "stat": ["intelligence", "luck"], "statMix": [0.8, 0.2],
+            "intro": "Nine men a side on a scratched board of three squares: simple to learn, a lifetime to master.",
+            "rounds": ["Placing the men", "Sliding", "Flying"],
+            "situations": [
+                { "tag": "mills", "text": "He is building toward a mill on the outer square." },
+                { "tag": "blocked", "text": "Both sides' men are jammed together." },
+                { "tag": "few", "text": "Only a few men left each." }
+            ],
+            "choices": [
+                { "id": "block", "label": "Block his mill", "good": ["mills"], "bad": ["few"], "risk": 0.06 },
+                { "id": "slide", "label": "Work a double mill", "good": ["blocked"], "bad": ["mills"], "risk": 0.12 },
+                { "id": "fly", "label": "Use the last men's freedom", "good": ["few"], "bad": ["blocked"], "risk": 0.1 }
+            ]
+        }
+    }
+}

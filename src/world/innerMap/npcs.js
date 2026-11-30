@@ -478,6 +478,8 @@ Object.assign(InnerMap, {
         if (!this._insideBuilding && this._closeGatesBehind) this._closeGatesBehind();
         // Stalls kept, services held, the tavern full — people come in to an empty room (world/innerMap/townScenes.js)
         if (this._updateTownScenes) this._updateTownScenes(deltaTime);
+        // The miners at a works of yours swing their picks by day (world/innerMap/mineYards.js)
+        if (!this._insideBuilding && this._updateMineYard) this._updateMineYard(deltaTime);
         // Inside: the fires, candles, shutters and tables as the hour turns (world/innerMap/interiorState.js)
         if (this._insideBuilding && this._interiorStateTick) this._interiorStateTick();
         // The staff down to the cellar for ale, wine or stores, and back up (world/innerMap/cellarTrips.js)

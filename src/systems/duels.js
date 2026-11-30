@@ -47,6 +47,7 @@ import { Ailments } from './ailments.js';
 import { CombatSkills } from './combatSkills.js';
 import { PracticeSkills } from './practiceSkills.js';
 import { Arms } from './arms.js';
+import { Armourer } from './armourer.js';
 
 const MOVE_IDS = ['strike', 'thrust', 'feint', 'guard'];
 
@@ -730,6 +731,8 @@ export const Duels = {
                     guarded: state.log.filter(e => e[mv] === 'guard').length,
                     spar: state.mode === 'spar',
                 });
+                // (the arms on your shield are talked of: systems/armourer.js)
+                Armourer.noteDuel(c.ref, state.mode !== 'spar' && state.winner === side);
             }
         }
         const lost = (side) => {

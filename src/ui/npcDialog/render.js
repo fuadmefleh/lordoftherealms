@@ -14,6 +14,7 @@ import { Relationships } from '../../systems/relationships.js';
 import { Fame } from '../../systems/fame.js';
 import { StreetCrime } from '../../systems/streetCrime.js';
 import { Languages } from '../../systems/languages.js';
+import { LanguageDepth } from '../../systems/languageDepth.js';
 import { Cultures } from '../../world/cultures.js';
 import { _suspectChoices } from './suspect.js';
 import { _witchChoices } from './witchcraft.js';
@@ -53,13 +54,11 @@ function _tongueOf(npc) {
     if (!p || !p.languages || !g.world || !InnerMap.currentWorldTile) return null;
     // Your own clan and kin speak your mother tongue
     if (npc && (npc.isKin || npc.campHub)) return null;
-    const { q, r } = InnerMap.currentWorldTile;
-    const lang = Cultures.languageAt(g.world, q, r);
-    if (!lang) return null;
-    const c = Languages.comprehension(p, lang);
-    if (c.value >= 80) return null;
-    const share = Math.max(0, Math.min(1, (c.value - 10) / 70));
-    return { lang, name: Cultures.languageName(lang), ...c, share, translator: c.via === 'translator' && p.translator ? p.translator.name : null };
+    // (systems/languageDepth.js talkTongue: the realm's dialect, the market pidgin of a port, and each kind of
+    // words apart: a guard's talk is military, a priest's religious, a lord's courtly)
+    const t = LanguageDepth.talkTongue(p, g.world, InnerMap.currentWorldTile, npc);
+    if (!t || (t.minValue >= 80 && t.value >= 80)) return null;
+    return { ...t, translator: t.via === 'translator' && p.translator ? p.translator.name : null };
 }
 
 /** The tongue between you as the free-talk persona hears of it (systems/npcChat.js tongueLine), or null. */
@@ -78,7 +77,7 @@ function _heardText(text, line) {
     if (dialogState._mute && line !== dialogState._lines[0]) return `${Maiming.line('muteAside') || '*By signs:*'} ${text}`;
     const t = dialogState._tongue;
     if (!t || t.via === 'translator') return text;
-    return Cultures.hear(text, t.lang, t.share);
+    return Cultures.hear(text, t.lang, LanguageDepth.lineShare(t, line._action));
 }
 
 /** A line as the player hears it: the words they don't know in the foreign tongue */
@@ -88,7 +87,7 @@ export function _heard(line) {
     const t = dialogState._tongue;
     if (!t || !line || !line.isNpc || t.via === 'translator') return line ? line.text : '';
     if (line._heardFor !== line.text) {
-        line._heard = Cultures.hear(line.text, t.lang, t.share);
+        line._heard = Cultures.hear(line.text, t.lang, LanguageDepth.lineShare(t, line._action));
         line._heardFor = line.text;
     }
     return line._heard;
@@ -173,12 +172,17 @@ export function _buildConversation(npc) {
     let aside = '';
     if (tongue) {
         if (tongue.via === 'translator') aside = (LL.viaTranslator || '*{translator} puts it into your tongue.*').replace('{translator}', tongue.translator || 'Your interpreter');
+        else if (tongue.value >= 80) aside = '';
         else if (tongue.level.id === 'none') aside = (LL.noWords || '*You share no words with {name}. They speak {language}.*').replace('{name}', npc.name || 'them').replace('{language}', tongue.name);
         else aside = (LL.someWords || '*You catch a word here and there of their {language}.*').replace('{language}', tongue.name);
     }
     if (tongue && player) {
         const learned = Languages.noteTalk(player, world, tongue.lang);
         if (learned && dialogState._game.ui && dialogState._game.ui.showNotification) dialogState._game.ui.showNotification(`${learned.icon} ${learned.title}`, learned.text, learned.type);
+    }
+    // They warm to one who speaks their tongue, and the words of their trade are practised (systems/languageDepth.js)
+    if (player && !street && !(npc && (npc.isKin || npc.campHub)) && InnerMap.currentWorldTile) {
+        try { Languages.warmTalk(player, world, npc, mem, InnerMap.currentWorldTile); } catch { /* never blocks a greeting */ }
     }
     // The maimed speak as they can: no tongue, no words; no eyes, a face turned to your voice. And what they see of yours
     const maimBody = npc._person || npc;

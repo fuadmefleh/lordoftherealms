@@ -28,6 +28,8 @@ import './jobs.js';
 import './gambling.js';
 // The Fighting Pit: bouts, the book, fighters, the bear and the birds (systems/pitFights.js)
 import './pitFights.js';
+// Music, song and the stage; the town's contests (systems/minstrelry.js, systems/contests.js)
+import './minstrelry.js';
 import './realm.js';
 import './skills.js';
 import './social.js';
@@ -97,6 +99,8 @@ import './trials.js';
 import './lodging.js';
 // Your stable: a horse dealer's yard (systems/stableTrade.js)
 import './stable.js';
+// Your horses (blood, schooling, hooves, race meets) and husbandry (grass, young, sickness, herdsmen, the books)
+import './horses.js';
 import './townLots.js';
 // Once your House's: an ended House's buildings and the town's bequests; the last will (player/heldProperties.js, systems/bequests.js)
 import './formerHoldings.js';
@@ -148,6 +152,7 @@ import './languages.js';
 // What people say of you: hearsay about the player in this town (systems/hearsay.js)
 import './hearsay.js';
 import './commissions.js';
+import './craftWorks.js';
 import './arms.js';
 import './tradePolicy.js';
 import './laws.js';
@@ -167,6 +172,11 @@ import './publicWorks.js';
 import './greatWorks.js';
 import './treasury.js';
 import './annals.js';
+import './natureJournal.js';
+// The Armourer, Your Children, Your Pets (systems/armourer.js, childhood.js, petLife.js)
+import './armourer.js';
+import './children.js';
+import './pets.js';
 import './timeline.js';
 import './almanac.js';
 import './dynastyTree.js';

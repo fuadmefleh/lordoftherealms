@@ -65,6 +65,33 @@ const sure = { types: { theft: { base: 5 }, slander: { base: 5 }, assassin: { ba
 const doomed = { chance: { min: 0, max: 0 }, discover: { onWin: 1, onFail: 1, min: 1 } };
 
 describe('plots against a rival House', () => {
+    it('sabotage and a raid work against a House holding no estate: its household at the seat, repairs out of its purse into the seat town', () => {
+        overrideData('playerSchemes', { types: { sabotage: { base: 5 }, raid: { base: 5 } }, chance: { max: 1 }, discover: { onWin: 0, onFail: 0, min: 0 } });
+        const { world, player, rival, key } = setup();
+        expect(PlayerSchemes.estatesOf(world, rival)).toHaveLength(0);
+        expect(PlayerSchemes.blocked(player, world, key, 'sabotage')).toBeNull();
+        expect(PlayerSchemes.blocked(player, world, key, 'raid')).toBeNull();
+        const { plot } = PlayerSchemes.hatch(player, world, key, 'sabotage');
+        expect(plot.place.estate).toBeNull();
+        const seat = world.getTile(rival.seat.q, rival.seat.r).settlement;
+        const r0 = rival.gold, t0 = seat.economy ? seat.economy.gold : 0;
+        const out = ripen(world, player, plot);
+        expect(out.notices.some(n => /Fire takes/.test(n.text))).toBe(true);
+        expect(rival.gold).toBeLessThan(r0);
+        if (seat.economy) expect(seat.economy.gold).toBeGreaterThan(t0);
+    });
+
+    it('a strike against you is remembered, so Rival Houses can offer the answer in kind', () => {
+        const { world, player, key } = setup();
+        expect(PlayerSchemes.struck(player, world)).toBeNull();
+        PlayerSchemes.noteStruck(player, key, 'sabotage', world.day, 'House X: saboteurs wreck your mill.');
+        const s = PlayerSchemes.struck(player, world);
+        expect(s.answer).toBe('sabotage');
+        expect(PlayerSchemes.answerFor('raid_property')).toBe('raid');
+        world.day += 200;
+        expect(PlayerSchemes.struck(player, world)).toBeNull();
+    });
+
     it('hiring an agent pays a real townsperson in their seat and sets a strike day', () => {
         const { world, player, key } = setup();
         const before = player.gold;

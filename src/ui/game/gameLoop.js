@@ -44,6 +44,8 @@ import { isInventoryKey } from '../inventoryHotkey.js';
 import { InnerMapEscort } from '../innerMapEscort.js';
 import { InnerMapCompanions } from '../innerMapCompanions.js';
 import { InnerMapPets } from '../innerMapPets.js';
+import { InnerMapMineYard } from '../innerMapMineYard.js';
+import { InnerMapRaceMeet } from '../innerMapRaceMeet.js';
 import { InnerMapHorseSwim } from '../innerMapHorseSwim.js';
 import { InnerMapTournament } from '../innerMapTournament.js';
 import { InnerMapHawk } from '../innerMapHawk.js';
@@ -636,6 +638,9 @@ function _gameLoopFrame(timestamp, loopId) {
             LightSystem.collectLights(this.innerMapCamera);
         }
 
+        // (whose House the works' flag shows, and the world whose meet day the square is dressed for)
+        InnerMapMineYard.setPlayer(this.player);
+        InnerMapRaceMeet.setWorld(this.world);
         // Render inner map
         InnerMapRenderer.render(this.renderer.ctx, this.canvas, this.innerMapCamera, deltaTime);
         InnerMapTasks.render(this.renderer.ctx, this.innerMapCamera, this.canvas);
@@ -956,6 +961,14 @@ export function setupInputHandlers() {
             const id = this.renderer.cycleTradeMapGood(e.shiftKey ? -1 : 1);
             if (this.minimap) this.minimap.invalidate();
             this.ui.showNotification('📈 Trade Map', `Showing ${id}`, 'info');
+        }
+        // Backspace: back out of an open window (to the one before, or the tile's menu)
+        if (e.key === 'Backspace' && !e.ctrlKey && !e.metaKey && !e.altKey && document.getElementById('customPanel')) {
+            const t = e.target, tag = t && t.tagName;
+            if (tag !== 'INPUT' && tag !== 'TEXTAREA' && tag !== 'SELECT' && !(t && t.isContentEditable)) {
+                e.preventDefault();
+                if (this.ui.customPanelBack()) return;
+            }
         }
         if (e.key === 'Escape') {
             // An open panel takes Escape first: close the topmost one rather

@@ -522,7 +522,7 @@ export const InnerMapHitch = {
         if (!off(sx, sy)) {
             const pseudo = {
                 id: m.a.id, facing: FACE[face], state: 'walk', moving, animT: m.t * pace, idleT: m.t, atkT: 9,
-                hp: AnimalCompanions.hpOf(m.a), maxHp: AnimalCompanions.maxHp(m.a),
+                hp: AnimalCompanions.hpOf(m.a), maxHp: AnimalCompanions.maxHp(m.a), coat: m.a.horse && m.a.horse.coat,
             };
             items.push({ sortY: hy + T / 2, zLayer: 2, sortX: hx / T, draw: () => {
                 if (!InnerMapAnimals.drawAt(ctx, pseudo, sp, sx, sy + ds * 0.3, ds)) {

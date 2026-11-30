@@ -38,6 +38,7 @@ import { DataLoader } from '../core/dataLoader.js';
 import { Hex } from '../core/hex.js';
 import { PlayerInventory } from '../core/inventory.js';
 import { Seasons } from '../world/seasons.js';
+import { Ecology } from '../world/ecology.js';
 import { StreetSeasons } from '../world/streetSeasons.js';
 import { SettlementMarket } from '../world/settlementMarket.js';
 import { flotsamHash } from './riverFlotsam.js';
@@ -560,6 +561,10 @@ export const FishTraps = {
         let h = Math.max(Math.floor(_num(trap.lastHour, end)), end - Math.max(1, cfg.catchUpDays) * 24);
         const cap = Math.max(1, _num(cfg.cap, 6));
         let frozenDay = null, frozen = false;
+        // The water's stock (world/ecology.js): a trap in fished-out water fills slowly, and each fish in it is one less in the water
+        const ecoTile = world && typeof world.getTile === 'function' ? world.getTile(trap.q, trap.r) : null;
+        const ecoOn = !!(ecoTile && ecoTile.terrain && Ecology.enabled());
+        const ecoMult = ecoOn ? Math.max(0.1, Math.min(1, Ecology.fill(world, ecoTile, 'fish', Math.floor(end / 24)) / 0.8)) : 1;
         for (; h < end; h++) {
             const d = Math.floor(h / 24);
             if (h % 24 === 0 && h > _num(trap.set, -1) && this._dayLosses(world, trap, d, out)) { out.gone = true; break; }
@@ -573,7 +578,10 @@ export const FishTraps = {
             if (this.isBroken(trap) || this.count(trap) >= cap) continue;
             if (frozenDay !== d) { frozenDay = d; frozen = this._frozen(world, trap, d, ctx); }
             if (frozen) continue;
-            if (flotsamHash(`${_seed(world)}|fth|${trap.id}|${h}`) < this.chanceAt(world, trap, h)) this._addCatch(trap, this._pickFish(world, trap, h));
+            if (flotsamHash(`${_seed(world)}|fth|${trap.id}|${h}`) < this.chanceAt(world, trap, h) * ecoMult) {
+                this._addCatch(trap, this._pickFish(world, trap, h));
+                if (ecoOn) Ecology.take(world, ecoTile, 'fish', 1, { gear: 'trap', day: d });
+            }
         }
         trap.lastHour = Math.max(_num(trap.lastHour, end), Math.min(end, h));
         if (out.gone) {

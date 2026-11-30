@@ -38,6 +38,8 @@ import { InnerMapRenderer } from './innerMapRenderer.js';
 import { InnerMapCharacters } from './innerMapCharacters.js';
 import { PlayerEffects } from '../player/playerEffects.js';
 import { Hunting } from '../player/foraging.js';
+import { NatureLore } from '../player/natureLore.js';
+import { Ecology } from '../world/ecology.js';
 import { Ailments } from '../systems/ailments.js';
 import { Knockout } from '../systems/knockout.js';
 import { Underworld } from '../systems/underworld.js';
@@ -46,6 +48,7 @@ import { Ledger } from '../systems/ledger.js';
 import { Economy } from '../world/economy.js';
 import { WildTasks } from '../systems/wildTasks.js';
 import { Livestock } from '../systems/livestock.js';
+import { HorseCoats } from './horseCoats.js';
 import { DataLoader } from '../core/dataLoader.js';
 import { Utils } from '../core/utils.js';
 import { ParentsGuard } from './parentsGuard.js';
@@ -185,9 +188,11 @@ export const InnerMapAnimals = {
         // A species on another's sheet in its own colours (the pheasant on the hen's): recoloured
         // once per sheet and cached (ui/animalRecolor.js); the plain sheet where there is no canvas
         const rows0 = sp.rows || {};
-        const img = sp.recolor ? (AnimalRecolor.sheet(base, `${f.sheet}|${a.species || sp.name}`, sp, _num(rows0.up, 0)) || base) : base;
+        const img0 = sp.recolor ? (AnimalRecolor.sheet(base, `${f.sheet}|${a.species || sp.name}`, sp, _num(rows0.up, 0)) || base) : base;
         const fw = _num(sp.frameW, 112), fh = _num(sp.frameH, 112);
-        const scale = _num(sp.scale, 1) * _num(o.scale, 1);
+        // A horse in its own coat (systems/horses.js a.coat; ui/horseCoats.js), a foal smaller (species.youngScale)
+        const img = (a.coat && sp.coatable ? HorseCoats.sheet(base, f.sheet, a.coat, fw, fh) : null) || img0;
+        const scale = _num(sp.scale, 1) * _num(o.scale, 1) * (a.young && sp.youngScale ? sp.youngScale : 1);
         const k = (_num(sp.drawTiles, 2) * scale * ds) / fw;
         const [ax, ay0] = Array.isArray(sp.anchor) ? sp.anchor : [fw / 2, fh];
         // A carcass rests on the ground: the death sheets' lying poses end a
@@ -324,7 +329,10 @@ export const InnerMapAnimals = {
             walking: !!InnerMap._playerWalking,
             stealth: _num(player && player.skills && player.skills.stealth, 1),
             // Hunting & Butchering: a practised stalker comes closer before they look up (player/foraging.js)
-            stalk: player ? Hunting.stalk(player) : 0,
+            // (and the day's wind: world/ecology.js)
+            stalk: player ? Math.max(0, Math.min(0.9, Hunting.stalk(player))) : 0,
+            // (the wind's help or hindrance depends on the way you come at each beast: world/innerMap/animals.js, Ecology.windEdge)
+            wind: InnerMap.currentWorldTile && game.world && Ecology.enabled() ? Ecology.wind(InnerMap.currentWorldTile.q, InnerMap.currentWorldTile.r, game.world.day) : null,
             night: this._night(),
             noTarget: down,
         });
@@ -626,6 +634,9 @@ export const InnerMapAnimals = {
         const tables = ((DataLoader.get && DataLoader.get('earlyJobs')) || DataLoader.earlyJobs || {}).hunting;
         const loot = WildTasks.animalLoot(sp, (tables && tables.loot_table) || {});
         let found = Hunting.strikeLoot(loot, player);
+        // Its age, how clean the kill was, the rut, the butcher's hand: a trophy (player/natureLore.js)
+        const yielded = NatureLore.carcassYield(player, a, found, world && Ecology.seasonOf(world.day));
+        found = yielded.found;
         // Gone off: only part of it is worth the taking (rounded at random, so a little is still a chance)
         if (share < 1) found = found.map(f => ({ ...f, qty: Math.floor(f.qty * share + Utils.random()) })).filter(f => f.qty > 0);
         const trip = Hunting.finishTrip(player, found, { butcherKg: kg });
@@ -643,9 +654,31 @@ export const InnerMapAnimals = {
         const gone = trip.lost.filter(f => !left.includes(f));
         if (gone.length) body += ` No room for ${gone.map(f => `${f.entry.name} x${f.qty}`).join(', ')}.`;
         if (trip.rankUp) body += ` Your craft grows: ${trip.rankUp.icon} ${trip.rankUp.name}.`;
+        if (yielded.notes.length) body += ` ${yielded.notes.join(' ')}`;
+        // Blood draws the hunters of the wild: a pack or a bear may come for the kill
+        this._predatorsCome(game, a, yielded.quality);
         _notify(game, `${(InnerMap.animalConfig().butcher || {}).icon || '🔪'} Butchered`, body, got.length ? 'success' : left.length ? 'warning' : 'info');
         if (game.ui && typeof game.ui.updateStats === 'function') game.ui.updateStats(player, game.world);
         return trip;
+    },
+
+    /** Predators scent the blood: sometimes a wolf pack or a bear comes stalking in from the edge of the map (world/ecology.js). */
+    _predatorsCome(game, a, quality) {
+        const world = game && game.world;
+        const tile = InnerMap.currentWorldTile;
+        if (!world || !tile || !a || a.livestock || a.owner || a.temporary) return;
+        const id = Ecology.followers(world, tile, { blood: true, wounded: !!(quality && quality.wounded) });
+        if (!id) return;
+        const sp = id === 'wolf' ? 'wolf' : id;
+        const edge = { q: Math.max(1, Math.min(InnerMap.width - 2, a.q + (a.q < InnerMap.width / 2 ? 12 : -12))), r: Math.max(1, Math.min(InnerMap.height - 2, a.r)) };
+        const p = InnerMap.addTaskAnimal(sp, edge.q, edge.r);
+        if (!p) return;
+        p.hunted = false;
+        p.state = 'stalk';
+        p.aggro = true;
+        p.chaseT = 0;
+        const name = (Ecology.cfg().species[id] || {}).name || id;
+        _notify(game, '🐺 Scavengers', String(((Ecology.cfg().predators || {}).text) || '{name} are coming.').replace('{name}', name), 'warning');
     },
 
     /**

@@ -387,7 +387,7 @@ export const PeopleCrimes = {
         NpcMemory.rememberKin(world, { folk, person: p }, { kind: 'false_accused', player, weight: hang ? -28 : -18 });
         if (hang) Townsfolk.slay(folk, p, day, 'hanged for a theft');
         else {
-            Townsfolk.exile(folk, p, day, 'exile, flogged for a theft');
+            Townsfolk.exile(folk, p, day, 'exile, flogged for a theft', world);
             NpcMemory.remember(world, { folk, person: p }, { kind: 'false_accused', player, weight: -24 });
         }
         PeopleCrimes._annal(folk, world, PeopleCrimes.line(hang ? 'hanged' : 'exiled', vars));

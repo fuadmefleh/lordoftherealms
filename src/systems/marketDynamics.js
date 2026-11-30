@@ -43,7 +43,9 @@ import { TownHousing } from '../world/townHousing.js';
 import { TownJobs } from './townJobs.js';
 import { Illness } from './illness.js';
 import { Climate } from '../world/climate.js';
+import { Calamities } from '../world/calamities.js';
 import { PriceAnchors } from '../world/priceAnchors.js';
+import { Ecology } from '../world/ecology.js';
 // (the townsfolk's own trading: producers keep back their wares at the market turn)
 import { TownTrade } from './townTrade.js';
 import { Ports } from './ports.js';
@@ -286,6 +288,14 @@ export const MarketDynamics = {
         Harvests.applyToProduction(world, live, prod);
         // ...and what its estates' holders changed: drained or enclosed land, the cottagers' draw
         Estates.applyToProduction(world, live, prod, spill);
+        // ...and the wild food of its lands (world/ecology.js): hunted-out woods and fished-out water bring less to market
+        const wild = Ecology.marketFactors(world, live, day);
+        if (wild) {
+            for (const id in wild.mult) if (prod[id] > 0) prod[id] *= wild.mult[id];
+            if (live.market) live.market.wild = { push: Math.round(wild.push * 1000) / 1000, note: wild.note };
+        } else if (live.market && live.market.wild) {
+            delete live.market.wild;
+        }
         return prod;
     },
 
@@ -949,7 +959,7 @@ export const Taxation = {
             const holdingMult = Taxation.holdingFx(settlement, 'taxMult', 1);
             // The tithe and the tenants' rents follow the harvest (world/harvests.js)
             const harvestMult = Harvests.rentFactor(settlement);
-            const taxDue = Math.floor(taxBase * taxPolicy.rate * landBonus * Taxation.officeTaxMultiplier(player) * eventMult * moodMult * holdingMult * harvestMult);
+            const taxDue = Math.floor(taxBase * taxPolicy.rate * landBonus * Taxation.officeTaxMultiplier(player) * eventMult * moodMult * holdingMult * harvestMult * Calamities.taxFactor(settlement, world.day)); // (a stricken town's tax remitted in part)
             // (real coin: the tax comes out of the town's purse — a drained town pays what it has)
             const live = (tile && tile.settlement) || settlement;
             // (whole coin drawn: no fraction of a piece taken from the purse and dropped)

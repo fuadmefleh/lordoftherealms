@@ -66,6 +66,7 @@ import { Executions } from './executions.js';
 import { SoulPact } from './soulPact.js';
 import { Throne } from './throne.js';
 import { HolyWars } from './holyWars.js';
+import { ChurchDepth } from './churchDepth.js';
 
 const YEAR = 120;
 const _num = (v, d = 0) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
@@ -398,6 +399,8 @@ export const Inquisition = {
         const who = p ? Townsfolk.name(p) : 'a townsman';
         if (_u(world, `guilt|${inq.id}|${day}`) >= guilt) {
             inq.tally.acquitted++;
+            // (the docket: the case of the day, for the hearing scene on the square and a ruler's review)
+            inq.docket = { n: _num(inq.tally.tried), day, who, pid: p ? p.id : null, verdict: 'acquitted', coin: 0, exec: null };
             return false;
         }
         const law = Inquisition.law(world, k.id);
@@ -431,11 +434,14 @@ export const Inquisition = {
                 inq.tally.coin = _r2(_num(inq.tally.coin) + coin);
             }
         }
+        let execId = null;
         if (verdict === 'burned' && p) {
             const e = Executions.handOver(world, { q: s.q, r: s.r, kingdomId: k.id, pid: p.id, crime: 'heresy', method: 'burn', guilty: _u(world, `true|${inq.id}|${day}`) < 0.55, days: _num(H.burnDays, 2), by: inq.name });
             if (!e) verdict = 'seized';
+            else execId = e.id;
         }
         if (verdict === 'seized' && p) p.jailedUntil = day + _num(H.jailDays, 60);
+        inq.docket = { n: _num(inq.tally.tried), day, who, pid: p ? p.id : null, verdict, coin: _r2(coin), exec: execId, charge: heresy ? heresy.name : 'heresy', seeKey: see ? see.key : null };
         inq.tally[verdict === 'burned' ? 'burned' : verdict === 'seized' ? 'seized' : 'penanced']++;
         if (verdict === 'burned') t.burned = _num(t.burned) + 1;
         if (folk && p) {
@@ -552,6 +558,90 @@ export const Inquisition = {
         return _arr(player.settlements).some(t => t && t.q === q && t.r === r);
     },
 
+    // ──────────── THE HEARING ON THE SQUARE ────────────
+
+    /**
+     * The case before the hearing today (or yesterday's, still talked of):
+     * { who, verdict, coin, charge, day, reviewed } or null. The street map
+     * shows the accused before the inquisitor with the crowd about them
+     * (ui/innerMapTownWorld.js); the verdicts a ruler may overrule are `review`.
+     */
+    docket(world, inq) {
+        const d = inq && inq.docket;
+        if (!d) return null;
+        return _day(world) - _num(d.day) <= 1 ? d : null;
+    },
+
+    /**
+     * Who may overrule the verdict at this hearing, and how: the ruler of the
+     * town, or the head of the faith's see. → [{ id, label, desc }] ([] when none)
+     */
+    reviewChoices(player, world, inq) {
+        const d = Inquisition.docket(world, inq);
+        if (!player || !d || d.reviewed || d.verdict === 'acquitted' || (d.verdict === 'penance' && !d.coin)) return [];
+        const see = HolyWars.see(world, inq.seeKey);
+        const authority = Inquisition._rulesTown(player, world, inq.q, inq.r) || (see && HolyWars.playerHeads(player, see));
+        if (!authority) return [];
+        const out = [{ id: 'acquit', label: 'Acquit', desc: 'The charge falls: what was taken is given back, the cell or the fire cancelled. The inquisitor will not forget it.' }];
+        if (d.verdict !== 'penance') out.push({ id: 'penance', label: 'Commute to a penance', desc: 'A small alms to the Church, the rest given back; the accused goes home.' });
+        if (d.coin > 0) out.push({ id: 'fine', label: 'Commute to a fine', desc: 'The seizure becomes a fine paid into the crown chest, not the see.' });
+        return out;
+    },
+
+    /**
+     * Overrule today's verdict (acquit, a penance, a fine). The coin moves
+     * back out of the see's coffers (what is left of it: spent coin is gone) to
+     * the accused; a burning is cancelled; the see's grievance against the
+     * realm rises. → { ok, text }
+     */
+    review(player, world, inqId, choice) {
+        const inq = Inquisition.get(world, inqId);
+        const d = inq ? Inquisition.docket(world, inq) : null;
+        const opt = inq ? Inquisition.reviewChoices(player, world, inq).find(o => o.id === choice) : null;
+        if (!inq || !d || !opt) return { ok: false, text: 'There is no verdict here for you to overrule.' };
+        const s = _settlementAt(world, inq.q, inq.r);
+        const k = _kingdom(world, inq.kingdomId);
+        const see = HolyWars.see(world, inq.seeKey);
+        const p = s && s.folk && d.pid != null ? Townsfolk.get(s.folk, d.pid) : null;
+        // The coin back, what the see still holds of it
+        let back = 0;
+        const keepShare = choice === 'penance' ? 0.3 : 0;
+        const give = Math.max(0, _r2(_num(d.coin) * (1 - keepShare)));
+        if (give > 0 && see) back = HolyWars.withdraw(world, see, give);
+        if (back > 0) {
+            if (p && s.folk) { Townsfolk.purse(s.folk, p, world); p.purse = _r2(_num(p.purse) + back); } else if (s) Economy.payTown(s, back);
+        }
+        // The cell lifted, the fire put out
+        if (p) p.jailedUntil = null;
+        if (d.exec != null) {
+            const w = Executions.worldState(world);
+            const e = w && Array.isArray(w.public) ? w.public.find(x => x.id === d.exec) : null;
+            if (e && !e.resolved) {
+                e.resolved = true;
+                e.spared = true;
+                if (Executions._lower) Executions._lower(world, { q: e.q, r: e.r }, 'a' + e.id);
+            }
+        }
+        // A fine into the crown's chest, from the accused (what they have)
+        let fined = 0;
+        if (choice === 'fine' && p && s.folk && k) {
+            const have = Townsfolk.purse(s.folk, p, world);
+            fined = Math.min(have, Math.round(_num(d.coin) * 0.4 * 100) / 100);
+            if (fined > 0) { p.purse = _r2(have - fined); k.treasury = _r2(_num(k.treasury) + fined); }
+        }
+        d.reviewed = choice;
+        d.verdict = choice === 'acquit' ? 'acquitted' : choice === 'penance' ? 'penance' : 'fined';
+        const t = Inquisition.town(s);
+        if (t) t.fear = _clamp(_num(t.fear) - 8, 0, 100);
+        // The see's patience: the overruled inquisitor's complaint
+        if (see) HolyWars.playerGrievance(player, world, see, 8);
+        inq.zeal = _clamp(_num(inq.zeal) + 0.05, 0, 1);
+        const what = choice === 'acquit' ? 'acquit' : choice === 'penance' ? 'commute to a penance the sentence on' : 'fine instead';
+        const text = `You ${what} ${d.who}${back > 0 ? `: ${Utils.formatGold(back)}g comes back out of the see's chest` : ''}${fined > 0 ? `, and ${Utils.formatGold(fined)}g goes into the crown's` : ''}. ${inq.name} bows, and will remember it.`;
+        Inquisition._plog(player, world, text);
+        return { ok: true, text };
+    },
+
     /** How suspect the player is to this inquisitor: { value 0..100, parts }. */
     suspicion(player, world, inq) {
         const S = Inquisition.config().suspicion;
@@ -567,6 +657,8 @@ export const Inquisition = {
         else if (creed.id !== inq.faithId) t += add(`A stranger's faith, ${creed.name}`, _num(S.foreign, 40));
         t += add('Your standing with the clergy', Devotion.standing(player, inq.faithId) * _num(S.perStanding, -0.35));
         if (SoulPact.isSold(player)) t += add('Whispers of a bargain', _num(S.soulPact, 25));
+        // A play that mocked the Church from a stage (systems/minstrelry.js stagePlay)
+        if (day - _num(p.mocked, -1e9) < YEAR) t += add('You mocked the Church from a stage', 30);
         if (day - _num(p.lastObstruct, -1e9) < YEAR) t += add('You hindered a hearing', _num(S.obstructed, 15) * Math.min(3, Math.max(1, _num(p.obstructions))));
         if (day - _num(p.bribeRefused, -1e9) < YEAR) t += add('A bribe refused', _num(S.bribeRefused, 25));
         const s = _settlementAt(world, inq.q, inq.r);
@@ -836,6 +928,8 @@ export const Inquisition = {
         for (const inq of st.list.slice()) Inquisition._inqDay(world, player, inq, day, out);
         Inquisition._townsDay(world, day);
         if (player) Inquisition._summonsDay(world, player, day, out);
+        // The Church beyond the hearings: the ban's weight, holy orders, relics, feasts (systems/churchDepth.js)
+        out.notices.push(...ChurchDepth.processDay(world, player).notices);
         return out;
     },
 

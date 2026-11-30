@@ -1,0 +1,109 @@
+{
+    "_doc": "The life of your animals beyond the daily feeding (systems/petLife.js, over systems/animalCompanions.js and systems/falconry.js). temperaments: each animal has one (a hash of the world seed and its id): bark (guard dog's alarm), bond (bond gained a day when fed), run (the chance it quits you when neglected), train (how readily it learns), fight (its bite on the street), greed (eats extra). hound: a hound at your side finds game on the tile from the real stock (Ecology.take) — track skill 0-100 grows with every find; guard: a dog's bark at a thief or an intruder at a home it keeps (read by NpcTheft.awareness). rats: a home's larder without a cat is raided now and then (goods ruined out of the larder); a cat kills them and gets the better of them with practice. ailments: a hurt, a mange, a fever: daily chance rises as health falls; tended with goods from your packs (salve of tallow, herbs) or a town healer's fee into the town purse. breeding: a bitch and a dog of yours, adult, fed and well, in spring: a litter after gestationDays; the pups are weaned after weanDays and may be kept, gifted to someone (relationship) or sold (the town's purse pays), else go to neighbours (the litter is only ever the parents' young). grief: a death with a bond leaves grief (days, depth) that dulls new bonds; a burial lets it go sooner. falcon: manning (days on the fist, fed by hand) up to mannedAt, then training stages by kills; moult each year (moultStart..moultDays: it cannot fly); the falconer's skill (player.petLife.falconer xp) lifts its flights; an unmanned or unloved hawk may escape.",
+    "temperaments": {
+        "bold": { "name": "bold", "bark": 1.35, "bond": 1.0, "run": 0.8, "train": 1.0, "fight": 1.3, "greed": 1.0 },
+        "timid": { "name": "timid", "bark": 0.7, "bond": 0.9, "run": 1.5, "train": 0.9, "fight": 0.6, "greed": 0.9 },
+        "loyal": { "name": "loyal", "bark": 1.1, "bond": 1.4, "run": 0.3, "train": 1.1, "fight": 1.1, "greed": 1.0 },
+        "wilful": { "name": "wilful", "bark": 1.0, "bond": 0.8, "run": 1.7, "train": 0.6, "fight": 1.0, "greed": 1.1 },
+        "gentle": { "name": "gentle", "bark": 0.8, "bond": 1.2, "run": 0.7, "train": 1.2, "fight": 0.7, "greed": 0.9 },
+        "clever": { "name": "clever", "bark": 1.0, "bond": 1.0, "run": 1.0, "train": 1.5, "fight": 0.9, "greed": 1.0 },
+        "greedy": { "name": "greedy", "bark": 0.9, "bond": 0.9, "run": 1.2, "train": 0.9, "fight": 1.0, "greed": 1.5 }
+    },
+    "hound": {
+        "findBase": 0.12,
+        "findPerSkill": 0.004,
+        "perAbundance": 0.5,
+        "skillPerFind": 3,
+        "skillPerMiss": 0.5,
+        "minAbundance": 0.15,
+        "huntsPerDay": 3,
+        "hideChance": 0.5,
+        "items": { "game_meat": 1 },
+        "hurtChance": 0.06,
+        "hurt": 10
+    },
+    "guard": {
+        "skillPerBark": 2,
+        "perSkill": 0.002,
+        "homeShare": 0.8,
+        "max": 0.45
+    },
+    "rats": {
+        "raidChance": 0.015,
+        "raidLoss": 3,
+        "catKills": 2,
+        "catSkillPerKill": 1.5,
+        "catCut": 0.01,
+        "foodGoods": ["grain", "bread", "flour", "meat", "fish"]
+    },
+    "ailments": {
+        "mange": { "name": "mange", "days": 14, "healthPerDay": -1, "fit": 0.8, "cure": { "tallow": 1 }, "species": ["dog", "cat"] },
+        "fever": { "name": "a fever", "days": 8, "healthPerDay": -3, "fit": 0.6, "cure": { "herbs": 1 }, "species": ["dog", "cat", "hawk"] },
+        "lame": { "name": "a lame leg", "days": 12, "healthPerDay": 0, "fit": 0.6, "cure": { "herbs": 1, "tallow": 1 }, "species": ["dog", "cat"] },
+        "bumblefoot": { "name": "bumblefoot", "days": 15, "healthPerDay": -1, "fit": 0.5, "cure": { "tallow": 1 }, "species": ["hawk"] }
+    },
+    "ailChance": 0.004,
+    "ailChancePerLowHealth": 0.0004,
+    "vetFee": 6,
+    "breeding": {
+        "gestationDays": { "dog": 21, "cat": 17 },
+        "litter": { "dog": [2, 5], "cat": [2, 4] },
+        "weanDays": 24,
+        "season": ["Spring", "Summer"],
+        "chance": 0.05,
+        "minBond": 30,
+        "minHealth": 60,
+        "minHunger": 40,
+        "perPup": 0.35,
+        "price": { "dog": 10, "cat": 6 },
+        "giftRegard": 6,
+        "homesAfterDays": 12,
+        "keepBond": 55
+    },
+    "grief": {
+        "minBond": 30,
+        "daysPerBond": 0.4,
+        "maxDays": 40,
+        "bondDull": 0.5,
+        "burialShare": 0.5
+    },
+    "falcon": {
+        "mannedAt": 24,
+        "mannedPerDay": 1,
+        "mannedBondMin": 20,
+        "stages": [
+            { "id": "haggard", "name": "haggard", "kills": 0, "manned": false },
+            { "id": "manned", "name": "manned", "kills": 0, "manned": true },
+            { "id": "entered", "name": "entered to quarry", "kills": 3, "manned": true },
+            { "id": "seasoned", "name": "a seasoned hawk", "kills": 12, "manned": true },
+            { "id": "master", "name": "a master's hawk", "kills": 30, "manned": true }
+        ],
+        "moultStart": 70,
+        "moultDays": 28,
+        "escapeBondBelow": 25,
+        "escapeChance": 0.04,
+        "unmannedEscape": 0.03,
+        "falconerPerFlight": 0.4,
+        "falconerPerLevel": 8,
+        "chancePerLevel": 0.015,
+        "wildFlights": 2,
+        "wildFlightChance": 0.3,
+        "wildItems": { "game_meat": 1, "feather": 1 }
+    },
+    "lines": {
+        "ailing": "{name} is ailing: {ail}.",
+        "cured": "{name} is well again.",
+        "cat": "{name} has put paid to the rats in the larder.",
+        "rats": "Rats have been in the larder of {home} and spoilt {lost}.",
+        "litter": "{dam} has whelped: {n} young.",
+        "litterCat": "{dam} has kittened: {n} young.",
+        "weaned": "The young of {dam} are weaned. Keep, gift or sell them within {days} days.",
+        "homed": "The young of {dam} have gone to neighbours.",
+        "grief": "{name} is gone, and the house feels it.",
+        "moult": "{name} has begun to moult and cannot fly until it is done.",
+        "moultDone": "{name} has finished moulting, in fine feather.",
+        "escaped": "{name} has escaped over the hills and does not come back to the glove.",
+        "found": "{name} brought down game for you.",
+        "bark": "{name} gives a warning bark."
+    }
+}

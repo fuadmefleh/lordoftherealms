@@ -56,6 +56,7 @@ import { SettlementMarket } from '../world/settlementMarket.js';
 import { Economy } from '../world/economy.js';
 import { Hex } from '../core/hex.js';
 import { Ledger } from './ledger.js';
+import { ArmsFit } from './armsFit.js';
 
 const _num = (v, d = 0) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
 const _clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -267,7 +268,7 @@ export const Arms = {
     _stow(eq, piece) {
         if (!piece || !piece.id) return;
         if (!_obj(eq.kept)) eq.kept = {};
-        if (_num(piece.cond, 100) < 100 || _num(piece.edge, 100) < 100) eq.kept[piece.id] = { cond: _num(piece.cond, 100), edge: _num(piece.edge, 100) };
+        if (_num(piece.cond, 100) < 100 || _num(piece.edge, 100) < 100 || ArmsFit.hasMods(piece)) eq.kept[piece.id] = { cond: _num(piece.cond, 100), edge: _num(piece.edge, 100), ...ArmsFit.extras(piece) };
         else delete eq.kept[piece.id];
     },
 
@@ -275,7 +276,7 @@ export const Arms = {
         const kept = _obj(eq.kept) ? eq.kept[id] : null;
         if (kept && Arms._held(player, id) <= 1) {
             delete eq.kept[id];
-            return { id, cond: _num(kept.cond, 100), edge: _num(kept.edge, 100) };
+            return { id, cond: _num(kept.cond, 100), edge: _num(kept.edge, 100), ...ArmsFit.extras(kept) };
         }
         return { id, cond: 100, edge: 100 };
     },
@@ -330,7 +331,7 @@ export const Arms = {
         if (!e) return null;
         const g = Grades.bestIndex(player, e.id);
         const grade = g == null ? Grades.COMMON : g;
-        return { id: e.id, grade, cond: _num(e.cond, 100), edge: _num(e.edge, 100), stats: Arms.stats(e.id, grade, e.cond, e.edge) };
+        return { id: e.id, grade, cond: _num(e.cond, 100), edge: _num(e.edge, 100), stats: ArmsFit.tune(Arms.stats(e.id, grade, e.cond, e.edge), e, ArmsFit.keyOf(player)) };
     },
 
     /** { main, off, head, body, legs, feet, hands } as equipped() gives them. */
@@ -470,14 +471,15 @@ export const Arms = {
         const rate = _num(def.wear, 1);
         if (!(rate > 0)) return { id: p.id, broke: false };
         const e = Arms._eq(player)[slot];
-        if (def.edge && edge > 0) e.edge = _r2(Math.max(0, _num(e.edge, 100) - edge * rate));
-        if (cond > 0) e.cond = _r2(Math.max(0, _num(e.cond, 100) - cond * rate));
+        if (def.edge && edge > 0) e.edge = _r2(Math.max(0, _num(e.edge, 100) - edge * rate * ArmsFit.edgeKeep(e)));
+        let burst = false;
+        if (cond > 0) { e.cond = _r2(Math.max(0, _num(e.cond, 100) - cond * rate)); burst = ArmsFit.wearRivets(e, cond * rate); }
         if (e.cond <= 0) {
             Grades.remove(player, p.id, 1, { order: 'best' });
             if (Arms._held(player, p.id) > 0) { e.cond = 100; e.edge = 100; } else delete Arms._eq(player)[slot];
             return { id: p.id, broke: true };
         }
-        return { id: p.id, broke: false };
+        return { id: p.id, broke: false, burst };
     },
 
     /** Harm taken on the road: the armour and shield take their share. → [broken ids] */
@@ -690,7 +692,7 @@ export const Arms = {
             const g = unit.kit.g && unit.kit.g[from] != null ? unit.kit.g[from] : Grades.COMMON;
             sum += _num(s.w) * _num(def.tier, 1) * Grades.effectMult(g) * cm * (from !== slot ? 0.75 : 1);
         }
-        return _r2(_clamp(bare + (1 - bare) * sum, bare, Arms.config().maxFactor));
+        return _r2(_clamp(bare + (1 - bare) * sum * ArmsFit.unitMult(unit), bare, Arms.config().maxFactor));
     },
 
     /**

@@ -5,6 +5,7 @@
 // (systems/arms.js). Buttons route through data-am-act → ActionMenu.armsAct.
 import { ActionMenu } from './_ref.js';
 import { Arms } from '../../systems/arms.js';
+import { Armourer } from '../../systems/armourer.js';
 import { itemIcon } from '../icons.js';
 import { Duels } from '../../systems/duels.js';
 import { Grades } from '../../core/grades.js';
@@ -201,7 +202,7 @@ Object.assign(ActionMenu, {
         let res = null;
         if (op === 'equip') res = Arms.equip(player, a);
         else if (op === 'unequip') res = Arms.unequip(player, a);
-        else if (op === 'sharpen') res = Arms.sharpen(player, { settlement: s });
+        else if (op === 'sharpen') res = (Math.floor(player.inventory.whetstone || 0) > 0 || Armourer.state(player).stone > 0) ? Armourer.hone(player) : Arms.sharpen(player, { settlement: s });
         else if (op === 'mendSelf') {
             res = Arms.mend(player, a, { self: true });
             if (res.success && PracticeSkills.def('smithing')) PracticeSkills.gain(player, 'smithing', 3);

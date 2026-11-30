@@ -145,7 +145,7 @@ export const InnerMapSpearFishing = {
         const t = this.targetOf(game, f);
         if (!t.mode) { _note(game, '🔱 Out of Reach', `The ${_name(f.sp)} is too far off for your spear. Swim closer.`, 'info'); return false; }
         const p = UnderwaterFish._diver();
-        const res = SpearFishing.strike(player, t);
+        const res = SpearFishing.strike(player, t, undefined, this._eco(game));
         if (!res.ok) { _note(game, '🔱 Spear Fishing', res.reason, 'warning'); return false; }
         const M = SpearFishing.config().modes[res.mode] || {};
         this._flight = { x0: p.x, y0: p.y, x1: f.x, y1: f.y, t0: _now(), dur: res.mode === 'throw' ? 0.35 : 0.18, hit: res.hit, mode: res.mode, back: Number(M.cooldown) || 0.8 };
@@ -183,6 +183,21 @@ export const InnerMapSpearFishing = {
     update(deltaTime, game) {
         this._bindKeys(game);
         if (game && game.player) SpearFishing.tick(game.player, deltaTime);
+        if (this._under(game)) {
+            this._ecoT = (this._ecoT || 0) - deltaTime;
+            if (this._ecoT <= 0) {
+                this._ecoT = 3;
+                const e = this._eco(game);
+                UnderwaterFish.densityMult = e ? SpearFishing.densityFor(e.world, e.tile, e.day) : 1;
+            }
+        }
+    },
+
+    /** The water's stock: { world, tile, day } for the hex being dived, or null. */
+    _eco(game) {
+        const at = InnerMap.currentWorldTile;
+        const tile = game && game.world && at ? game.world.getTile(at.q, at.r) : null;
+        return tile ? { world: game.world, tile, day: game.world.day } : null;
     },
 
     _bindKeys(game) {

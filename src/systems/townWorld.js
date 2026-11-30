@@ -51,6 +51,7 @@ import { Harvests } from '../world/harvests.js';
 import { TownMarks } from '../world/townMarks.js';
 import { HolyWars } from './holyWars.js';
 import { Inquisition } from './inquisition.js';
+import { ChurchDepth } from './churchDepth.js';
 import { RealmUnions } from './realmUnions.js';
 import { HoldingSieges } from './holdingSieges.js';
 import { Heralds } from './heralds.js';
@@ -336,7 +337,10 @@ export const TownWorld = {
     /** An inquisitor sitting a hearing in the town: { id, name, zeal } or null. */
     hearing(world, s) {
         const inq = Inquisition.at(world, s.q, s.r).find(i => i && i.phase === 'hearing');
-        return inq ? { id: inq.id, name: inq.name || 'the inquisitor', zeal: _num(inq.zeal, 0.6) } : null;
+        if (!inq) return null;
+        // (the case before the hearing today: the accused stands before him on the square, ui/innerMapTownWorld.js)
+        const d = Inquisition.docket(world, inq);
+        return { id: inq.id, name: inq.name || 'the inquisitor', zeal: _num(inq.zeal, 0.6), docket: d ? { n: d.n, day: d.day, who: d.who, verdict: d.verdict } : null, fear: _num(s.inquisition && s.inquisition.fear) };
     },
 
     /** The news cried here these days: [{ kind, text, day }], newest first. */
@@ -375,7 +379,7 @@ export const TownWorld = {
             key: '', kingdomId: own ? own.id : null, realmName: own ? own.name : null,
             crowns: TownWorld.crowns(world, own), foes: foes.map(f => ({ id: f.id, name: f.name })),
             billet: 0, drill: W.drill, muster: null, siege: null, threat: null, front: false, wounded: 0,
-            holy: null, inquisition: null, conquered: null, famine: false, banned: null,
+            holy: null, inquisition: null, feast: null, conquered: null, famine: false, banned: null,
             stay: 0, beggars: 0, famineStalls: 0, breadLine: 0, baskets: 0, dole: null, news: [],
         };
         // War
@@ -408,6 +412,8 @@ export const TownWorld = {
             out.muster = { kingdomId: own.id, name: own.name, foe: out.holy.target, tents: Math.max(1, Math.min(10, _num(W.musterTents, 6))), men: 0, holy: true };
         }
         out.inquisition = TownWorld.hearing(world, s);
+        // A saint's day: the procession through the square (systems/churchDepth.js)
+        out.feast = ChurchDepth.feastAt(world, s.q, s.r, day);
         // Who rules: a recent conquest
         const cq = TownWorld.conquest(world, s, own, day, _num(C.conquered.days, 360));
         if (cq) out.conquered = { ...cq, garrison: Math.max(0, Math.min(8, _bySize(C.conquered.garrison, type))) };
@@ -436,7 +442,7 @@ export const TownWorld = {
         return [
             v.kingdomId, v.crowns.map(c => c.kingdomId).join('+'), v.billet, v.muster ? `${v.muster.kingdomId}${v.muster.holy ? 'h' : ''}` : '-',
             v.siege ? v.siege.kingdomId : '-', v.threat ? `t${v.threat.kingdomId}` : '-', v.wounded, v.holy ? `${v.holy.preach ? v.holy.preach.warId : '-'}/${v.holy.crusaders}` : '-',
-            v.inquisition ? v.inquisition.id : '-', v.conquered ? `${v.conquered.from}@${v.conquered.day}` : '-',
+            v.inquisition ? `${v.inquisition.id}.${v.inquisition.docket ? v.inquisition.docket.n : 0}` : '-', v.feast ? `f${v.feast.saint}` : '-', v.conquered ? `${v.conquered.from}@${v.conquered.day}` : '-',
             v.famine ? 'F' : '-', v.banned ? 'B' : '-', v.dole ? `d${v.dole.line}` : '-',
         ].join('|');
     },

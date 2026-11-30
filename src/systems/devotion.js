@@ -375,11 +375,14 @@ export const Devotion = {
         const site = ctx.place === 'holy' && tile ? tile.holySite : null;
         const risk = Devotion.siteRisk(player, world, site);
         const desecrated = risk.desecrated ? _num(cfg.desecratedMult, 0.6) : 1;
-        const mult = _num(place.mult, 1) * matchMult * dayMult * placeMult * qMult * desecrated;
+        // A ruler cast out of the faith by name (player.churchShut, systems/churchDepth.js): its temples' rites are shut to them
+        const shut = !!(player && Array.isArray(player.churchShut) && faithId && player.churchShut.includes(faithId) && ['temple', 'holy', 'altar'].includes(ctx.place));
+        const mult = shut ? 0 : _num(place.mult, 1) * matchMult * dayMult * placeMult * qMult * desecrated;
         const karmaCap = _num(cfg.dailyKarmaCap, 6) + Devotion.tenet(player, 'karmaCap');
         const karmaRoom = Math.max(0, karmaCap - _num(today.karma));
         const notes = [];
         notes.push((cfg.matchText || {})[match] || '');
+        if (shut) notes.push('The priests turn you from the door: you lie under the ban of this faith, and its rites are shut to you.');
         if (dayMult < 1) notes.push(`You have already prayed ${today.n} time${today.n === 1 ? '' : 's'} today; the words come slower.`);
         if (placeMult < 1) notes.push('You knelt here only days ago; the place has given what it had.');
         if (risk.desecrated) notes.push('The shrine is held by another faith; its keepers have let it sour.');

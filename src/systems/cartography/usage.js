@@ -10,6 +10,7 @@ import { GeoNames } from '../../world/geoNames.js';
 import { Economy } from '../../world/economy.js';
 import { MoneySupply } from '../../world/moneySupply.js';
 import { Ledger } from '../ledger.js';
+import { LanguageDepth } from '../languageDepth.js';
 
 Object.assign(Cartography, {
     // ── Map Reading / Applying ─────────────────
@@ -20,12 +21,17 @@ Object.assign(Cartography, {
     applyMap(player, map, world, opts = {}) {
         const accuracy = map.accuracy || 0.5;
         let tilesRevealed = 0;
+        // A map written in a tongue is read only to the share of its script you hold (opts.share overrides;
+        // a scribe's reading, or your own hand, opens all of it): the rest of its marks stay unread
+        const share = Number.isFinite(opts.share) ? opts.share : LanguageDepth.mapShare(player, map);
+        const keep = () => share >= 1 || Utils.random() < share;
+        if (share < 1) LanguageDepth.mapStudied(player, map);
 
         // Charted maps (drawn from a draft, charting.js): exactly the tiles charted
         if (map.charted && Array.isArray(map.tiles)) {
             for (const t of map.tiles) {
                 const tile = world.getTile(t.q, t.r);
-                if (!tile || tile.explored) continue;
+                if (!tile || tile.explored || !keep()) continue;
                 tile.explored = true;
                 tilesRevealed++;
             }
@@ -34,7 +40,7 @@ Object.assign(Cartography, {
         else if (map.type === 'kingdom' && map.tiles && map.tiles.length > 0) {
             for (const t of map.tiles) {
                 const tile = world.getTile(t.q, t.r);
-                if (!tile) continue;
+                if (!tile || !keep()) continue;
                 tile.explored = true;
                 tilesRevealed++;
             }
@@ -43,7 +49,7 @@ Object.assign(Cartography, {
                 const hexes = Hex.hexesInRange(map.centerQ, map.centerR, 5);
                 for (const hex of hexes) {
                     const tile = world.getTile(hex.q, hex.r);
-                    if (!tile) continue;
+                    if (!tile || !keep()) continue;
                     if (!tile.explored) {
                         tile.explored = true;
                         tilesRevealed++;
@@ -58,7 +64,7 @@ Object.assign(Cartography, {
                     const tile = world.getTile(q, r);
                     if (!tile) continue;
                     if (tile.regionId === map.regionId) {
-                        if (Utils.random() > accuracy) continue;
+                        if (Utils.random() > accuracy || !keep()) continue;
                         if (!tile.explored) {
                             tile.explored = true;
                             tilesRevealed++;
@@ -73,14 +79,16 @@ Object.assign(Cartography, {
             for (const hex of hexes) {
                 const tile = world.getTile(hex.q, hex.r);
                 if (!tile) continue;
-                if (Utils.random() > accuracy) continue;
+                if (Utils.random() > accuracy || !keep()) continue;
                 tile.explored = true;
                 tilesRevealed++;
             }
         }
 
         // Mark treasure maps
-        if (map.type === 'treasure' && map.treasureQ !== undefined) {
+        // (the mark itself is a label: it is read only from half the script up)
+        const labelRead = share >= 0.5;
+        if (map.type === 'treasure' && map.treasureQ !== undefined && labelRead) {
             const tTile = world.getTile(map.treasureQ, map.treasureR);
             if (tTile) {
                 tTile.explored = true;
@@ -97,8 +105,11 @@ Object.assign(Cartography, {
         }
 
         // Ancient maps may reveal POI locations
+        let sitesRead = 0;
         if (map.isAncient && map.sites) {
             for (const site of map.sites) {
+                if (!keep()) continue;
+                sitesRead++;
                 const siteTile = world.getTile(site.q, site.r);
                 if (siteTile) siteTile.explored = true;
             }
@@ -111,13 +122,13 @@ Object.assign(Cartography, {
 
         const deceit = (map.createdBy === player.name || opts.detected)
             ? { planted: 0, spotted: 0 }
-            : Cartography.plantDeceptions(player, map, world);
+            : Cartography.plantDeceptions(player, share < 1 ? { ...map, deliberateErrors: (map.deliberateErrors || []).filter(keep) } : map, world);
 
         // Ancient and treasure maps can mark an uncharted place (systems/discovery.js)
-        const discovery = Discovery.chartFromMap(player, world, map);
+        const discovery = labelRead ? Discovery.chartFromMap(player, world, map) : null;
 
         return {
-            tilesRevealed, accuracy, discovery,
+            tilesRevealed, accuracy, discovery, readShare: share, lang: map.lang || null, labelRead, sitesRead,
             hasErrors: (map.deliberateErrors || []).length > 0,
             deceptionsPlanted: deceit.planted,
             deceptionsSpotted: deceit.spotted,
@@ -513,6 +524,8 @@ Object.assign(Cartography, {
             }
         }
 
+        // (every chart is written in the tongue of the hand that drew it)
+        for (const m of maps) if (m.map && !m.map.lang) m.map.lang = LanguageDepth.mapLangFor(world, settlement, m.map);
         return maps;
     },
 

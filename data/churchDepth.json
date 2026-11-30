@@ -1,0 +1,112 @@
+{
+    "_doc": "The Church beyond your own faith (systems/churchDepth.js). BAN: what a ruler's long ban does: towns defect to a faithful neighbouring realm (KingdomAI.cedeTown), the player's own vassals renounce their oaths (Kingship vassals refuse the levy and nurse a grudge), an AI realm under a long ban that cannot buy its way out raises an antipope (a new rite, a see of its own); a personal ban shuts the temples' rites, church weddings and the town churchyard to the player (player.churchShut, read by Devotion._compute, Betrothals.processDay, Graveyards.kinQuote). ORDERS: monasteries that hold land, tithe the town's purse, copy books (the town's book shelves rise a tier: Books.shelfTier ctx.monastery), shelter travellers for a night and pay the see. RELICS: items with provenance that give a miracle's worth of devotion, can be bought, stolen, forged and exposed. ROUTES: a chain of a faith's shrines walked as one pilgrimage. FEASTS: saints' days, with a procession through the town (ui/innerMapTownWorld.js). All days are days of the 120-day year.",
+    "enabled": true,
+    "ban": {
+        "defect": { "afterDays": 240, "chance": 0.14, "maxHex": 10, "minTowns": 3, "cooldownDays": 240 },
+        "vassals": { "afterDays": 90, "chance": 0.35, "opinionBelow": 15, "refuseDays": 120, "grudge": 14, "maxPerWeek": 2 },
+        "antipope": { "afterDays": 720, "chance": 0.05, "rite": "antipapal", "relHit": -15 },
+        "shut": { "marriageDelayDays": 30 }
+    },
+    "orders": {
+        "perRealm": 2,
+        "townsPerOrder": 3,
+        "foundChance": 0.2,
+        "brothers": [8, 22],
+        "land": [20, 80],
+        "tithe": 0.004,
+        "titheCap": 40,
+        "costPerBrother": 1.2,
+        "keep": 150,
+        "seeShare": 0.3,
+        "copyWeeks": 8,
+        "copyCost": 6,
+        "shelterNights": 3,
+        "shelterAlms": 2,
+        "shelterFeeds": 0.8,
+        "kinds": ["Abbey", "Priory", "Monastery", "Hermitage"]
+    },
+    "relics": {
+        "perSite": 1,
+        "perOrder": 1,
+        "kinds": [
+            { "id": "bone", "name": "a finger-bone", "of": "of {saint}", "value": 120, "worth": 5 },
+            { "id": "cloth", "name": "a scrap of the cloak", "of": "of {saint}", "value": 70, "worth": 3 },
+            { "id": "skull", "name": "the skull", "of": "of {saint}", "value": 220, "worth": 8 },
+            { "id": "staff", "name": "the pilgrim's staff", "of": "of {saint}", "value": 150, "worth": 6 },
+            { "id": "lamp", "name": "the lamp", "of": "of {saint}", "value": 90, "worth": 4 },
+            { "id": "book", "name": "the psalter", "of": "of {saint}", "value": 180, "worth": 6 }
+        ],
+        "venerateCooldown": 30,
+        "venerateFee": 3,
+        "miracleChance": 0.18,
+        "miracleHeal": 30,
+        "standing": 1.2,
+        "karma": 1.5,
+        "priceMult": 1.6,
+        "forgeCost": 60,
+        "forgeSkill": 0.04,
+        "detect": { "base": 0.25, "order": 0.15, "perScholar": 0.02, "floor": 0.05 },
+        "sellShare": 0.5,
+        "exposeWeekly": 0.012,
+        "stealGood": "amulet",
+        "stolenRecognised": 0.4,
+        "grievance": 12,
+        "exposedStanding": -8
+    },
+    "routes": { "maxStops": 5, "maxLegHex": 14, "bonusStanding": 6, "bonusKarma": 6, "bonusRenown": 8 },
+    "feasts": { "perFaith": 4, "hours": [9, 17], "procession": 4, "pilgrims": 3, "alms": 8 },
+    "saints": ["Aldwyn", "Maren", "Oswin", "Hild", "Corvin", "Isolde", "Bertrand", "Ysolt", "Tomas", "Gerda", "Anselm", "Odile", "Fergus", "Brida", "Lucan", "Edda"],
+    "lines": {
+        "fear": [
+            "Keep your voice down. The Holy Office sits in the square and every other man is its informer.",
+            "I have said nothing. I have heard nothing. Ask someone else.",
+            "They took the cooper's wife on a neighbour's word. A neighbour's word, stranger.",
+            "I light my candles at the proper hours now. Best to be seen.",
+            "Pray loud, pray often, and never argue with a clerk.",
+            "My brother fled over the border last week. Do not tell anyone I said so."
+        ],
+        "hearing": [
+            "They are hearing cases in the square. I would not be seen near it if I were you.",
+            "The inquisitor sits till the evening. Most are sent home with a penance; some are not sent home at all."
+        ],
+        "ban": [
+            "The priests will not say a mass for the dead since the ban. Folk are burying their own in the lanes.",
+            "Our ruler is cast out of the faith. The old men say the harvest will rot for it.",
+            "The Church has shut its doors on the crown. We are not sure whose side God is on now."
+        ],
+        "banYou": [
+            "They say you lie under the ban, stranger. I would not be seen speaking to you at the church door.",
+            "The priest turned you away? Then you are no one's friend at the altar."
+        ],
+        "feast": [
+            "Happy feast, friend! The procession leaves the church at midday: you will see the reliquary borne through the square.",
+            "It is {saint}'s day. The whole town keeps it, and the pilgrims are in from the roads."
+        ],
+        "hearingCrowd": [
+            "Look at him. He does not look like a heretic.",
+            "God send he is let off with a fine.",
+            "Quiet! The inquisitor is speaking.",
+            "I knew her mother. A good woman, whatever they say."
+        ],
+        "accused": [
+            "I am no heretic. I say my prayers!",
+            "Someone put his name to a lie to save his own skin.",
+            "I will do the penance. Only do not take the house."
+        ],
+        "procession": [
+            "Make way for the saint!",
+            "Pray for us, {saint}!",
+            "Bare your head, friend, the relic passes."
+        ]
+    },
+    "texts": {
+        "defect": "{town} has had enough of a ruler under the ban of the Church, and throws in its lot with {faithful}.",
+        "defectYou": "{town} renounces your crown. A ruler cast out of the faith cannot hold it, say its elders, and the town goes over to {faithful}.",
+        "vassal": "{lord} renounces his oath to a crown cast out by the Church: his levy stays home and his dues are withheld.",
+        "antipope": "The Church has cast out {realm} and not lifted it; {realm} raises a pontiff of its own, and the faith is split in two.",
+        "orderFounded": "{order} is founded at {town} on {acres} acres, with {brothers} brothers.",
+        "relicMiracle": "Kneeling before {relic}, you are moved to tears, and something in you is mended.",
+        "relicStolen": "The reliquary of {order} is found empty: {relic} is gone.",
+        "relicExposed": "{relic} is found to be a forgery: a carved bone, a scrap of common cloth. The pilgrims turn away from {where}."
+    }
+}

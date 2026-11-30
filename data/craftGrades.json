@@ -40,7 +40,7 @@
         "perDifficulty": 0.25, "perInputGrade": 0.25, "forge": 0.7, "noise": 0.9
     },
     "_tools": "What counts as tools at the bench, and how much each helps (the best you carry is used; it wears by its grade: a Fine set lasts longer).",
-    "tools": { "tools": 1.0, "steel_tools": 1.5 },
+    "tools": { "tools": 1.0, "steel_tools": 1.5, "smiths_hammer": 2.2, "tanners_knife": 1.9, "weavers_shuttle": 1.9, "brewers_paddle": 1.9 },
 
     "_wear": "Goods worn on the body: the best grade held of a kind sets how much it does. clothing: freshness lost a day is divided by the grade's effect (player/core/needs.js).",
     "clothing": ["fine_garments", "fur_coat", "wool_cloak", "clothes"],

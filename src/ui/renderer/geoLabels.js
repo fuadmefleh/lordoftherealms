@@ -35,6 +35,44 @@ const STYLE = {
     pass: { px: 10.5, grow: 0, spacing: 0.06, caps: false, color: [242, 226, 192], alpha: 0.95, halo: 'rgba(20, 14, 8, 0.75)', rot: 0, prio: 2 },
 };
 
+// (sizes in half-pixel steps: a glide through zoom then asks for a few fonts, not a new one each frame; text widths and glyph rasters stay cached)
+const _q = (px) => Math.round(px * 2) / 2;
+// A name inked once (halo and letters) into a small canvas per kind, text and whole-pixel size, then
+// stamped each frame at its exact size: stroked text is re-rastered as paths on every draw, and a zoom
+// glide asks for a new size every frame. Level, at the screen's pixel ratio; kept to a few hundred.
+const _inked = new Map();
+const _INKED_MAX = 400;
+function _ink(S, kind, text, qpx, k, tw) {
+    const key = `${kind}|${text}|${qpx}|${k}`;
+    let e = _inked.get(key);
+    if (e) return e;
+    const pad = Math.ceil(Math.max(2, qpx * 0.24) + 3);
+    const w = Math.ceil(tw + S.spacing * qpx + pad * 2), h = Math.ceil(qpx * 1.5 + pad * 2);
+    let c;
+    try {
+        c = typeof OffscreenCanvas !== 'undefined' ? new OffscreenCanvas(Math.ceil(w * k), Math.ceil(h * k)) : document.createElement('canvas');
+        c.width = Math.ceil(w * k); c.height = Math.ceil(h * k);
+    } catch { return null; }
+    const g = c.getContext('2d');
+    if (!g) return null;
+    g.scale(k, k);
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.font = `italic ${S.caps ? 600 : 500} ${qpx}px ${FONT}`;
+    g.letterSpacing = `${(S.spacing * qpx).toFixed(1)}px`;
+    g.lineJoin = 'round';
+    g.strokeStyle = S.halo;
+    g.lineWidth = Math.max(2, qpx * 0.24);
+    const off = (S.spacing * qpx) / 2;
+    g.strokeText(text, w / 2 + off, h / 2);
+    g.fillStyle = `rgb(${S.color[0]}, ${S.color[1]}, ${S.color[2]})`;
+    g.fillText(text, w / 2 + off, h / 2);
+    if (_inked.size >= _INKED_MAX) _inked.clear();
+    e = { c, w, h, qpx };
+    _inked.set(key, e);
+    return e;
+}
+
 const _overlap = (a, b, pad) => !(a.right + pad < b.left || a.left - pad > b.right || a.bottom + pad < b.top || a.top - pad > b.bottom);
 
 Object.assign(Renderer.prototype, {
@@ -122,7 +160,7 @@ Object.assign(Renderer.prototype, {
             }
             const text = P.text;
             const sizeK = P.sizeK;
-            let px = textPx((S.px + S.grow * sizeK * 2) * (0.78 + 0.3 * Math.min(1.5, z)), 10);
+            let px = _q(textPx((S.px + S.grow * sizeK * 2) * (0.78 + 0.3 * Math.min(1.5, z)), 10));
             const elongated = P.elongated;
             let drawn = 0;
             for (const spot of spots) {
@@ -141,7 +179,7 @@ Object.assign(Renderer.prototype, {
                     // (no wider than the feature, by much: shrink, to the floor)
                     const span = (f.kind === 'river' ? 10 : Math.max(3, f.length)) * hexW * z * 1.25;
                     if (f.kind !== 'sea' && tw > span && px > 10.5) {
-                        const npx = Math.max(10, px * span / tw);
+                        const npx = _q(Math.max(10, px * span / tw));
                         tw *= npx / px;
                         px = npx;
                     }
@@ -163,6 +201,20 @@ Object.assign(Renderer.prototype, {
                     if (!at) continue;
                     placed.push(at.b);
                     drawn++;
+                    if (spacingOk) {
+                        const qpx = Math.max(10, Math.round(px));
+                        const ink = _ink(S, f.kind, text, qpx, this.canvas.pixelRatio || 1, textWidth(ctx, `italic ${S.caps ? 600 : 500} ${qpx}px ${FONT}`, text, `${(S.spacing * qpx).toFixed(1)}px`));
+                        if (ink) {
+                            const sc = px / qpx;
+                            ctx.save();
+                            ctx.translate(at.cx, at.cy);
+                            if (ang) ctx.rotate(ang);
+                            ctx.globalAlpha = alpha * S.alpha;
+                            ctx.drawImage(ink.c, -ink.w * sc / 2, -ink.h * sc / 2, ink.w * sc, ink.h * sc);
+                            ctx.restore();
+                            continue;
+                        }
+                    }
                     ctx.font = `italic ${S.caps ? 600 : 500} ${px}px ${FONT}`;
                     if (spacingOk) ctx.letterSpacing = `${(S.spacing * px).toFixed(1)}px`;
                     const [r, g, bl] = S.color;

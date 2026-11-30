@@ -53,12 +53,13 @@ function makePlayer() {
 /** Take the first affordable choice in every chamber, pressing on until the delve ends. */
 function runToEnd(player, world) {
     let res = null;
-    for (let i = 0; i < 10; i++) {
+    for (let i = 0; i < 20; i++) {
         const choices = Delves.describeChoices(player).filter(c => c.can.ok);
         res = Delves.choose(player, world, choices[0].id);
         expect(res.success).toBe(true);
         if (res.ended) return res;
-        expect(Delves.pressOn(player).success).toBe(true);
+        // (a hazard met on the way down is dealt with, then the chamber behind it)
+        if (Delves.active(player).phase === 'between') expect(Delves.pressOn(player).success).toBe(true);
     }
     return res;
 }
@@ -83,7 +84,8 @@ describe('delve content (data/delves.json)', () => {
         }
         expect(regular.size).toBeGreaterThanOrEqual(28);
         // every chamber is reachable from some kind, and finales are not regular chambers
-        for (const id of Object.keys(Delves.CHAMBERS)) expect(regular.has(id) || finales.has(id)).toBe(true);
+        const dens = new Set(Object.values(Delves.DEPTHS.occupants).map(o => o.chamber)); // (squatters' dens: the first hall of a retaken site)
+        for (const id of Object.keys(Delves.CHAMBERS)) expect(regular.has(id) || finales.has(id) || dens.has(id)).toBe(true);
         for (const f of finales) expect(regular.has(f)).toBe(false);
     });
 

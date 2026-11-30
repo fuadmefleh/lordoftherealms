@@ -45,11 +45,14 @@ describe('remembered text widths', () => {
     it('measures once per font and text', () => {
         clearTextWidths();
         let measured = 0;
-        const ctx = { font: '', measureText: (t) => { measured++; return { width: t.length * 7 }; } };
-        expect(textWidth(ctx, '12px serif', 'Hello')).toBe(35);
-        expect(textWidth(ctx, '12px serif', 'Hello')).toBe(35);
+        const ctx = { font: '', measureText: (t) => { measured++; return { width: t.length * 7 * (parseFloat(ctx.font) / 12) }; } };
+        expect(textWidth(ctx, '12px serif', 'Hello')).toBeCloseTo(35, 5);
+        expect(textWidth(ctx, '12px serif', 'Hello')).toBeCloseTo(35, 5);
         expect(measured).toBe(1);
-        expect(textWidth(ctx, '14px serif', 'Hello')).toBe(35);
+        // (another size of the same face is the same measure, scaled)
+        expect(textWidth(ctx, '14px serif', 'Hello')).toBeCloseTo(35 * 14 / 12, 5);
+        expect(measured).toBe(1);
+        expect(textWidth(ctx, '14px serif', 'Hello!')).toBeCloseTo(42 * 14 / 12, 5);
         expect(measured).toBe(2);
     });
 });

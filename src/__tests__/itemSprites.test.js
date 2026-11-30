@@ -46,7 +46,7 @@ describe('item sprites', () => {
     });
 
     it('goods without their own cell fall back to a generic kind', () => {
-        expect(itemSpriteKind('cabbage_seed')).toBe('sack');
+        expect(itemSpriteKind('cabbage_seed')).toBe('seed_packet');
         expect(itemSpriteKind('pelts')).toBe('bundle');
         expect(itemSpriteKind('honey')).toBe('barrel');
         expect(itemSpriteKind('gold')).toBe('chest');

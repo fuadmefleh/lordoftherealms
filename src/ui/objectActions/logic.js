@@ -5,6 +5,7 @@ import { Hotbar } from '../hotbar.js';
 import { PlayerInventory } from '../../player/inventory.js';
 import { FOOD_ITEMS, HEAL_ITEMS, MODAL_STYLE, MODAL_HEADER_STYLE, MODAL_BODY_STYLE, MODAL_FOOTER_STYLE } from './data.js';
 import { Crafting } from '../../player/crafting.js';
+import { CraftWorks } from '../../player/craftWorks.js';
 import { PracticeSkills } from '../../systems/practiceSkills.js';
 import { Ailments } from '../../systems/ailments.js';
 import { Endurance } from '../../player/endurance.js';
@@ -293,12 +294,16 @@ export function _showRecipeModal(game, objDef, title, icon, station) {
     const modal = document.createElement('div');
     modal.id = id;
     modal.style.cssText = MODAL_STYLE;
-    const recipes = Array.isArray(station) ? station : Crafting.recipes(station);
+    // (recipes still to be learned stay out of sight: player/craftDepth.js)
+    const recipes = (Array.isArray(station) ? station : Crafting.recipes(station)).filter(r => Crafting.knows(game.player, r));
     const building = InnerMap._insideBuilding || null;
+    const hereTile = game.world && game.world.getTile ? game.world.getTile(game.player.q, game.player.r) : null;
+    const hereTown = (hereTile && hereTile.settlement) || null;
     const rank = Crafting.rank(game.player);
 
     const recipeHtml = recipes.map((r, i) => {
-        const canMake = Crafting.canCraft(game.player, r);
+        const lockWhy = Crafting.blocked(game.player, r, { building });
+        const canMake = Crafting.canCraft(game.player, r) && !lockWhy;
         const opacity = canMake ? '1' : '0.4';
         const cursor = canMake ? 'cursor:pointer;' : 'cursor:not-allowed;';
         const ingredientStr = Object.entries(r.ingredients).map(([k, v]) => {
@@ -315,7 +320,15 @@ export function _showRecipeModal(game, objDef, title, icon, station) {
             .filter(x => x.p >= 0.03)
             .map(x => `<span style="color:${x.g.color}">${x.g.name} ${Math.round(x.p * 100)}%</span>`).join(' ');
         const lvStr = sk.practice ? `Lv ${PracticeSkills.level(game.player, sk.practice)}` : odds.level.toFixed(1);
-        const mins = Math.round(Crafting.hoursFor(game.player, r) * 60);
+        const mins = Math.round(Crafting.hoursFor(game.player, r, odds.speed) * 60);
+        const fuelP = odds.depth ? odds.depth.parts.fuel : null;
+        const depthStr = [
+            fuelP && fuelP.need > 0 ? (fuelP.cold ? `<span style="color:#e8a06a">🥶 no fuel: works cold</span>` : `🔥 ${fuelP.need} ${fuelP.item.replace(/_/g, ' ')}`) : '',
+            odds.parts.tool ? `${odds.parts.tool.condition < 25 ? '⚠️ ' : ''}tool ${Math.round(odds.parts.tool.condition)}%` : '',
+            odds.depth && odds.depth.parts.upgrades.ids.length ? `🏗️ ${odds.depth.parts.upgrades.ids.map(x => x.replace(/_/g, ' ')).join(', ')}` : '',
+            odds.depth && odds.depth.parts.familiarity > 0 ? `✋ practised +${odds.depth.parts.familiarity}` : '',
+            lockWhy ? `<span style="color:#e86a6a">🔒 ${lockWhy}</span>` : '',
+        ].filter(Boolean).join(' · ');
         const oddsStr = `${sk.icon} ${sk.name} ${lvStr} · Fail ${Math.round(odds.fail * 100)}%${sk.practice ? ` · ⏱️ ${mins} min` : ''}${r.smith ? ' · ⚒️ forge work' : ''}${odds.parts.tool ? ` · 🔧 ${odds.parts.tool.item.replace(/_/g, ' ')}` : ''}`;
         return `
             <div style="display:flex;align-items:center;gap:10px;padding:8px 10px;background:rgba(255,255,255,0.03);border-radius:6px;opacity:${opacity};${cursor}transition:background .15s"
@@ -328,6 +341,7 @@ export function _showRecipeModal(game, objDef, title, icon, station) {
                     <div style="font-size:10px;color:#6ab8db">Yields: ${resultStr}</div>
                     <div style="font-size:10px;color:#b9a77a">${oddsStr}</div>
                     ${gradeOdds ? `<div style="font-size:10px">${gradeOdds}</div>` : ''}
+                    ${depthStr ? `<div style="font-size:10px;color:#9d937c">${depthStr}</div>` : ''}
                 </div>
             </div>
         `;
@@ -367,7 +381,8 @@ export function _showRecipeModal(game, objDef, title, icon, station) {
         }
         _advanceTime(res.hours > 0 ? res.hours : 1);
         if (res.failed) {
-            game.ui.showNotification(`${recipe.icon} Spoiled`, `The work went wrong — you lost ${PlayerInventory.describe(res.lost) || 'nothing'}. (+${Crafting.practiceXp(res.skill, res.xp)} ${Crafting.skillDef(res.skill).name.toLowerCase()} xp)`, 'warning');
+            const scrapStr = res.salvaged && Object.keys(res.salvaged).length ? ` You save ${PlayerInventory.describe(res.salvaged)} of scrap.` : '';
+            game.ui.showNotification(`${recipe.icon} Spoiled`, `The work went wrong — you lost ${PlayerInventory.describe(res.lost) || 'nothing'}.${scrapStr} (+${Crafting.practiceXp(res.skill, res.xp)} ${Crafting.skillDef(res.skill).name.toLowerCase()} xp)`, 'warning');
         } else {
             const resultStr = Object.entries(res.results).map(([k, v]) => `${v}× ${k.replace(/_/g, ' ')}`).join(', ');
             const q = res.quality ? ` ${res.tierIcon} ${res.tierName}` : '';
@@ -375,7 +390,10 @@ export function _showRecipeModal(game, objDef, title, icon, station) {
         }
         if (res.levelUp) game.ui.showNotification(`${res.levelUp.icon} ${res.levelUp.name} Improved`, res.levelUp.text, 'success');
         if (res.skillUp) game.ui.showNotification(`${res.skillUp.icon} ${res.skillUp.name}`, `Your ${res.skillUp.name.toLowerCase()} improves to ${res.skillUp.level.toFixed(1)} (${res.skillUp.title}).`, 'success');
-        if (res.toolWorn) game.ui.showNotification('🔧 Tools Worn', 'A set of tools wore out at the work.', 'info');
+        if (res.toolWorn) game.ui.showNotification('🔧 Tool Worn Out', 'A tool wore out at the work: mend them before they go (Craft & Trade).', 'info');
+        else if (res.toolCondition != null && res.toolCondition > 0 && res.toolCondition <= 25) game.ui.showNotification('🔧 Tool Worn', `Your tool is badly worn (${Math.round(res.toolCondition)}%): mend it soon.`, 'info');
+        if (res.mark) game.ui.showNotification('✒️ Your Mark', `${res.mark.entry.name} carries your name: it will fetch more, and your renown grows (+${res.mark.renown}).`, 'success');
+        if (res.success && hereTown) for (const n of CraftWorks.afterCraft(game.player, hereTown, res)) game.ui.showNotification('🏛️ The Guild', n, 'info');
         if (res.rankUp) game.ui.showNotification(`${res.rankUp.icon} ${res.rankUp.name}`, `Your craft improves: you are now a ${res.rankUp.name}.`, 'success');
         game.ui.updateStats(game.player, game.world);
         Hotbar.refresh();
@@ -383,7 +401,7 @@ export function _showRecipeModal(game, objDef, title, icon, station) {
 
     window._execRecipe = (idx) => {
         const recipe = recipes[idx];
-        if (!recipe || !Crafting.canCraft(game.player, recipe)) return;
+        if (!recipe || !Crafting.canCraft(game.player, recipe) || Crafting.blocked(game.player, recipe, { building })) return;
         _removeModal(id);
         delete window._execRecipe;
         if (recipe.smith) {
@@ -396,12 +414,12 @@ export function _showRecipeModal(game, objDef, title, icon, station) {
                     // The forge's own window goes too (a day's labour replaces it with its
                     // pay panel; here nothing else would, and it stayed up, dead)
                     if (game.ui && typeof game.ui.hideCustomPanel === 'function') game.ui.hideCustomPanel();
-                    finish(recipe, Crafting.craft(game.player, recipe, { building, forgeScore: scorePercent }));
+                    finish(recipe, Crafting.craft(game.player, recipe, { building, forgeScore: scorePercent, world: game.world, settlement: hereTown }));
                 },
             });
             return;
         }
-        finish(recipe, Crafting.craft(game.player, recipe, { building }));
+        finish(recipe, Crafting.craft(game.player, recipe, { building, world: game.world, settlement: hereTown }));
     };
 }
 

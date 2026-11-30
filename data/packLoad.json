@@ -36,10 +36,10 @@
         "wool": 3, "textiles": 3, "linen": 2, "flax": 3, "hemp": 3, "rope": 1.5,
         "pelts": 4, "hide": 5, "leather": 3, "cured_furs": 4, "antler": 2, "feather": 0.1, "sinew": 0.2,
         "agri_parts": 10, "industry_parts": 12, "military_parts": 12, "infra_parts": 12, "commerce_parts": 8,
-        "glass": 3, "oil": 3, "lamp_oil": 2, "resin": 1, "tallow": 1, "dyes": 1, "ink": 0.5, "parchment": 0.2,
+        "glass": 3, "oil": 3, "lamp_oil": 2, "resin": 1, "tallow": 1, "charcoal": 1, "iron_bloom": 3, "scrap_iron": 1, "scrap_leather": 0.5, "rags": 0.3, "yarn": 0.4, "malt": 0.8, "strong_ale": 2, "metheglin": 2, "brandy": 1.5, "whisky": 1.5, "vinegar": 1.5, "iron_blade": 2, "steel_blade": 2, "nails": 0.5, "horseshoes": 2, "pewter": 2, "pewter_ware": 2, "bell": 20, "belt": 0.4, "satchel": 1, "harness": 4, "scabbard": 1, "smiths_hammer": 3, "tanners_knife": 0.5, "weavers_shuttle": 0.3, "brewers_paddle": 1, "dyes": 1, "ink": 0.5, "parchment": 0.2,
         "haft": 2, "grip": 0.5, "shield_boss": 2,
 
-        "clothes": 2, "boots": 3, "wool_cloak": 4, "fur_coat": 6, "fine_garments": 2,
+        "lute": 3, "fiddle": 2, "pipes": 1, "drum": 3, "harp": 8, "clothes": 2, "boots": 3, "wool_cloak": 4, "fur_coat": 6, "fine_garments": 2,
 
         "tools": 8, "steel_tools": 8, "waterskin": 1, "candles": 0.5, "fishing_net": 6, "fish_trap": 5, "fishing_spear": 4, "ash_rod": 2, "greenheart_rod": 3, "master_rod": 2.5,
         "bone_skates": 2, "iron_skates": 3, "treasure_map": 0, "book": 2, "rare_book": 2, "compass": 0.5, "torch": 1, "lantern": 2,

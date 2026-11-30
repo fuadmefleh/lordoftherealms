@@ -1083,7 +1083,10 @@ export const SettlementMarket = {
     /** Food shortage gauge 0..1 (moving average of the share of food need unmet). */
     foodShortage(settlement) {
         const m = settlement && settlement.market;
-        return m && m.short ? _clamp(_num(m.short.food), 0, 1) : 0;
+        if (!m || !m.short) return 0;
+        const f = _clamp(_num(m.short.food), 0, 1);
+        // (a town whose wild food is thin sinks into dearth sooner: m.wild.push, set by systems/marketDynamics.js)
+        return f > 0.02 && m.wild && m.wild.push > 0 ? _clamp(f + _num(m.wild.push), 0, 1) : f;
     },
 
     /**

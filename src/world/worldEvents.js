@@ -5,6 +5,7 @@
 import { Utils } from '../core/utils.js';
 import { Kingdom } from './kingdom.js';
 import { WEATHER_EFFECTS } from './weather.js';
+import { Calamities } from './calamities.js';
 import { Seasons } from './seasons.js';
 import { Economy } from './economy.js';
 import { CrownBooks } from './crownBooks.js';
@@ -985,6 +986,7 @@ export const WorldEvents = {
                 result.weatherHealthLost = lost;
             }
         }
+        Calamities.applyToPlayer(world, player, tile, result);
     },
 
     /**

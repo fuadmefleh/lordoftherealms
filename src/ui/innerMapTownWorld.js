@@ -63,6 +63,7 @@ import { InnerMap } from '../world/innerMap.js';
 import { CustomObjects } from '../world/customObjects.js';
 import { TownProps } from '../world/townProps.js';
 import { TownWorld, townHash } from '../systems/townWorld.js';
+import { ChurchDepth } from '../systems/churchDepth.js';
 import { CourtLetters } from '../systems/courtLetters.js';
 import { Petitions } from '../systems/petitions.js';
 import { InnerMapCharacters } from './innerMapCharacters.js';
@@ -722,6 +723,18 @@ export const InnerMapTownWorld = {
         if (v.inquisition) {
             add('inquisitor', 1, { name: v.inquisition.name, role: 'Inquisitor of the Holy Office', inqId: v.inquisition.id });
             add('clerk', 2, { role: TownWorld.name('clerk') });
+            // The hearing: the accused of the day stands before him, the town crowded about (systems/inquisition.js docket)
+            const dk = v.inquisition.docket;
+            const sitting = TownWorld.inHours(this._hour(), [8, 18]);
+            if (dk && sitting) {
+                add('accused', 1, { name: dk.who, role: `${dk.who}, before the Holy Office`, inqId: v.inquisition.id });
+                add('onlooker', Math.min(7, 2 + Math.round(_num(v.inquisition.fear) / 20)), { role: 'Townsfolk at the hearing', inqId: v.inquisition.id });
+            }
+        }
+        // A saint's day: the reliquary borne from the church through the square, the pilgrims behind it (systems/churchDepth.js)
+        if (v.feast && TownWorld.inHours(this._hour(), v.feast.hours)) {
+            add('bearer', Math.max(2, _num(v.feast.bearers, 4)), { role: `Bearer of the reliquary of St ${v.feast.saint}`, saint: v.feast.saint });
+            add('procession', Math.max(1, _num(v.feast.pilgrims, 3)), { role: `Pilgrim at the feast of St ${v.feast.saint}`, saint: v.feast.saint });
         }
         add('beggar', Math.min(5, v.beggars), { role: TownWorld.name('beggar') });
         // The famine in every era: the bread line, a guard at the barred granary
@@ -772,7 +785,7 @@ export const InnerMapTownWorld = {
     },
 
     _fallbackPreset(w, id) {
-        const type = w.kind === 'beggar' || w.kind === 'dole' ? 'beggar' : w.kind === 'preacher' || w.kind === 'inquisitor' || w.kind === 'clerk' || w.kind === 'alms_keeper' ? 'priest' : w.kind === 'messenger' || w.kind === 'petitioner' || w.kind === 'queue' || w.kind === 'teamster' ? 'villager' : 'guard';
+        const type = w.kind === 'beggar' || w.kind === 'dole' ? 'beggar' : w.kind === 'preacher' || w.kind === 'inquisitor' || w.kind === 'clerk' || w.kind === 'alms_keeper' || w.kind === 'bearer' ? 'priest' : w.kind === 'messenger' || w.kind === 'petitioner' || w.kind === 'queue' || w.kind === 'teamster' ? 'villager' : 'guard';
         return InnerMapCharacters.getPresetForNPC(type, id) || null;
     },
 
@@ -800,7 +813,7 @@ export const InnerMapTownWorld = {
         const id = ID_BASE + (npcs.reduce((m, n) => Math.max(m, _num(n.id)), 0) % 100000) + 1;
         let x = _hash32(`${this._townKey}|${w.key}|${this._day}`);
         const rng = () => { x = (Math.imul(x, 1664525) + 1013904223) >>> 0; return x / 4294967296; };
-        const type = w.kind === 'beggar' || w.kind === 'beggar_up' || w.kind === 'dole' ? 'beggar' : w.kind === 'preacher' || w.kind === 'inquisitor' || w.kind === 'clerk' || w.kind === 'alms_keeper' ? 'priest' : w.kind === 'soldier' || w.kind === 'garrison' || w.kind === 'muster' || w.kind === 'granary_guard' ? 'guard' : 'villager';
+        const type = w.kind === 'beggar' || w.kind === 'beggar_up' || w.kind === 'dole' ? 'beggar' : w.kind === 'preacher' || w.kind === 'inquisitor' || w.kind === 'clerk' || w.kind === 'alms_keeper' || w.kind === 'bearer' ? 'priest' : w.kind === 'soldier' || w.kind === 'garrison' || w.kind === 'muster' || w.kind === 'granary_guard' ? 'guard' : 'villager';
         const npc = InnerMap._makeNpc(type, id, rng) || InnerMap._makeNpc('villager', id, rng);
         if (!npc) return null;
         // Where they come in: the crusaders and callers at a gate; the rest at their place
@@ -823,7 +836,7 @@ export const InnerMapTownWorld = {
         npc.visitsLeft = 99;
         npc.preset = this._fallbackPreset(w, id);
         npc._twPreset = this._presetFor(w);
-        npc._tw = { kind: w.kind, key: w.key, i: w.i, kingdomId: w.kingdomId, inqId: w.inqId, leg: 0, waitUntil: 0, home: null, born: this._clock, line: 0 };
+        npc._tw = { kind: w.kind, key: w.key, i: w.i, kingdomId: w.kingdomId, inqId: w.inqId, saint: w.saint, leg: 0, waitUntil: 0, home: null, born: this._clock, line: 0 };
         // (fighting one of them is assault on the realm's man, as on anyone: no special licence)
         npcs.push(npc);
         this._figs.push(npc);
@@ -879,10 +892,24 @@ export const InnerMapTownWorld = {
                 base = sq[Math.min(sq.length - 1, 1)] || A.center;
                 break;
             case 'inquisitor':
-            case 'clerk': {
+            case 'clerk':
+            case 'accused':
+            case 'onlooker': {
                 const c = door(church);
                 const mid = c ? { q: Math.round((c.q + A.center.q) / 2), r: Math.round((c.r + A.center.r) / 2) } : sq[0];
                 base = w.kind === 'clerk' ? { q: mid.q + (w.i ? 1 : -1), r: mid.r } : mid;
+                // (the accused before the bench, the crowd in a half-ring behind him)
+                if (w.kind === 'accused') base = { q: mid.q, r: mid.r + 2 };
+                else if (w.kind === 'onlooker') base = { q: mid.q + Math.trunc(((w.i % 4) - 1.5) * 1.6), r: mid.r + 3 + Math.floor(w.i / 4) };
+                ring = w.kind === 'onlooker' ? 2 : 1;
+                break;
+            }
+            case 'bearer':
+            case 'procession': {
+                // (out of the church door and on into the square, the bearers first, the pilgrims after)
+                const c = door(church);
+                const lead = c ? { q: c.q, r: c.r + 2 } : sq[0];
+                base = w.kind === 'bearer' ? { q: lead.q + (w.i % 2 ? 1 : -1), r: lead.r + Math.floor(w.i / 2) } : { q: lead.q + (w.i % 3) - 1, r: lead.r + 3 + Math.floor(w.i / 3) };
                 ring = 1;
                 break;
             }
@@ -1024,6 +1051,24 @@ export const InnerMapTownWorld = {
                 case 'clerk':
                     this._keep(npc, tw.home, { type: 'hearing', icon: '📜', label: 'Writing it down', anim: 'emotes', quiet: true }, near, 'clerk', 15, tokens);
                     break;
+                case 'accused':
+                    this._keep(npc, tw.home, { type: 'hearing', icon: '⛓️', label: 'Before the Holy Office', anim: 'idle', quiet: true }, false);
+                    if (this._at(npc, tw.home)) npc.facing = InnerMapCharacters.DIR_UP;
+                    if (near) this._churchSay(npc, 'accused', 18);
+                    break;
+                case 'onlooker':
+                    this._keep(npc, tw.home, { type: 'hearing', icon: '👀', label: 'Watching the hearing', anim: 'idle', quiet: true }, false);
+                    if (this._at(npc, tw.home)) npc.facing = InnerMapCharacters.DIR_UP;
+                    if (near) this._churchSay(npc, 'hearingCrowd', 22);
+                    break;
+                case 'bearer':
+                    this._keep(npc, tw.home, { type: 'preach', icon: '🕯️', label: 'Bearing the reliquary', anim: 'idle', quiet: true }, false);
+                    if (near && tw.i === 0) this._churchSay(npc, 'procession', 16, { saint: `St ${tw.saint || 'the saint'}` });
+                    break;
+                case 'procession':
+                    this._keep(npc, tw.home, { type: 'preach', icon: '🙏', label: 'Following the saint', anim: 'idle', quiet: true }, false);
+                    if (near) this._churchSay(npc, 'procession', 26, { saint: `St ${tw.saint || 'the saint'}` });
+                    break;
                 case 'wounded':
                     this._keep(npc, tw.home, { type: 'wounded', icon: '🩸', label: 'Wounded', anim: 'sitting', quiet: true }, near, 'wounded', 22, tokens);
                     break;
@@ -1046,6 +1091,19 @@ export const InnerMapTownWorld = {
         npc.facing = activity.anim === 'sitting' || activity.type === 'preach' || activity.type === 'hearing' ? InnerMapCharacters.DIR_DOWN : npc.facing;
         npc.activity = activity;
         if (talk && pool) this._say(npc, pool, every, tokens);
+    },
+
+    /** A line of the Church's streets (data/churchDepth.json lines: the hearing's crowd, the accused, the procession). */
+    _churchSay(npc, pool, every, vars = {}) {
+        const tw = npc._tw;
+        if (npc._bark && npc._bark.until > _now()) return;
+        if (this._clock < this._voiceAt) return;
+        if (this._clock - tw.line < every * (0.8 + townHash('ev', tw.key, Math.floor(this._clock / every)) * 0.5)) return;
+        tw.line = this._clock;
+        const text = ChurchDepth.line(pool, `${tw.key}|${Math.floor(this._clock)}`, vars);
+        if (!text) return;
+        this._bark(npc, text);
+        this._voiceAt = this._clock + 3.2;
     },
 
     _say(npc, pool, every, tokens) {
@@ -1457,7 +1515,7 @@ export const InnerMapTownWorld = {
             if (!tw) continue;
             if (tw.kind === 'preacher') {
                 out.push({ type: 'action', action: 'tw_cross', label: 'Hear the Preacher Out', icon: '✝️', desc: 'The call to the holy war, and whether you may take the cross', npc });
-            } else if (tw.kind === 'inquisitor' || tw.kind === 'clerk') {
+            } else if (tw.kind === 'inquisitor' || tw.kind === 'clerk' || tw.kind === 'accused' || tw.kind === 'onlooker' || tw.kind === 'bearer' || tw.kind === 'procession') {
                 out.push({ type: 'action', action: 'tw_inq', label: 'Before the Holy Office', icon: '⚖️', desc: 'The inquisitor sitting here: host him, bribe him, hinder the hearing', npc });
             } else if (tw.kind === 'messenger') {
                 out.push({ type: 'action', action: 'tw_letter', label: 'Take the Letter', icon: '✉️', desc: 'Read what has come for you', npc });

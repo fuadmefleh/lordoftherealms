@@ -1,0 +1,179 @@
+{
+    "_doc": "Calamities (src/world/calamities.js): regional disasters that begin, last days or weeks and end. A region (a `region`-hex square) is looked at once a week; each eligible kind rolls (hash of world seed, region, kind, day: the shared RNG is never drawn) with perYear events per eligible region a year, shaped by `seasons` (relative weights, normalised), the climate (`wetBias`, `temp` window) and compounding (`boost`: another kind already over the place makes it likelier: a drought lights wildfires). An event has a centre, `radius` hexes, `sev` 0..1, `lead` days of warning (signs, Calamities.forecast) and `days` of duration. `cover` says which hexes inside the radius it touches. `travel`/`sea` are the share of speed lost / sea danger at full severity, `farm` the share of the growing season's yield lost (world/harvests.js reads Calamities.farmFactor), `exposure` the health an unsheltered traveller loses a day (cold/heat/hit), `impact` what a town in the footprint suffers once (damage to its buildings, dead and homeless shares of its people, shares of the named goods destroyed out of its stores), `drain` a daily share of stores spoiled while it lasts. `sign` is the weather lore that foretells it. Nothing here makes goods, coin or people: destroyed goods are simply gone, the homeless walk to other towns.",
+    "enabled": true,
+    "region": 16,
+    "examineEvery": 7,
+    "maxActive": 48,
+    "tick": 3,
+    "recentCap": 24,
+    "lore": { "max": 400, "half": 90, "floor": 0.45, "ceil": 0.95, "perDayOutdoors": 1, "perSignSeen": 2 },
+    "town": { "strickenDays": 60, "needPerHead": 0.1, "needCap": 400, "remit": 0.5, "reliefRenown": 0.02, "reliefRenownCap": 4, "rebuildGoldPerPoint": 400 },
+    "player": { "campShare": 0.5, "clothesShare": 0.4, "loreShare": 0.25, "coldGear": ["wool_cloak", "fur_coat"], "bolt": 8 },
+    "climateBias": { "perWet": 5 },
+    "kinds": {
+        "drought": {
+            "icon": "🏜️", "label": "Drought", "need": "land", "cover": "land", "perYear": 0.28,
+            "seasons": { "Spring": 0.4, "Summer": 2.0, "Autumn": 1.2, "Winter": 0.1 },
+            "wetBias": -1, "temp": [0.3, 1],
+            "days": [28, 70], "radius": [7, 12], "sev": [0.3, 0.95], "lead": [8, 18],
+            "travel": 0.03, "farm": 0.65, "exposure": { "heat": 1 },
+            "sign": "The wells sink, the dew does not come and the old folk watch a cloudless sky",
+            "begin": "A drought grips the land about {near}: the streams shrink and the fields crack.",
+            "end": "The rains return to the lands about {near}; the drought is broken."
+        },
+        "flood": {
+            "icon": "🌊", "label": "Flood", "need": "river", "cover": "river", "perYear": 0.5,
+            "seasons": { "Spring": 2.2, "Summer": 0.6, "Autumn": 1.0, "Winter": 0.4 },
+            "wetBias": 1, "temp": [0.25, 1],
+            "days": [6, 20], "radius": [5, 10], "sev": [0.3, 1], "lead": [2, 6],
+            "travel": 0.5, "fordBlock": 0.45, "bridgeWash": 0.7, "farm": 0.5, "sea": 0, "exposure": { "hit": 1 },
+            "impact": { "damage": 0.2, "dead": 0.004, "homeless": 0.06, "goods": { "share": 0.35, "list": ["grain", "flour", "bread", "salt", "textiles", "wood", "firewood", "hay"] } },
+            "drain": { "share": 0.015, "list": ["grain", "flour", "bread", "hay"] },
+            "sign": "The brooks run brown and high, and the river is already lapping the lowest reeds",
+            "begin": "The river bursts its banks about {near}: streets and cellars are under water.",
+            "end": "The flood about {near} drains away, leaving mud and ruin."
+        },
+        "hail": {
+            "icon": "🧊", "label": "Hailstorm", "need": "land", "cover": "land", "perYear": 0.5,
+            "seasons": { "Spring": 1.2, "Summer": 2.2, "Autumn": 0.6, "Winter": 0 },
+            "temp": [0.4, 1],
+            "days": [1, 2], "radius": [3, 6], "sev": [0.25, 1], "lead": [0, 1],
+            "travel": 0.2, "farm": 0.7, "exposure": { "hit": 3 },
+            "impact": { "damage": 0.03 },
+            "sign": "A green-black wall of cloud banks in the west and the air turns suddenly cold",
+            "begin": "Hail the size of walnuts hammers the country about {near}.",
+            "end": "The hail has passed over {near}; the fields lie shredded."
+        },
+        "frost": {
+            "icon": "🥶", "label": "Hard Frost", "need": "land", "cover": "land", "perYear": 0.55,
+            "seasons": { "Spring": 1.6, "Summer": 0, "Autumn": 1.8, "Winter": 0.6 },
+            "temp": [0, 0.55],
+            "days": [2, 6], "radius": [6, 12], "sev": [0.3, 1], "lead": [1, 3],
+            "travel": 0.1, "farm": 0.6, "exposure": { "cold": 2 },
+            "sign": "The sky clears at dusk, the stars are hard and bright and the air smells of iron",
+            "begin": "A hard frost comes down on the country about {near}: blossom and seedlings are blackened.",
+            "end": "The frost about {near} lifts."
+        },
+        "blizzard": {
+            "icon": "❄️", "label": "Blizzard", "need": "land", "cover": "land", "perYear": 0.7,
+            "seasons": { "Spring": 0.3, "Summer": 0, "Autumn": 1.0, "Winter": 2.7 },
+            "temp": [0, 0.4],
+            "days": [3, 9], "radius": [6, 12], "sev": [0.3, 1], "lead": [1, 4],
+            "travel": 0.7, "sea": 0.5, "farm": 0.1, "exposure": { "cold": 5 },
+            "impact": { "damage": 0.02, "dead": 0.002 },
+            "sign": "A pale halo rings the sun and the wind backs into the north",
+            "begin": "A blizzard closes the roads about {near}.",
+            "end": "The blizzard about {near} blows itself out."
+        },
+        "heatwave": {
+            "icon": "🔥", "label": "Heat Wave", "need": "land", "cover": "land", "perYear": 0.5,
+            "seasons": { "Spring": 0.1, "Summer": 3.2, "Autumn": 0.5, "Winter": 0 },
+            "wetBias": -0.5, "temp": [0.55, 1],
+            "days": [5, 14], "radius": [7, 13], "sev": [0.3, 1], "lead": [2, 5],
+            "travel": 0.25, "farm": 0.3, "exposure": { "heat": 3 },
+            "drain": { "share": 0.03, "list": ["meat", "fish", "cheese", "milk", "fruit", "vegetables", "dried_meat"] },
+            "sign": "The mornings dawn hazy and breathless, and the cattle stand in the ponds",
+            "begin": "A killing heat settles on the lands about {near}: food spoils overnight.",
+            "end": "The heat about {near} breaks at last."
+        },
+        "storm": {
+            "icon": "⛈️", "label": "Great Storm", "need": "any", "cover": "any", "perYear": 0.9,
+            "seasons": { "Spring": 1.0, "Summer": 1.1, "Autumn": 1.6, "Winter": 0.9 },
+            "days": [1, 4], "radius": [4, 9], "sev": [0.25, 1], "lead": [1, 4],
+            "travel": 0.45, "sea": 0.7, "farm": 0.15, "exposure": { "hit": 1 }, "bolt": 0.04, "fire": 0.05,
+            "impact": { "damage": 0.06, "dead": 0.001 },
+            "sign": "A red sky at morning, swallows skimming low and a restless wind",
+            "begin": "A great storm breaks over {near}: gales and lightning.",
+            "end": "The storm over {near} moves off."
+        },
+        "wildfire": {
+            "icon": "🔥", "label": "Wildfire", "need": "burn", "cover": "burn", "perYear": 0.22,
+            "seasons": { "Spring": 0.3, "Summer": 2.2, "Autumn": 1.4, "Winter": 0 },
+            "wetBias": -1.5, "temp": [0.45, 1], "boost": { "drought": 3, "heatwave": 2, "storm": 1.5 },
+            "days": [5, 20], "radius": [4, 8], "sev": [0.3, 1], "lead": [0, 2],
+            "travel": 0.8, "farm": 0.5, "exposure": { "hit": 4 },
+            "impact": { "damage": 0.3, "dead": 0.006, "homeless": 0.1, "goods": { "share": 0.4, "list": ["grain", "flour", "wood", "firewood", "planks", "textiles", "hay", "charcoal"] } },
+            "sign": "A haze of smoke in the far hills and the birds flying out of the wood",
+            "begin": "Wildfire races through the dry country about {near}.",
+            "end": "The wildfire about {near} has burned itself out."
+        },
+        "locusts": {
+            "icon": "🦗", "label": "Locust Swarm", "need": "land", "cover": "land", "perYear": 0.1,
+            "seasons": { "Spring": 0.8, "Summer": 2.0, "Autumn": 1.0, "Winter": 0 },
+            "wetBias": -1, "temp": [0.55, 1], "boost": { "drought": 3 },
+            "days": [12, 30], "radius": [6, 10], "sev": [0.35, 1], "lead": [4, 8],
+            "travel": 0.05, "farm": 0.8,
+            "impact": { "goods": { "share": 0.3, "list": ["grain", "flour", "vegetables", "fruit", "hay"] } },
+            "sign": "A dark cloud on the southern horizon that hums, and the first stripped fields beyond the hills",
+            "begin": "Locusts darken the sky about {near} and strip the fields bare.",
+            "end": "The locusts about {near} have gone, leaving bare stalks."
+        },
+        "blight": {
+            "icon": "🍂", "label": "Blight", "need": "land", "cover": "land", "perYear": 0.2,
+            "seasons": { "Spring": 0.8, "Summer": 1.6, "Autumn": 1.2, "Winter": 0 },
+            "wetBias": 1.5, "temp": [0.3, 1],
+            "days": [20, 50], "radius": [6, 11], "sev": [0.3, 0.95], "lead": [3, 6],
+            "travel": 0, "farm": 0.55,
+            "drain": { "share": 0.008, "list": ["grain", "vegetables", "fruit"] },
+            "sign": "The leaves curl black at the edges and the old folk smell sweetness on the damp air",
+            "begin": "A blight rots the crops about {near}.",
+            "end": "The blight about {near} has run its course."
+        },
+        "landslide": {
+            "icon": "⛰️", "label": "Landslide", "need": "high", "cover": "high", "perYear": 0.22,
+            "seasons": { "Spring": 1.8, "Summer": 0.5, "Autumn": 1.4, "Winter": 1.0 },
+            "wetBias": 2,
+            "days": [3, 10], "radius": [2, 4], "sev": [0.4, 1], "lead": [0, 1],
+            "travel": 0.9, "farm": 0, "exposure": { "hit": 6 }, "buried": 0.12,
+            "impact": { "damage": 0.15, "dead": 0.01, "homeless": 0.05 },
+            "sign": "Small stones rattle down the slopes and the springs run muddy",
+            "begin": "A landslide thunders down the slopes about {near} and buries the road.",
+            "end": "The road about {near} is cleared of the slide."
+        },
+        "seastorm": {
+            "icon": "🌊", "label": "Sea Gale", "need": "water", "cover": "water", "perYear": 0.9,
+            "seasons": { "Spring": 0.9, "Summer": 0.6, "Autumn": 1.7, "Winter": 1.5 },
+            "days": [2, 6], "radius": [5, 10], "sev": [0.3, 1], "lead": [1, 4],
+            "travel": 0.6, "sea": 1.5,
+            "sign": "A long swell rolls in from a quiet sea and the gulls are all ashore",
+            "begin": "A gale blows up on the waters off {near}: ships will founder.",
+            "end": "The gale off {near} blows out."
+        },
+        "fog": {
+            "icon": "🌫️", "label": "Sea Fog", "need": "water", "cover": "water", "perYear": 0.8,
+            "seasons": { "Spring": 1.3, "Summer": 0.5, "Autumn": 1.6, "Winter": 1.0 },
+            "days": [2, 7], "radius": [4, 9], "sev": [0.3, 1], "lead": [0, 1],
+            "travel": 0.35, "sea": 0.55,
+            "sign": "A wet grey hush lies on the harbour and the bells sound muffled",
+            "begin": "A thick fog lies on the waters off {near}: ships grope blind.",
+            "end": "The fog off {near} lifts."
+        },
+        "earthquake": {
+            "icon": "🌋", "label": "Earthquake", "need": "land", "cover": "any", "perYear": 0.04,
+            "seasons": { "Spring": 1, "Summer": 1, "Autumn": 1, "Winter": 1 },
+            "boost": { "ash": 4 },
+            "days": [1, 4], "radius": [4, 9], "sev": [0.35, 1], "lead": [0, 0],
+            "travel": 0.3, "sea": 0.6, "exposure": { "hit": 3 },
+            "impact": { "damage": 0.35, "dead": 0.02, "homeless": 0.14, "goods": { "share": 0.1, "list": ["glass", "pottery", "ale", "wine", "oil"] } },
+            "sign": "Dogs howl without cause, the wells slop in the night and birds will not roost",
+            "begin": "The earth shakes about {near}: walls fall and the roads crack.",
+            "end": "The tremors about {near} have stilled."
+        },
+        "ash": {
+            "icon": "🌫️", "label": "Ashfall", "need": "volcano", "cover": "any", "perYear": 0.1,
+            "seasons": { "Spring": 1, "Summer": 1, "Autumn": 1, "Winter": 1 },
+            "days": [8, 25], "radius": [6, 12], "sev": [0.3, 1], "lead": [0, 3],
+            "travel": 0.4, "sea": 0.25, "farm": 0.4, "exposure": { "hit": 2 },
+            "impact": { "damage": 0.1, "dead": 0.003, "goods": { "share": 0.15, "list": ["grain", "flour", "hay"] } },
+            "sign": "A thread of smoke over the fire mountain and a smell of sulphur on the wind",
+            "begin": "The fire mountain erupts: ash falls on the country about {near}.",
+            "end": "The ash about {near} thins and the sun returns."
+        }
+    },
+    "text": {
+        "struck": "{icon} {town} is stricken: {what}.",
+        "refugees": "{n} people leave {town} for safer towns.",
+        "relief": "Grain for {town}",
+        "bolt": "You are struck by lightning!"
+    }
+}

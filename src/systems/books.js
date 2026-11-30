@@ -25,6 +25,7 @@ import { Devotion } from './devotion.js';
 import { Library } from './library.js';
 // (the player's own letters: can they read it, and how fast — systems/literacy.js)
 import { Literacy } from './literacy.js';
+import { Languages } from './languages.js';
 
 const _num = (v, d = 0) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
 const _obj = v => (v && typeof v === 'object' && !Array.isArray(v) ? v : null);
@@ -86,7 +87,8 @@ export const Books = {
         const C = Books.config();
         if (ctx.temple) return _num(C.templeTier, 3);
         const type = ctx.settlementType;
-        return _num((C.tierBySettlement || {})[type], 1);
+        // (a monastery's scriptorium in the town raises its shelves a tier: systems/churchDepth.js)
+        return Math.min(_num(C.templeTier, 3), _num((C.tierBySettlement || {})[type], 1) + (ctx.monastery ? 1 : 0));
     },
 
     /** Unread books a shelf of this tier could hold. */
@@ -123,6 +125,9 @@ export const Books = {
         const day = _day(world);
         const unread = Literacy.readingGate(player);
         if (unread) return { text: unread, book, progress: _num(st.progress[book.id]), sittings: Math.max(1, _num(book.sittings, 3)), counted: false, rewards: [], cannotRead: true };
+        // A book in a foreign tongue needs its script (and for scripture, the meaning: systems/languageDepth.js)
+        const foreign = Languages.readBook(player, book);
+        if (foreign.blocked) return { text: foreign.blocked, book, progress: _num(st.progress[book.id]), sittings: Math.max(1, _num(book.sittings, 3)), counted: false, rewards: [], cannotRead: true };
         if (st.today.day !== day) st.today = { day, n: 0 };
         st.current = book.id;
         const sittings = Math.max(1, _num(book.sittings, 3));

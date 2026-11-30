@@ -14,6 +14,7 @@
 
 import { InnerMap } from '../world/innerMap.js';
 import { Crops } from '../systems/crops.js';
+import { Farming } from '../systems/farming.js';
 import { HandBuilding } from '../world/handBuilding.js';
 import { InnerMapDigging } from './innerMapDigging.js';
 import { FoodSkills } from '../systems/foodSkills.js';
@@ -136,7 +137,7 @@ export const InnerMapFarming = {
     },
 
     _emptyCell: (cell) => !cell || !cell.crop,
-    _thirsty: (cell) => !!(cell && cell.crop && !cell.dead && !cell.watered && !Crops.isRipe(cell)),
+    _thirsty: (cell) => !!(cell && cell.crop && !cell.dead && !cell.watered && !cell.mature && !Crops.isRipe(cell)),
     _ripe: (cell) => Crops.isRipe(cell),
 
     // ══════════════════════════════════════════════
@@ -164,16 +165,18 @@ export const InnerMapFarming = {
             const season = Crops.season(world);
             const held = Crops.seedsHeld(player, season);
             const more = this._field(game, q, r, this._emptyCell, 1).length > 0;
+            items.push({ type: 'disabled', label: `🪱 ${Crops.soilLine(player, world, h.q, h.r, q, r)}` });
             for (const s of held) {
                 if (!s.inSeason) {
                     items.push({ type: 'disabled', label: `${s.crop.icon} ${s.crop.name} — sown in ${s.crop.sow.join(' or ')}, not ${season}` });
                     continue;
                 }
                 const days = Crops.growDays(s.crop);
-                items.push({ type: 'action', action: 'farm_plant', cropId: s.crop.id, label: `Plant ${s.crop.name}`, icon: s.crop.icon, desc: `${_plural(s.qty, 'seed', 'seeds')} · ripe in about ${days} days with water` });
+                items.push({ type: 'action', action: 'farm_plant', cropId: s.crop.id, label: `Plant ${s.crop.name}`, icon: s.crop.icon, desc: `${_plural(s.qty, s.crop.perennial ? 'sapling' : 'seed', s.crop.perennial ? 'saplings' : 'seeds')} · ${s.crop.perennial ? `bears after ${Math.round(days / 120 * 10) / 10} years` : `ripe in about ${days} days with water`}${this._fitNote(player, world, h, q, r, s.crop)}` });
                 if (more && s.qty > 1) items.push({ type: 'action', action: 'farm_plant_row', cropId: s.crop.id, label: `Sow the Row (${s.crop.name})`, icon: '🌱', desc: 'Sow this and the empty tilled ground joined to it, while the seed lasts' });
             }
             if (!held.length) items.push({ type: 'disabled', label: '🌱 Plant — you carry no seed (markets sell it)' });
+            this._amendItems(items, player);
             return items;
         }
         items.push({ type: 'header', label: `${status.crop.icon} ${status.crop.name}` });
@@ -197,8 +200,28 @@ export const InnerMapFarming = {
         } else {
             items.push({ type: 'disabled', label: `💧 ${line}` });
         }
+        this._amendItems(items, player);
         items.push({ type: 'action', action: 'farm_clear', label: 'Pull It Up', icon: '✂️', desc: 'Dig the crop out: the seed is lost' });
         return items;
+    },
+
+    /** A line on how the ground and the last crops suit this one: "· soil 82% · same family as last: -15%". */
+    _fitNote(player, world, h, q, r, crop) {
+        const fx = Farming.rotationFx(player, world, h.q, h.r, q, r, crop);
+        const parts = [];
+        const f = Farming.fertility(player, world, h.q, h.r, q, r);
+        parts.push(`soil ${Math.round(f * 100)}%`);
+        if (fx.suit < 0.95) parts.push(`ground/climate ${Math.round(fx.suit * 100)}%`);
+        if (fx.rot < 1) parts.push(`same family as before ${Math.round((fx.rot - 1) * 100)}%`);
+        else if (fx.rot > 1.01) parts.push(`good rotation +${Math.round((fx.rot - 1) * 100)}%`);
+        return ` · ${parts.join(' · ')}`;
+    },
+
+    /** Menu entries for the dressings (manure, marl, ash) the player carries. */
+    _amendItems(items, player) {
+        for (const a of Farming.amendments(player)) {
+            if (a.have > 0) items.push({ type: 'action', action: 'farm_amend', kind: a.id, label: a.label, icon: '🪱', desc: `${_plural(a.have, 'load', 'loads')} in your packs` });
+        }
     },
 
     /** Run a farm_* menu action. True when it was one. */
@@ -212,6 +235,7 @@ export const InnerMapFarming = {
             case 'farm_harvest': this.harvest(game, q, r, false); return true;
             case 'farm_harvest_all': this.harvest(game, q, r, true); return true;
             case 'farm_clear': this.clear(game, q, r); return true;
+            case 'farm_amend': this.amend(game, q, r, item.kind); return true;
             default: return false;
         }
     },
@@ -224,7 +248,14 @@ export const InnerMapFarming = {
     _work(game, kind, q, r, verb, done) {
         const C = Crops.config();
         // A practised farmer works quicker (systems/foodSkills.js)
-        const quick = kind === 'clear' ? 1 : FoodSkills.farmWorkMult(game && game.player);
+        const hexNow = this.hex();
+        const cellNow = this.cellAt(game, q, r);
+        const cropNow = cellNow && cellNow.crop ? Crops.crop(cellNow.crop) : null;
+        const toolKind = kind === 'plant' ? 'sow' : kind;
+        const tool = game && game.player ? Farming.toolFor(game.player, toolKind, cropNow) : null;
+        // (a plough, harrow, scythe or sickle in the packs quickens the work, and wears)
+        const quick = (kind === 'clear' ? 1 : FoodSkills.farmWorkMult(game && game.player))
+            * (game && game.player ? Farming.workMult(game.player, toolKind, cropNow, hexNow && hexNow.q, hexNow && hexNow.r) : 1);
         const res = InnerMapDigging.start(game, kind, q, r, {
             seconds: (Number(C.seconds[kind]) || 1.5) * quick,
             verb,
@@ -232,6 +263,8 @@ export const InnerMapFarming = {
             onDone: (g, tile) => {
                 this._spendMinutes((Number(C.minutes[kind]) || 10) * quick);
                 done(tile);
+                const broke = tool ? Farming.wear(g && g.player || game.player, tool) : null;
+                if (broke) _note(game, '🔧 Tool Broken', broke, 'warning');
             },
         });
         if (res === 'unreachable') _note(game, 'Blocked', 'You can\'t reach that spot.', 'error');
@@ -309,23 +342,42 @@ export const InnerMapFarming = {
         const h = this.hex();
         if (!h) return;
         const got = tally || {};
+        const tithe = (got._tithe = got._tithe || {});
         this._work(game, 'harvest', q, r, 'Harvesting', () => {
             // (a scarecrow of yours in reach keeps the birds off: world/handBuilding.js)
-            const res = Crops.harvest(game.player, h.q, h.r, q, r, { yieldMult: 1 + HandBuilding.guardBonus(game.world, h.q, h.r, q, r) });
+            const res = Crops.harvest(game.player, h.q, h.r, q, r, { yieldMult: 1 + HandBuilding.guardBonus(game.world, h.q, h.r, q, r), world: game.world });
             if (!res.ok) {
                 _note(game, '🧺 Harvest', res.reason, res.full ? 'error' : 'info');
                 return;
             }
             got[res.good] = (got[res.good] || 0) + res.qty;
+            // (cereal is threshed where it stands: a flail halves the work)
+            if (res.thresh > 0) this._spendMinutes(res.thresh);
+            if (res.saved) got[`${res.crop.seed}`] = (got[`${res.crop.seed}`] || 0) + res.saved;
+            if (res.tithe) tithe[res.good] = (tithe[res.good] || 0) + res.tithe;
             _skillUp(game, FoodSkills.farmWork(game.player, 'harvest', res.qty));
             _refresh(game);
             if (all) {
                 const next = this._field(game, q, r, this._ripe, 1)[0];
                 if (next) { this.harvest(game, next.q, next.r, true, got); return; }
             }
-            const what = Object.entries(got).map(([id, n]) => `${n} ${id.replace(/_/g, ' ')}`).join(', ');
+            const what = Object.entries(got).filter(([id]) => id !== '_tithe').map(([id, n]) => `${n} ${id.replace(/_/g, ' ')}`).join(', ');
+            const owed = Object.entries(tithe).map(([id, n]) => `${n} ${id.replace(/_/g, ' ')}`).join(', ');
             const lv = FoodSkills.level(game.player, 'farming');
-            _note(game, '🧺 Harvest', `You bring in ${what}.${lv > 1 ? ` (🌾 Farming ${lv}: +${FoodSkills.perk(game.player, 'farming', 'yield')}% harvest)` : ''}`, 'success');
+            _note(game, '🧺 Harvest', `You bring in ${what}.${owed ? ` (${owed} went to the ${(Farming.terms(game.world, game.player, h.q, h.r).kind === 'rent') ? 'estate holder' : 'church tithe'}.)` : ''}${lv > 1 ? ` (🌾 Farming ${lv}: +${FoodSkills.perk(game.player, 'farming', 'yield')}% harvest)` : ''}`, 'success');
+        });
+    },
+
+    /** Spread a dressing (manure, marl, ash) on the patch at (q, r). */
+    amend(game, q, r, kind) {
+        const h = this.hex();
+        if (!h) return;
+        const spec = Farming.config().amend[kind] || {};
+        this._work(game, 'amend', q, r, 'Spreading', () => {
+            this._spendMinutes(Number(spec.minutes) || 5);
+            const res = Crops.amend(game.player, game.world, h.q, h.r, q, r, kind);
+            if (!res.ok) { _note(game, '🪱 Soil', res.reason, 'info'); return; }
+            _note(game, '🪱 Soil Mended', `${Crops.soilLine(game.player, game.world, h.q, h.r, q, r)}.`, 'success');
         });
     },
 

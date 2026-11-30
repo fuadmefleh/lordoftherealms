@@ -153,6 +153,7 @@ import { Guilds } from '../../systems/guilds.js';
 import { PriceKnowledge } from '../../systems/priceKnowledge.js';
 import { PriceNews } from '../../systems/priceNews.js';
 import { Concessions } from '../../systems/concessions.js';
+import { Mineworks } from '../../systems/mineworks.js';
 import { LandMarket } from '../../systems/landMarket.js';
 import { PuttingOut } from '../../systems/puttingOut.js';
 import { Harvests } from '../../world/harvests.js';
@@ -775,6 +776,8 @@ function _endDay(game) {
     }
     game.hinterlandDay = Concessions.processDay(world, player);
     mark(game, 'Concessions.processDay');
+    Mineworks.processDay(world, player);
+    mark(game, 'Mineworks.processDay');
     game.landDay = LandMarket.processDay(world, player);
     mark(game, 'LandMarket.processDay');
     game.puttingOutDay = PuttingOut.processDay(world, player);

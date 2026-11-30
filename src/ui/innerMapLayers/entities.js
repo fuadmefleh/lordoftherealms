@@ -26,6 +26,8 @@ import { InnerMapEscort } from '../innerMapEscort.js';
 import { InnerMapCompanions } from '../innerMapCompanions.js';
 import { InnerMapPets } from '../innerMapPets.js';
 import { InnerMapHorseSwim } from '../innerMapHorseSwim.js';
+import { InnerMapMineYard } from '../innerMapMineYard.js';
+import { InnerMapRaceMeet } from '../innerMapRaceMeet.js';
 import { InnerMapTournament } from '../innerMapTournament.js';
 import { InnerMapHawk } from '../innerMapHawk.js';
 import { InnerMapRowboat } from '../innerMapRowboat.js';
@@ -1424,6 +1426,10 @@ Object.assign(InnerMapRenderer, {
         InnerMapPets.collect(items, ctx, camera, T);
         // (your horse in the water: splashes at its hooves through a ford, a led horse swimming — ui/innerMapHorseSwim.js)
         InnerMapHorseSwim.collect(items, ctx, camera, T, this._sheets);
+        // (the flag, smoke and lamps of a works of yours — ui/innerMapMineYard.js)
+        InnerMapMineYard.collect(items, ctx, camera, T);
+        // (a town's race-meet day: bunting, rope rail, canopies — ui/innerMapRaceMeet.js)
+        InnerMapRaceMeet.collect(items, ctx, camera, T);
         // ── Phase 3f4: Your hawk on your fist, on the wing, on its kill (ui/innerMapHawk.js) ──
         // (riding a pass at the lists the player is drawn by the tournament, not here: nor the hawk on their fist)
         if (!InnerMapTournament.hidesPlayer()) InnerMapHawk.collect(items, ctx, camera, T, this._playerFacing);

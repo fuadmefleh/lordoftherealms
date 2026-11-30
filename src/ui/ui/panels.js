@@ -510,6 +510,7 @@ Object.assign(UI.prototype, {
         const locked = !!opts.locked;
         // Where the player deals in kind there is no gold to speak of (ui/barterVoice.js)
         title = voice(this.game, title);
+        const rawTitle = title;
         htmlContent = voice(this.game, htmlContent);
         // Remember which view painted the panel, to redraw it after the day (ui/panelRefresh.js)
         PanelRefresh.note(this);
@@ -535,6 +536,15 @@ Object.assign(UI.prototype, {
             // If panel exists, just update the content body to prevent "blips"
             const titleEl = existing.querySelector('.custom-panel-title');
             const changed = titleEl && titleEl.textContent !== crest.text;
+            // A different window (not a tab of the same hub) leaves the one before on the Back trail
+            const bodyEl = existing.querySelector('.custom-panel-body');
+            if (changed && !opts.noTrail && !locked && bodyEl && !(this._panelNav && existing._nav === this._panelNav)) {
+                this._panelTrail = this._panelTrail || [];
+                this._panelTrail.push({ title: existing._rawTitle, html: bodyEl.innerHTML, nav: existing._nav || null });
+                if (this._panelTrail.length > 8) this._panelTrail.shift();
+            }
+            existing._rawTitle = rawTitle;
+            existing._nav = this._panelNav;
             if (titleEl) titleEl.textContent = crest.text;
             const crestEl = existing.querySelector('.cp-crest');
             if (crestEl && crestEl.dataset.crest !== (crest.glyph || crest.emoji)) {
@@ -550,6 +560,7 @@ Object.assign(UI.prototype, {
             existing._locked = locked;
             const closeEl = existing.querySelector('#closeCustomPanel');
             if (closeEl) closeEl.style.display = locked ? 'none' : '';
+            this._syncPanelBack(existing, locked);
             const contentBody = existing.querySelector('.custom-panel-body');
             if (contentBody) {
                 contentBody.innerHTML = htmlContent;
@@ -582,6 +593,7 @@ Object.assign(UI.prototype, {
 
         panel.innerHTML = `
             <div class="cp-head">
+                <button id="cpBack" class="cp-back" title="Back (Backspace)" style="display:none;">← Back</button>
                 <span class="cp-crest" data-crest="${crest.glyph || crest.emoji}">${crestHtml}</span>
                 <h3 class="custom-panel-title">${crest.text}</h3>
                 <button id="closeCustomPanel" class="cp-close" title="Close (Esc)"${locked ? ' style="display:none;"' : ''}>${icon('close')}</button>
@@ -592,11 +604,43 @@ Object.assign(UI.prototype, {
             </div>
         `;
 
+        panel._rawTitle = rawTitle;
+        panel._nav = this._panelNav;
         document.body.appendChild(panel);
+        this._panelTrail = [];
+        this._syncPanelBack(panel, locked);
 
         document.getElementById('closeCustomPanel').addEventListener('click', () => {
             this.hideCustomPanel();
         });
+        document.getElementById('cpBack').addEventListener('click', () => this.customPanelBack());
+    },
+
+    /** Show the header's Back button when there is a window to go back to (the one before, or the tile's menu). */
+    _syncPanelBack(panel, locked) {
+        const b = panel && panel.querySelector('#cpBack');
+        if (!b) return;
+        const n = this._panelTrail ? this._panelTrail.length : 0;
+        b.style.display = !locked && (n || this._panelOrigin) ? '' : 'none';
+        b.title = n ? 'Back to the window before (Backspace)' : 'Back to the actions menu (Backspace)';
+    },
+
+    /** Back: the window before this one, else the tile's actions menu. */
+    customPanelBack() {
+        const panel = typeof document !== 'undefined' && document.getElementById('customPanel');
+        if (!panel || panel._locked) return false;
+        const trail = this._panelTrail || [];
+        if (trail.length) {
+            const snap = trail.pop();
+            this._panelNav = snap.nav || null;
+            this._panelNavFresh = true;
+            this.showCustomPanel(snap.title, snap.html, { noTrail: true });
+            return true;
+        }
+        const origin = this._panelOrigin;
+        this.hideCustomPanel();
+        if (typeof origin === 'function') origin();
+        return !!origin;
     },
 
     /**
@@ -656,8 +700,18 @@ Object.assign(UI.prototype, {
         let html = main.map(i => tab(i)).join('');
         if (extra.length) {
             const lit = extra.find(i => i.key === nav.active);
-            html += tab({ key: '__more', title: 'More views' }, `${lit ? lit.label : 'More'} ${nav._moreOpen ? '▴' : '▾'}`, !!lit);
-            if (nav._moreOpen) html += `<div class="panel-nav-more">${extra.map(i => tab(i)).join('')}</div>`;
+            html += tab({ key: '__more', title: 'More views' }, `${lit ? lit.label : (nav.moreLabel || 'More')} ${nav._moreOpen ? '▴' : '▾'}`, !!lit);
+            if (nav._moreOpen) {
+                // Grouped under plain headings, so a long list reads at a glance
+                const groups = [];
+                for (const i of extra) {
+                    const g = i.group || '';
+                    let b = groups.find(x => x.g === g);
+                    if (!b) groups.push(b = { g, items: [] });
+                    b.items.push(i);
+                }
+                html += `<div class="panel-nav-more">${groups.map(b => `<div class="panel-nav-group">${b.g ? `<span class="panel-nav-grouphead">${esc(b.g)}</span>` : ''}${b.items.map(i => tab(i)).join('')}</div>`).join('')}</div>`;
+            }
         }
         return html;
     },
@@ -671,6 +725,8 @@ Object.assign(UI.prototype, {
         if (panel && panel.querySelector('#gsUiScale')) applyUiScale(UI.loadSettings().uiScale);
         if (panel) panel.remove();
         this._panelNav = null;
+        this._panelTrail = [];
+        this._panelOrigin = null;
         PanelRefresh.clear(this);
     },
 

@@ -1,0 +1,108 @@
+{
+    "_doc": "Mine works: a mine as a real place (systems/mineworks.js). A hinterland site the player holds (a lease from the crown, or a claim staked on a vein their own prospectors struck) can be opened as a works: shafts sunk level by level, each level holding seams with a finite share of the deposit's reserve (the sum of the seams is the site's reserve, drawn down by every ton dug) and a grade. The crew are real townsfolk (p.job.employer 'player', pk 'mine') paid wages from the purse into their own, who learn the trade (p.mineXp), grumble when the work is bad or the pay late, and strike. Digging consumes real goods bought from the home town's market (props of wood, lamp oil, tools that wear); water seeps in and must be pumped or drained by an adit, foul air and firedamp thicken with depth, props hold the roof or do not; cave-ins kill and trap miners (rescue is real work), floods drown and gas burns. Iron is dug as ore (the bloomery chain of data/crafting.json: ore + charcoal or coal -> iron) and smelted at a works' own smelter or sold raw at a discount; quarries cut stone, marble, slate or clay. Everything the works sells is drawn from the market town's purse, everything it pays goes into someone's purse: no coin or good from nowhere.",
+
+    "boost": 3.5,
+    "hireMax": { "base": 1.0, "perLevel": 0.35 },
+    "perHandMin": 0.04,
+    "watchRange": 6,
+    "payEvery": 7,
+    "binDays": 14,
+    "skillDays": 540,
+    "_supply": "Goods are bought from the home town, the market town beside it, then up to supplyTowns more settlements within supplyRange hexes (carted in at haulSurcharge more).",
+    "supplyRange": 8,
+    "supplyTowns": 3,
+    "haulSurcharge": 0.1,
+    "sellShare": 0.85,
+    "rawOreShare": 0.55,
+    "rawSmithLoss": 0.25,
+    "untrackedShare": 0.85,
+    "log": 30,
+
+    "_wages": "A miner's fair wage is the town's land wage x fair (dangerous, dark work); the player may set it anywhere from min to max x fair. A manager draws managerX x that.",
+    "wage": { "fair": 1.25, "min": 0.6, "max": 2.5, "managerX": 2.5, "step": 0.1 },
+
+    "_morale": "Morale 0..1 moves toward a target by `ease` a day: 0.65 + payK x (wage / fair - 1), less lateness (x (1 + weeks late x 0.5), up to x3), foul air, flooded workings, deaths in the last month and a hard pace, plus a manager's good hand. Below `strikeBelow` for strikeDays running the crew walk out; a strike runs until settled (the wage raised to what they ask and the arrears paid) or `drift` days pass and the men drift away.",
+    "morale": { "ease": 0.15, "payK": 0.9, "late": 0.25, "air": 0.3, "water": 0.2, "deaths": 0.35, "hard": 0.2, "manager": 0.08, "strikeBelow": 0.25, "strikeDays": 3, "demand": 1.15, "drift": 20, "returnShare": 0.5 },
+
+    "_hazards": "Daily chances at depth 1, normal pace, fully propped: collapse; inrush (the face breaks into old workings or a spring); damp (firedamp, coal pits and deep gassy workings). Depth multiplies them by 1 + depthK x (level - 1). Unpropped ground is far worse; a manager and skilled hands cut them; a hard pace raises them.",
+    "hazard": { "collapse": 0.004, "inrush": 0.0006, "damp": 0.012, "depthK": 0.35, "unpropped": 4.0, "skill": 0.35, "manager": 0.75, "unwatched": 1.3, "safetyLamp": 0.15, "pace": { "light": 0.5, "normal": 1, "hard": 2.5 }, "caught": [2, 6], "deadShare": 0.35, "inrushKilled": [1, 5], "dampKilled": [2, 8], "idleDays": 6 },
+
+    "_rescue": "A cave-in traps miners behind the fall. The crew dig them out at `perHand` x the free hands a day (volunteers paid `volunteerPay` x the wage each add `volunteerRate` a day); the work is `base + perLevel x level` units. Each day beyond `grace`, each of the trapped dies with chance `dieDay`.",
+    "rescue": { "base": 6, "perLevel": 3, "perHand": 0.4, "volunteerPay": 3, "volunteerRate": 0.9, "grace": 2, "dieDay": 0.22, "widowDays": 30 },
+
+    "_water": "Each level takes in `spring` (a fraction of its capacity a day, a hash of the hex: 0.006..0.035, wetter in spring; the crew's bailing lifts 0.02) x (1 + deep x (level - 1)); pumps lift it; an adit drains the levels above its floor and halves the spring. At fill >= floodAt a level is flooded and cannot be worked until it drops under dryAt.",
+    "water": { "springMin": 0.006, "springMax": 0.035, "deep": 0.4, "bail": 0.02, "floodAt": 0.9, "dryAt": 0.4, "slowAt": 0.5, "wetSwing": 0.5, "aditSpringCut": 0.5 },
+
+    "_air": "Foul air on a level: the kind's `air` x (0.5 + 0.25 x level), less 0.3 for each vent shaft, 0.15 for the adit. Above `dull` the men work slower, above `deadly` they cannot.",
+    "air": { "dull": 0.5, "deadly": 0.9, "vent": 0.3, "adit": 0.15, "dampAt": 0.5 },
+
+    "_tools": "Picks and drills wear (hands x wearPerHand x the pace's wear a day); at 1 a tool is bought. Past `slowAt` worn, output falls to `minF`.",
+    "tool": { "wearPerHand": 0.0015, "slowAt": 0.7, "minF": 0.55 },
+
+    "_supplies": "Daily needs: light (lamp oil per hand), props (wood per ton dug x (1 + propDepth x (level - 1))). Short of props the work goes on unpropped (collapse x unpropped); short of light it stops. `alt`: what stands in for a measure of oil when the market has none (units per measure).",
+    "light": { "good": "lamp_oil", "perHand": 0.006, "alt": { "candles": 2, "torch": 2, "tallow": 3, "firewood": 8 } },
+    "propDepth": 0.25,
+    "restock": ["wood", "lamp_oil", "tools"],
+
+    "_works": "Projects, paid up front (gold to the town's craftsmen, goods from the town's market) and finished after `days`. sink: a new level (cost grows with the level). pump: horse-gin and chain pumps, three marks; each wants `hands` of the crew to man it. adit: a drainage tunnel cut from the valley. vent: an air shaft with a furnace. safety: safety lamps. smelter: a bloomery at the pithead for iron ore.",
+    "projects": {
+        "sink":    { "label": "Sink a level", "gold": 40, "goldPerLevel": 25, "goods": { "wood": 14, "tools": 2 }, "goodsPerLevel": { "wood": 5 }, "days": 14, "daysPerLevel": 6 },
+        "pump":    { "label": "Pump", "max": 3, "marks": [ { "gold": 50, "goods": { "wood": 14, "tools": 1 }, "days": 10, "lift": 0.04, "hands": 1 }, { "gold": 120, "goods": { "wood": 24, "tools": 2 }, "days": 16, "lift": 0.09, "hands": 2 }, { "gold": 260, "goods": { "wood": 36, "tools": 4 }, "days": 24, "lift": 0.16, "hands": 3 } ] },
+        "adit":    { "label": "Drainage adit", "gold": 160, "goods": { "wood": 50, "tools": 8 }, "days": 60, "lift": 0.1, "floorLevels": 2 },
+        "vent":    { "label": "Vent shaft", "max": 2, "gold": 60, "goods": { "wood": 24, "tools": 2 }, "days": 18 },
+        "safety":  { "label": "Safety lamps", "gold": 70, "goods": { "tools": 3, "lamp_oil": 4 }, "days": 6 },
+        "smelter": { "label": "Bloomery smelter", "gold": 110, "goods": { "stone": 20, "wood": 12, "tools": 2 }, "days": 20, "cap": 5, "hands": 1 }
+    },
+    "smelt": {
+        "_doc": "From data/crafting.json: bloomery_coal (2 ore + 1 coal -> 1 iron) and bloom_charcoal + hammer_bloom (4 ore + 2 charcoal -> 3 iron); charcoal is burnt from wood, 3 wood -> 4 charcoal (make_charcoal).",
+        "charcoal": { "ore": 4, "fuel": 2, "iron": 3, "woodPerFuel": 0.75 },
+        "coal":     { "ore": 6, "fuel": 3, "iron": 3 }
+    },
+
+    "_claim": "A claim staked on a vein the player's own prospectors struck: a fee to the crown (or the town where there is no realm) and a royalty on every unit; in a crown in crisis the royalty is x crisisX. The crown seizes a claim of an enemy, under embargo, past `grace` days of unpaid royalty, or in a crown in crisis (a weekly chance). A mine's heir pays a relief of `relief` x the claim fee.",
+    "claim": { "fee": 90, "royalty": 0.08, "crisisX": 1.6, "grace": 28, "crisisSeize": 0.04, "relief": 0.5 },
+
+    "_lore": "Reading the ground (outcrops, stained springs, dead vegetation) is more reliable the more the prospector knows: lore = min(1, xp / loreXp). A sign is true with chance trueBase + trueLore x lore. An assay costs `assayFee` and gives the reserve within +-(1 - lore) x assayErr.",
+    "lore": { "xp": 220, "read": 2, "assay": 6, "open": 12, "trueBase": 0.35, "trueLore": 0.6, "assayFee": 25, "assayErr": 0.5 },
+
+    "_town": "Mining towns: each month a working pit with more than boomAbove of its reserve left draws `boom` x its hands in peasants from the nearest town; one with less than dyingBelow left sends `fade` x its hands away. Sites under a town's or a lease's own hands count too.",
+    "town": { "boomAbove": 0.5, "dyingBelow": 0.2, "boom": 0.15, "fade": 0.1, "every": 30 },
+
+    "_seams": "Each deposit's reserve is split over `levels` levels (2 + reserve / levelStep, 2..5; quarries cut benches): level i holds a share weighted 1 + deepRich x (i - 1), in 1 or 2 seams of grade gradeMin..gradeMax (the units a ton gives). A level a quarter of the site's levels deeper is dearer to reach: depth step is `fathoms` per level.",
+    "seams": { "levelStep": 700, "minLevels": 2, "maxLevels": 5, "deepRich": 0.35, "gradeMin": 0.75, "gradeMax": 1.35, "fathoms": 6 },
+
+    "_kinds": "Per hinterland kind: what the works digs (good), the hazards (props wood a ton, water, air, collapse weight, flame: lamps risk firedamp), the ore ratio (iron: ore units per unit of iron the town's own mine would give). Quarry stones are picked per site by hash and weight.",
+    "kinds": {
+        "iron_mine":   { "good": "ore", "ratio": 1.33, "props": 0.12, "water": 0.4,  "air": 0.25, "collapse": 1.0, "flame": false, "smelts": true },
+        "coal_pit":    { "good": "coal", "props": 0.15, "water": 0.35, "air": 0.8,  "collapse": 1.0, "flame": true, "gas": true },
+        "copper_mine": { "good": "copper", "props": 0.12, "water": 0.45, "air": 0.3,  "collapse": 1.0, "flame": false },
+        "silver_mine": { "good": "silver_ore", "props": 0.12, "water": 0.45, "air": 0.3,  "collapse": 1.0, "flame": false },
+        "gold_mine":   { "good": "gold_ore", "props": 0.10, "water": 0.5,  "air": 0.2,  "collapse": 1.2, "flame": false },
+        "gem_mine":    { "good": "gems", "props": 0.10, "water": 0.4,  "air": 0.2,  "collapse": 1.2, "flame": false },
+        "salt_pan":    { "good": "salt", "props": 0.08, "water": 0.3,  "air": 0.3,  "collapse": 0.6, "flame": false },
+        "quarry":      { "good": "stone", "props": 0, "water": 0.15, "air": 0,    "collapse": 0.6, "flame": false, "open": true }
+    },
+    "stones": [
+        { "id": "limestone", "name": "limestone", "good": "stone",  "weight": 6, "per": 1.0 },
+        { "id": "marble",    "name": "marble",    "good": "marble", "weight": 1, "per": 0.35 },
+        { "id": "slate",     "name": "slate",     "good": "slate",  "weight": 2, "per": 0.8 },
+        { "id": "clay",      "name": "clay",      "good": "clay",   "weight": 2, "per": 1.4 }
+    ],
+    "masons": { "perPop": 0.0008, "eraX": { "hearth": 0.4, "timber": 0.7, "stone": 1.6, "guild": 2.0 }, "stoneEras": true },
+
+    "_signs": "What the ground shows: outcrop lines per kind (the true sign), springs and foul-air signs.",
+    "signs": {
+        "iron_mine":   ["rust-red staining runs down the scree", "dark heavy stones lie in the stream bed"],
+        "coal_pit":    ["black smut stains the stream banks", "thin black bands show in the cutting"],
+        "copper_mine": ["green crusts bloom on the rock where water seeps", "the stream runs faintly blue-green"],
+        "silver_mine": ["grey-white veins glint in the broken rock", "lead-heavy stones lie in the gravel"],
+        "gold_mine":   ["white quartz veins rib the hillside", "fine yellow flecks catch the light in the stream sand"],
+        "gem_mine":    ["glassy pebbles lie in the dry gullies", "crystal veining laces the cliff face"],
+        "salt_pan":    ["white crust rims the dry springs", "the cattle lick the grey earth"],
+        "quarry":      ["sound pale rock stands bare in great sheets", "the outcrop breaks in clean square blocks"]
+    },
+    "springSigns": ["springs weep from the hillside", "the hollows below are boggy in summer"],
+    "drySigns": ["the ground is dry and the rock sound"],
+    "damp": "dead birds lie in the hollow and the grass is sick: the old folk say a bad air lives below",
+    "falseSigns": ["a rusty stain turns out to be moss on iron-poor stone", "a glitter in the rock proves to be mica", "the bare outcrop is only barren grit"]
+}

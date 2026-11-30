@@ -6,10 +6,12 @@
 import { ActionMenu } from './_ref.js';
 import { Religion } from './_imports.js';
 import { Devotion } from '../../systems/devotion.js';
+import { ChurchDepth } from '../../systems/churchDepth.js';
 import { SoulPact } from '../../systems/soulPact.js';
 import { PerformTasks } from '../mapTasks/performTasks.js';
 import { BTN_GOLD, esc, chips, lede, sectionHead, card, actRow, rowList, price, purse } from './uiKit.js';
 import { Utils } from '../../core/utils.js';
+import { Calamities } from '../../world/calamities.js';
 
 // In the action menu's voice (ui/actionMenu/uiKit.js): cards for what happened,
 // one row a thing to do, greyed with its reason when it can't be done
@@ -256,10 +258,36 @@ export const DevotionPanel = {
         } else {
             h += `<div style="${NOTE}">You have nothing to give.</div>`;
         }
+        // A town struck by flood, fire, quake or want: grain and coin for its relief (world/calamities.js)
+        const hit = Calamities.stricken(s, world.day);
+        if (hit) {
+            const grain = Math.floor((player.inventory && player.inventory.grain) || 0);
+            const info = Calamities.info({ kind: hit.kind, severity: hit.sev, until: hit.until });
+            let rel = `<div style="font-size: 12px; color: #cbbf9f;">${esc(info.icon)} ${esc(s.name)} lies stricken by ${esc(info.label.toLowerCase())}; ${Math.round(hit.need) >= 1 ? `its people want about ${Math.round(hit.need)} measures of grain` : 'its stores are met for now'}${s.damage > 0.05 ? ` and its houses stand ${Math.round(s.damage * 100)}% in ruin` : ''}.</div>`;
+            if (Math.round(hit.need) < 1) rel += `<div style="${NOTE}">The town needs no more grain at present.</div>`;
+            else if (grain >= 1) rel += `<button onclick="window._devo.relief(${Math.min(grain, Math.max(1, Math.round(hit.need)))})" style="${BTN_GOLD} width: 100%; padding: 9px; margin-top: 8px;">Send ${Math.min(grain, Math.max(1, Math.round(hit.need)))} grain (you carry ${grain})</button>`;
+            else rel += `<div style="${NOTE}">You carry no grain to send.</div>`;
+            if (s.damage > 0.01 && (player.gold || 0) >= 50) rel += `<button onclick="window._devo.rebuild(50)" style="${BTN_GOLD} width: 100%; padding: 9px; margin-top: 8px;">Pay 50 gold toward rebuilding</button>`;
+            h += card(rel, { icon: info.icon, title: 'Relief' });
+        }
         h += '</div>';
         game.ui.showCustomPanel('💰 Alms', h);
         DevotionPanel._bind(game, tile);
         window._devo.pick = (id) => DevotionPanel.showDonate(game, tile, id);
+        window._devo.relief = (n) => {
+            const r = Calamities.relief(world, player, s, n);
+            if (!r.success) { game.ui.showNotification('🌾 Relief', r.reason, 'error'); return; }
+            game.ui.showNotification('🌾 Relief', `${r.gave} grain goes into ${s.name}'s stores${r.renown > 0 ? `; your name is blessed there (+${r.renown} renown)` : ''}.`, 'success');
+            game.ui.updateStats(player, world);
+            DevotionPanel.showDonate(game, tile, sel);
+        };
+        window._devo.rebuild = (g) => {
+            const r = Calamities.rebuild(world, player, s, g);
+            if (!r.success) { game.ui.showNotification('🔨 Rebuilding', r.reason, 'error'); return; }
+            game.ui.showNotification('🔨 Rebuilding', `${r.paid} gold mends ${s.name} (-${Math.round(r.mended * 100)}% ruin, +${Math.round(r.renown * 10) / 10} renown).`, 'success');
+            game.ui.updateStats(player, world);
+            DevotionPanel.showDonate(game, tile, sel);
+        };
         window._devo.give = (id) => {
             if (!ActionMenu.commitPendingAP(game)) return;
             const el = typeof document !== 'undefined' && document.getElementById ? document.getElementById('devoAmount') : null;
@@ -316,6 +344,8 @@ export const DevotionPanel = {
             if (!ActionMenu.commitPendingAP(game)) return;
             const r = Devotion.completePilgrimage(player, world, tile, id);
             if (!r.success) { game.ui.showNotification('⛲ Pilgrimage', r.reason, 'error'); return; }
+            // (a shrine of a pilgrim road walked: the road's stops tick, a finished road pays: systems/churchDepth.js)
+            for (const route of ChurchDepth.onVisit(player, world, tile.q, tile.r)) game.ui.showNotification('🥾 The Road Walked', `You have walked the whole of ${route.name}: ${route.stops.length} stops.`, 'success');
             DevotionPanel._pilgrimResult(game, tile, r);
         };
         window._devo.prayHere = () => {

@@ -6862,3 +6862,58 @@ body.inv-dragging #customPanel .inv-hb-slot { border-color: rgba(245, 197, 66, 0
 .hotbar-slot.kept .hotbar-icon { filter: grayscale(1); }
 body.inv-dragging .hotbar-slot { border-color: rgba(245, 197, 66, 0.4); opacity: 1; }
 .hotbar-slot.drop-target { border-color: var(--gold); background: rgba(245, 197, 66, 0.18); box-shadow: 0 0 10px rgba(245, 197, 66, 0.35); opacity: 1; }
+
+/* ── Action menu, simpler: tabs in plain words, "Do next" cards, flat lists ── */
+.amx-chips { display: flex; flex-wrap: wrap; gap: 5px; padding: 8px 12px 4px; }
+.amx-chip {
+    display: inline-flex; align-items: center; gap: 5px;
+    padding: 4px 9px; border-radius: 999px; cursor: pointer;
+    background: rgba(255, 255, 255, 0.04); border: 1px solid rgba(245, 197, 66, 0.18);
+    color: #cfc6b2; font: inherit; font-size: 12px; letter-spacing: 0.2px; white-space: nowrap;
+}
+.amx-chip:hover { background: rgba(245, 197, 66, 0.1); color: #f1e7cb; }
+.amx-chip:focus-visible { outline: 1px solid rgba(245, 197, 66, 0.6); outline-offset: 1px; }
+.amx-chip.on { background: rgba(245, 197, 66, 0.2); border-color: var(--gold, #f5c542); color: #fff2c4; font-weight: 600; }
+.amx-chip .amx-count { position: static; font-style: normal; font-size: 10.5px; min-width: 0; height: auto; padding: 0 5px; border-radius: 9px; background: rgba(255, 255, 255, 0.1); color: #e4dac0; }
+.amx-chip .amx-count:empty { display: none; }
+.amx-chip .amx-count.amx-urgent { background: #f0a33a; color: #1d1408; }
+/* A busy district (ten or more actions) is one chip that opens a second row, a chip per subject, so no list runs long */
+.amx-subchips { padding: 2px 12px 4px; margin-top: -1px; border-bottom: 1px solid rgba(245, 197, 66, 0.12); }
+.amx-subchips[hidden] { display: none; }
+.amx-chip-sub { padding: 3px 9px; font-size: 11.5px; background: rgba(245, 197, 66, 0.05); }
+.amx-chip.amx-head::after { content: '▾'; font-size: 9px; opacity: 0.6; }
+.amx-cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 8px; padding: 4px 12px 10px; }
+.amx-bigrow { position: relative; display: block; padding: 0; }
+.amx-bigrow + .amx-bigrow { box-shadow: none; }
+.amx-bigcard {
+    width: 100%; height: 100%; min-height: 92px; box-sizing: border-box;
+    display: flex; flex-direction: column; align-items: flex-start; gap: 3px; text-align: left;
+    padding: 9px 11px; border-radius: 9px; cursor: pointer;
+    background: linear-gradient(180deg, rgba(245, 197, 66, 0.10), rgba(245, 197, 66, 0.03));
+    border: 1px solid rgba(245, 197, 66, 0.28); color: #eee3c8; font: inherit;
+}
+.amx-bigcard:hover, .amx-bigcard:focus-visible { background: rgba(245, 197, 66, 0.18); border-color: var(--gold, #f5c542); outline: none; }
+.amx-bigcard .amx-bigtop { display: flex; justify-content: space-between; align-items: center; width: 100%; }
+.amx-bigcard .amx-name { font-size: 14px; font-weight: 700; }
+.amx-bigcard .amx-desc { font-size: 11.5px; line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; white-space: normal; }
+.amx-bigcard .amx-cost { margin-top: auto; padding: 0; text-align: left; }
+.amx-num { font-family: inherit; font-size: 10.5px; padding: 0 5px; border-radius: 4px; background: rgba(0, 0, 0, 0.35); border: 1px solid rgba(255, 255, 255, 0.18); color: #d8ccaf; }
+.amx-bigrow .amx-pin { position: absolute; right: 6px; bottom: 5px; }
+.amx-subject { color: #e8c566; font-size: 11px; letter-spacing: 1px; text-transform: uppercase; }
+.amx-locked { margin: 6px 0 2px; }
+.amx-locked > summary { cursor: pointer; padding: 6px 14px; font-size: 11.5px; color: #9d937c; list-style: none; }
+.amx-locked > summary::-webkit-details-marker { display: none; }
+.amx-locked > summary:hover { color: #d8ccaf; }
+.amx-locked[hidden] { display: none; }
+@media (max-width: 560px) { .amx-cards { grid-template-columns: 1fr 1fr; } .amx-chip { padding: 5px 9px; } }
+
+/* Back button in a window's header */
+#customPanel .cp-back {
+    flex: 0 0 auto; padding: 4px 11px; margin-right: 8px; font-size: 12px; font-weight: 600; cursor: pointer;
+    color: #ffe08a; background: rgba(245, 197, 66, 0.12); border: 1px solid rgba(245, 197, 66, 0.45); border-radius: 999px;
+    font-family: var(--font-body); white-space: nowrap; transition: background .12s, filter .12s;
+}
+#customPanel .cp-back:hover { background: rgba(245, 197, 66, 0.24); filter: brightness(1.15); }
+
+.panel-nav-group { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; flex: 1 0 100%; }
+.panel-nav-grouphead { flex: 0 0 92px; font-size: 10.5px; letter-spacing: .8px; text-transform: uppercase; color: #9d937c; }

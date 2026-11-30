@@ -52,6 +52,7 @@ import { Betrothals, CrownMatches } from '../systems/betrothals.js';
 import { RealmUnions } from '../systems/realmUnions.js';
 import { Raising } from '../systems/raising.js';
 import { HeirPaths } from '../systems/heirPaths.js';
+import { Childhood } from '../systems/childhood.js';
 import { Legacy } from '../systems/legacy.js';
 import { Annals } from '../systems/annals.js';
 import { House } from '../systems/house.js';
@@ -62,6 +63,7 @@ import { Titles } from '../systems/titles.js';
 import { Councils } from '../systems/councils.js';
 import { Estates } from '../world/estates.js';
 import { Concessions } from '../systems/concessions.js';
+import { Mineworks } from '../systems/mineworks.js';
 import { Fiscal } from '../systems/fiscal.js';
 import { Demands } from '../systems/demands.js';
 import { Delves } from '../systems/delves.js';
@@ -75,6 +77,7 @@ import { RiverDrift } from '../systems/riverDrift.js';
 import { GroundGoods } from '../systems/groundGoods.js';
 import { RiverNets } from '../systems/riverNets.js';
 import { FishTraps } from '../systems/fishTraps.js';
+import { Ecology } from '../world/ecology.js';
 import { RiverLife } from '../systems/riverLife.js';
 import { OutlawLairs } from '../systems/outlawLairs.js';
 import { Gangs } from '../systems/gangs.js';
@@ -152,9 +155,11 @@ import { Harrying } from '../systems/harrying.js';
 import { CadetBranches } from '../systems/cadetBranches.js';
 import { Abdication } from '../systems/abdication.js';
 import { Climate } from '../world/climate.js';
+import { Calamities } from '../world/calamities.js';
 import { RealmTimeline } from '../systems/realmTimeline.js';
 import { MaimMarks } from '../systems/maimMarks.js';
 import { PitFights } from '../systems/pitFights.js';
+import { Contests } from '../systems/contests.js';
 import { RivalHouses } from '../systems/rivalHouses.js';
 import { Passage } from '../systems/passage.js';
 
@@ -215,6 +220,8 @@ const WORLD_DAY = [
     { sys: 'Brawls', run: (w) => Brawls.processDay(w, null) },
     // The town pits fight their nights (the player's bets and fighters wait: systems/pitFights.js)
     { sys: 'PitFights', run: (w) => PitFights.processDay(w, null) },
+    // The towns' festival contests are held whoever lives (the player's ribbons wait: systems/contests.js)
+    { sys: 'Contests', run: (w) => Contests.processDay(w, null) },
     { sys: 'TownMemory', run: (w) => TownMemory.processDay(w, null) },
     { sys: 'TownCrimes', run: (w) => TownCrimes.processDay(w, null) },
     // The towns' water: foul and dry wells, the sick, the carriers, the leaving (systems/water.js)
@@ -235,6 +242,7 @@ const WORLD_DAY = [
     { sys: 'GroundGoods', run: (w) => GroundGoods.processDay(w, null, _num(w.day)) },
     { sys: 'RiverNets', run: (w) => RiverNets.processDay(w, null, _num(w.day)) },
     { sys: 'FishTraps', run: (w) => FishTraps.processDay(w, null, _num(w.day)) },
+    { sys: 'Ecology', run: (w) => Ecology.processDay(w, null, _num(w.day)) },
     { sys: 'RiverLife', run: (w) => RiverLife.processDay(w, null, _num(w.day)) },
     { sys: 'Gangs', run: (w) => Gangs.processDay(w, null) },
     { sys: 'OutlawLairs', run: (w) => OutlawLairs.processDay(w, null) }, // waits (player-held)
@@ -254,6 +262,8 @@ const WORLD_DAY = [
     { sys: 'Harvests', run: (w) => Harvests.processDay(w, null) },
     { sys: 'Engrossing', run: (w) => Engrossing.processDay(w, null) },
     { sys: 'LawCouncil', run: (w) => LawCouncil.processDay(w, null) },
+    // The towns' tongues drift on: a conquered town's speech shifts, villages borrow a neighbour's (the player's own tongues wait: systems/languageDepth.js)
+    { sys: 'Languages', run: (w) => Languages.worldDay(w) },
     // The realms' courts take thieves' hands, the raided count their maimed (the enemies' blades at the House wait: systems/maiming.js)
     { sys: 'Maiming', run: (w) => Maiming.processDay(w, null) },
     // The realms' capitals hang their condemned, martyrs' shrines draw pilgrims and fade (the House's own list waits: systems/executions.js)
@@ -277,6 +287,8 @@ const WORLD_DAY = [
     // The jurists finish their codes, codes steady their realms, resentful towns take back their names (systems/namedLegacy.js)
     { sys: 'NamedLegacy', run: (w) => NamedLegacy.processDay(w, null) },
     { sys: 'Concessions', run: (w) => Concessions.processDay(w, null) },
+    // The mine works stand idle with no one to hold the keys: nothing dug, paid or bought (systems/mineworks.js)
+    { sys: 'Mineworks', run: (w) => Mineworks.processDay(w, null) },
     { sys: 'LandMarket', run: (w) => LandMarket.processDay(w, null) },
     { sys: 'PuttingOut', run: (w) => PuttingOut.processDay(w, null) },
     { sys: 'TradePolicy', run: (w) => TradePolicy.processDay(w, null) },
@@ -304,6 +316,8 @@ const WORLD_DAY = [
     { sys: 'Mints', run: (w) => Mints.processDay(w, null) },
     // The climate of centuries: its eras begin and end (world/climate.js)
     { sys: 'Climate', run: (w) => Climate.processDay(w, null) },
+    // Calamities: floods, droughts, fires, gales (world/calamities.js)
+    { sys: 'Calamities', run: (w) => Calamities.processDay(w, w.day, null) },
     // Age-defining crises: invasions, great plagues, schisms, famines, gold rushes (systems/crises.js)
     { sys: 'Crises', run: (w) => Crises.processDay(w, null) },
     // The rival Houses live on beside the empty seat — their purses, land, courts and trade, the
@@ -344,6 +358,8 @@ const WORLD_DAY = [
  * or lets go — the days it missed when the next life takes it up.
  */
 const WORLD_DAY_SKIPPED = {
+    Minstrelry: "the player's ballads, troupe and retainer's wage",
+    CraftWorks: "the player's hired hands, orders and bench tools (the towns' own trades run on)",
     Councils: "the player's own council factions",
     Ailments: "the player's wounds and sickness (the towns' sickness runs: IllnessPlayer → Illness)",
     LegendaryArtifacts: "the player's relics",
@@ -360,6 +376,7 @@ const WORLD_DAY_SKIPPED = {
     Betrothals: 'run on the estate in passDay (promises keep; no offers in the wait)',
     Raising: 'run on the estate in passDay',
     HeirPaths: 'run on the estate in passDay',
+    Childhood: 'run on the estate in passDay (the estate has no town to hang about in: the months still pass)',
     Abdication: 'run on the estate in passDay (interregnum: no pensions)',
     Regency: "a reigning child's regency: no one reigns in the wait",
     CrownSuccession: 'player-held: the contest for the crown waits with the estate; on the return each year of the empty throne weighs against the heir',
@@ -388,10 +405,12 @@ const WORLD_DAY_SKIPPED = {
     CourtLetters: 'player-held: letters to the player (none are written to a dead ruler)',
     Mail: "player-held: the player's post",
     Livestock: "player-held: the player's beasts",
+    Husbandry: "player-held: the player's herds' pasture, young, sickness, herdsmen and race entries (the towns' meets are drawn from a hash, so none needs running)",
     AnimalCompanions: "player-held: the player's dog, cat, hawk and horse",
+    PetLife: "player-held: the player's animals' temper, ailments, litters and grief",
+    Armourer: "player-held: the player's arms, orders and renown",
     Crops: "player-held: the player's own fields",
     Commissions: "player-held: the player's hired work",
-    Languages: "player-held: the player's tongues and interpreter",
     Parentage: "player-held: a child player's parents' roof",
     BackRooms: "player-held: the player's taverns' back rooms",
     Landings: "player-held: reavers on the player's coastal holdings",
@@ -505,6 +524,8 @@ export const Afterlife = {
                 Raising.processDay(estate, world);
                 // Children away on their paths, hostages' terms, wards kept (systems/heirPaths.js)
                 HeirPaths.processDay(estate, world);
+                // The children's months: lessons, indentures, mishaps defaulted (systems/childhood.js)
+                Childhood.processDay(estate, world, {});
                 // The House's retired rulers grow old in the wait (no pensions run: systems/abdication.js)
                 Abdication.processDay(estate, world, { interregnum: true });
                 // The cadet branches go on with their lives (nobody to ask or answer them)
@@ -957,6 +978,8 @@ export const Afterlife = {
                 out.leases++;
             }
         }
+        // The House's mine works go with them (their crews sent home; systems/mineworks.js)
+        out.leases += Mineworks.escheat(old, world);
         // Tax farms end today; the crown collects again
         try {
             for (const f of Fiscal.state(world).farms || []) {
@@ -1091,7 +1114,7 @@ export const Afterlife = {
                 ownCoin = Math.min(wantCoin, Math.floor(p.purse));
                 p.purse = Math.round((p.purse - ownCoin) * 100) / 100;
             }
-            if (p) Townsfolk.exile(live.folk, p, _num(world.day), 'the road');
+            if (p) Townsfolk.exile(live.folk, p, _num(world.day), 'the road', world);
         }
         if (ownCoin < wantCoin) {
             // (Economy.drawTown: a town with no purse record yet is not counted, and pays as asked)

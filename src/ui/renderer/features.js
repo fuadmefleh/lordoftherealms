@@ -1,6 +1,8 @@
 // Renderer — features methods.
 import { Renderer, HEX_FACE_DY } from './core.js';
 import { Hex, Religion, Economy, Infrastructure, Hinterland, Estates } from './_imports.js';
+import { Mineworks } from '../../systems/mineworks.js';
+import { houseColour } from '../innerMapMineYard.js';
 import { drawIcon } from '../icons.js';
 import { Hospitality } from '../../systems/hospitality.js';
 
@@ -368,7 +370,8 @@ Object.assign(Renderer.prototype, {
             const k = Hinterland.kind(site.kind);
             if (!k || !k.sprites.length) continue;
             const s = visible(site.q, site.r);
-            if (s) items.push({ q: site.q, r: site.r, s, variants: k.sprites, dim: site.st === 'exhausted' || site.st === 'building' });
+            // (a works of yours: its headframe or stacked stone, your pennant and smoke over the site's own building)
+            if (s) items.push({ q: site.q, r: site.r, s, variants: k.sprites, dim: site.st === 'exhausted' || site.st === 'building', works: site.mw ? Mineworks.onSite(world, site) : null });
         }
         if (Estates.enabled()) {
             const M = Estates.config().map;
@@ -391,7 +394,60 @@ Object.assign(Renderer.prototype, {
             if (it.dim) ctx.globalAlpha = 0.6;
             this.drawSpriteVariant(ctx, variant, it.s.x, it.s.y, rs, it.dim);
             ctx.restore();
+            if (it.works) this.drawWorksMark(ctx, it, rs);
         }
+    },
+
+    /**
+     * What marks a hex's rural site as a works of the player's: a timber headframe (a quarry: a stack
+     * of its stone) beside the old building, a pennant in the House's colour on a pole, and smoke
+     * rising while the crew works (art: assets/lpc/new/mineyard, scripts/make_mineyard.py).
+     */
+    drawWorksMark(ctx, it, rs) {
+        const mine = it.works;
+        const cache = this._mwImgs || (this._mwImgs = new Map());
+        const img = (name) => {
+            if (!cache.has(name)) { const i = new Image(); i.src = `assets/lpc/new/mineyard/${name}.png`; cache.set(name, i); }
+            const i = cache.get(name);
+            return i.complete && i.naturalWidth ? i : null;
+        };
+        const quarry = !!(Mineworks.config().kinds[mine.kind] || {}).open;
+        const x = it.s.x, y = it.s.y;
+        const mark = img(quarry ? `blocks_${mine.stone || 'limestone'}` : 'headframe');
+        if (mark) {
+            const h = rs * (quarry ? 0.42 : 1.15);
+            const w = h * mark.naturalWidth / mark.naturalHeight;
+            ctx.drawImage(mark, x + rs * 0.28 - w / 2, y + rs * 0.5 - h, w, h);
+        }
+        // the pennant
+        const t = (typeof performance !== 'undefined' ? performance.now() : 0) / 1000;
+        const px = x - rs * 0.55, py = y + rs * 0.42, ph = rs * 0.95;
+        ctx.save();
+        ctx.fillStyle = '#4a311b';
+        ctx.fillRect(Math.round(px), Math.round(py - ph), Math.max(1, Math.round(rs * 0.04)), Math.round(ph));
+        ctx.fillStyle = houseColour(this.player);
+        ctx.strokeStyle = 'rgba(0,0,0,0.5)';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        const fw = rs * 0.5, fh = rs * 0.28, fx = px + rs * 0.04, fy = py - ph + rs * 0.03;
+        ctx.moveTo(fx, fy);
+        ctx.lineTo(fx + fw, fy + Math.sin(t * 3) * rs * 0.03 + fh * 0.1);
+        ctx.lineTo(fx + fw * 0.8, fy + fh * 0.55);
+        ctx.lineTo(fx + fw, fy + fh);
+        ctx.lineTo(fx, fy + fh);
+        ctx.closePath();
+        ctx.fill(); ctx.stroke();
+        // smoke while the crew works
+        if (mine.st === 'working' && Array.isArray(mine.crew) && mine.crew.length) {
+            for (let i = 0; i < 4; i++) {
+                const u = ((t / 4.5) + i / 4) % 1;
+                ctx.fillStyle = `rgba(190,190,195,${(0.4 * (1 - u) * Math.min(1, u * 5)).toFixed(3)})`;
+                ctx.beginPath();
+                ctx.arc(x + rs * 0.34 + Math.sin(u * 5 + i) * rs * 0.08 + u * rs * 0.25, y - rs * 0.1 - u * rs * 0.8, rs * (0.07 + 0.16 * u), 0, Math.PI * 2);
+                ctx.fill();
+            }
+        }
+        ctx.restore();
     },
 
     /**

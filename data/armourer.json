@@ -1,0 +1,58 @@
+{
+    "_doc": "The armourer's and weaponsmith's trade (systems/armourer.js, systems/armsFit.js) laid over the arms catalogue (data/arms.json). A worn piece (player.equipment[slot]) may carry: fit 0-100 (stock 50 = off the peg; fitFor the wearer it was cut to), lining 0-100 (padding), rivets 0-100 (wear on harness: low rivets leak protection), temper 0-100 and balance 0-100 (blades), device (a painted heraldic device). fitSpan: a piece fitted to its wearer protects up to protSpan more and weighs weightSpan less than off the peg; ill-fitting the reverse. A piece fitted to another wearer counts at illFitCap. Services are done by a town's smith (the master's Smithing level: TradeSkills.master) for a fee into the master's own purse (share) and the town's purse, with the goods taken from the town's stock; or yourself with the goods in your packs for rivets and lining. Orders to a master have a deadline.",
+    "stockFit": 50,
+    "illFitCap": 35,
+    "fitSpan": { "prot": 0.3, "weight": 0.5, "encumber": 0.12 },
+    "lining": { "perJob": 40, "weight": 0.0015, "blunt": 0.0025, "goods": { "linen": 1, "wool": 1 } },
+    "rivets": { "perHitLoss": 0.9, "leakBelow": 40, "leakMult": 0.7, "goods": { "nails": 2 }, "burstBelow": 10 },
+    "temper": { "perLevel": 6, "base": 18, "cap": 100, "dmg": 0.0015, "edgeKeep": 0.4, "minLevel": 3, "goods": { "coal": 1, "oil": 1 } },
+    "balance": { "base": 50, "perLevel": 5, "cap": 95, "attack": 0.6, "reachAt": 85, "goods": { "tallow": 1 } },
+    "fit": { "base": 55, "perLevel": 5, "cap": 100 },
+    "fees": { "fit": 0.25, "lining": 0.12, "rivets": 0.15, "temper": 0.4, "balance": 0.2, "device": 0.1, "min": 3, "masterShare": 0.7 },
+    "hours": { "fit": 2, "lining": 1.5, "rivets": 1, "temper": 4, "balance": 1.5, "device": 1 },
+    "whetstone": { "honings": 3, "edgeBack": 100 },
+    "device": {
+        "fields": ["argent", "azure", "gules", "vert", "sable", "or", "purpure"],
+        "ordinaries": ["plain", "a bend", "a chevron", "a fess", "a pale", "a cross", "a saltire"],
+        "charges": ["a lion rampant", "an eagle displayed", "a stag's head", "a tower", "a wolf's head", "three roses", "a sword upright", "a raven", "a boar passant", "a ship", "three stars", "a hammer"],
+        "paintGoods": { "dyes": 1 },
+        "surcoatGoods": { "linen": 2, "dyes": 1 },
+        "recogniseBase": 0.01,
+        "recognisePerRenown": 0.004,
+        "renownPerDuelWon": 3,
+        "renownPerDay": 0.05,
+        "renownCap": 100,
+        "knownAt": 25,
+        "famousAt": 60,
+        "regardPerHail": 2,
+        "hailEvery": 6
+    },
+    "orders": {
+        "baseDays": 4,
+        "daysPerWeight": 0.8,
+        "lateRefund": 0.5,
+        "lateGraceDays": 6,
+        "levelGradeBonus": 0.06,
+        "fitNote": "A piece ordered to your measure arrives fitted (fit 70 + master level x3, up to 100)."
+    },
+    "stock": {
+        "ironPerPiece": { "light": 1, "medium": 2, "heavy": 3 },
+        "heavyClasses": ["plate", "pavise", "polearm"],
+        "lightClasses": ["dagger", "leather", "padded", "cloth", "buckler"],
+        "perMasterLevel": 0.4,
+        "minSmithType": "town",
+        "markup": 1.1,
+        "maxLines": 8
+    },
+    "retinue": { "fitFee": 6, "fittedMult": 1.06, "kitHours": 0 },
+    "lines": {
+        "fitted": "{master} takes {wearer}'s measure and cuts the {item} to fit.",
+        "lined": "The {item} is quilted and padded.",
+        "riveted": "The {item} is re-riveted.",
+        "tempered": "The {item} is quenched and drawn to a keener temper.",
+        "balanced": "The {item} is balanced to the hand.",
+        "painted": "{device} is painted on the {item}.",
+        "hailed": "A passer-by knows the arms on your {where}: {device}.",
+        "burst": "The rivets of your {item} have started."
+    }
+}

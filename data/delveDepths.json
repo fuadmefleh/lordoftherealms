@@ -1,0 +1,216 @@
+{
+    "config": {
+        "light": { "darkPenalty": 0.15, "boost": 3 },
+        "party": {
+            "max": 3,
+            "perMember": 0.04,
+            "hurtChance": 0.3,
+            "fallChance": 0.08,
+            "fallDepth": 0.02,
+            "woundDays": [5, 12],
+            "limpChance": 0.2,
+            "hand": { "fee": 30, "names": ["Odo", "Brann", "Wyn", "Hild", "Tam", "Edda", "Rolf", "Maud", "Garr", "Ness", "Cob", "Ilse"] }
+        },
+        "hazard": { "chance": 0.4, "perDepth": 0.04 },
+        "recolonise": { "minDays": 120, "chancePerDay": 0.012, "occupantPenalty": 0.06 },
+        "raid": { "chance": 0.06, "take": [6, 24] },
+        "clearTownRenown": { "radius": 8, "renown": 5 },
+        "leadRadius": 14,
+        "logCap": 40,
+        "chronicleDepth": 3
+    },
+    "lightFuels": [
+        { "item": "torch", "chambers": 2, "label": "a torch" },
+        { "item": "candles", "chambers": 1, "label": "a candle" },
+        { "item": "lamp_oil", "chambers": 3, "needs": "lantern", "label": "a measure of lamp oil" }
+    ],
+    "seams": { "iron": "iron_mine", "copper": "copper_mine", "silver": "silver_mine", "gold_ore": "gold_mine", "gems": "gem_mine", "coal": "coal_pit" },
+    "occupants": {
+        "bandits": { "name": "Bandits", "icon": "🗡️", "chamber": "lair_bandits", "text": "Smoke on the stair and boot-prints in the dust: outlaws have made a den of the place.", "raids": true },
+        "beasts": { "name": "Beasts", "icon": "🐺", "chamber": "lair_beasts", "text": "Gnawed bones litter the threshold and the air stinks of musk: something has taken the place for a lair." },
+        "restless": { "name": "The Restless", "icon": "👻", "chamber": "lair_restless", "text": "A cold has settled in the lowest halls. The dead are not at rest again.", "kinds": ["tomb", "ruins", "sunken"] }
+    },
+    "kindAdd": {
+        "sunken": ["rune_puzzle", "water_trap", "trapped_delver", "rival_looters", "collapsed_stair", "old_camp"],
+        "tomb": ["locked_vault_door", "rune_puzzle", "pressure_plates", "trapped_delver", "rival_looters", "cartographers_niche", "old_camp"],
+        "ruins": ["locked_vault_door", "rune_puzzle", "pressure_plates", "trapped_delver", "rival_looters", "collapsed_stair", "cartographers_niche", "old_camp"],
+        "mine": ["locked_vault_door", "seam_face", "survey_gallery", "trapped_delver", "rival_looters", "collapsed_stair", "bat_colony", "old_camp"],
+        "cave": ["rune_puzzle", "survey_gallery", "trapped_delver", "rival_looters", "bat_colony", "glow_fungus", "old_camp"]
+    },
+    "hazards": {
+        "flooding": {
+            "name": "The Water Rises", "icon": "🌊", "kinds": ["sunken", "mine", "cave"],
+            "text": "A grinding sound, and then the sound of water. It is coming up the passage faster than you can walk.",
+            "choices": [
+                { "id": "rope_out", "label": "Rope the party up the shaft", "hint": "Strength; rope helps a great deal.", "cost": { "stamina": 2 }, "check": { "stat": "strength", "base": 0.4, "items": { "rope": 0.25 }, "companions": { "sailor": 0.1 } }, "success": { "text": "Hand over hand you haul everyone clear as the water laps your boots.", "deeds": { "valor": 0.5 } }, "failure": { "text": "The water takes your footing and drags at your pack.", "health": -14, "light": -9, "partyHurt": 0.5, "injury": 0.2 } },
+                { "id": "swim", "label": "Swim for the dry gallery", "hint": "Luck. Your light will drown.", "cost": { "stamina": 1 }, "check": { "stat": "luck", "base": 0.5 }, "success": { "text": "You break the surface, soaked and gasping, with the light spent.", "light": -9 }, "failure": { "text": "A current spins you against the stone.", "health": -20, "light": -9, "partyHurt": 0.6, "partyFall": 0.12 } }
+            ]
+        },
+        "cave_in": {
+            "name": "The Roof Comes Down", "icon": "🪨", "kinds": ["mine", "cave", "ruins", "tomb"],
+            "text": "Dust sifts from the ceiling; a beam cracks; then the roof lets go behind you.",
+            "choices": [
+                { "id": "run", "label": "Run for the open air", "hint": "Luck.", "check": { "stat": "luck", "base": 0.5 }, "success": { "text": "Stones pound the ground where you stood, and you are through." }, "failure": { "text": "Rock catches you across the back.", "health": -22, "injury": 0.45, "partyHurt": 0.5, "partyFall": 0.1 } },
+                { "id": "prop", "label": "Prop the roof with timber and tools", "hint": "Needs tools. Strength.", "requires": { "items": { "tools": 1 } }, "cost": { "stamina": 2 }, "check": { "stat": "strength", "base": 0.5, "items": { "rope": 0.1 } }, "success": { "text": "The props hold. The way ahead is clear and the party is safe.", "deeds": { "valor": 0.5 } }, "failure": { "text": "The props splinter.", "health": -12, "partyHurt": 0.4 } }
+            ]
+        },
+        "foul_air": {
+            "name": "Foul Air", "icon": "☠️", "kinds": ["mine", "cave", "tomb"],
+            "text": "Your light burns blue and low. Your head swims. The air here is not fit to breathe.",
+            "choices": [
+                { "id": "withdraw", "label": "Withdraw and fan the passage", "hint": "Intelligence.", "cost": { "stamina": 1 }, "check": { "stat": "intelligence", "base": 0.55 }, "success": { "text": "You wait out the bad air at a distance and go on with clear heads." }, "failure": { "text": "You breathe it before you can leave.", "health": -10, "stamina": -2, "partyHurt": 0.3 } },
+                { "id": "burn", "label": "Burn it off with oil", "hint": "Costs lamp oil. Risky.", "cost": { "items": { "lamp_oil": 1 } }, "check": { "stat": "luck", "base": 0.45 }, "success": { "text": "The gas gutters out in a long yellow flame." }, "failure": { "text": "It goes up with a roar.", "health": -18, "light": -9, "partyHurt": 0.4 } }
+            ]
+        },
+        "rival_delvers": {
+            "name": "Rival Delvers", "icon": "⚔️", "kinds": ["sunken", "tomb", "ruins", "mine", "cave"],
+            "text": "Light ahead, voices, the clink of picks: a rival band of delvers working the same galleries. They have seen you.",
+            "choices": [
+                { "id": "fight", "label": "Drive them off", "hint": "Combat. What they carry is the site's own.", "cost": { "stamina": 2 }, "check": { "skill": "combat", "stat": "strength", "base": 0.35, "companions": { "knight": 0.15, "mercenary": 0.12 }, "effects": { "battlePower": 0.03 } }, "success": { "text": "They break and run, leaving their finds behind.", "gold": [10, 30], "items": { "tools": [1, 2], "rope": [1, 2] }, "karma": -1, "deeds": { "valor": 1 } }, "failure": { "text": "They are better armed than you thought.", "health": -20, "injury": 0.35, "partyHurt": 0.5, "partyFall": 0.1, "gold": -15 } },
+                { "id": "parley", "label": "Parley: share the dark", "hint": "Charisma.", "check": { "stat": "charisma", "skill": "diplomacy", "base": 0.4 }, "success": { "text": "A trade of what each has seen. They point to an easier way down.", "insight": 0.1, "lead": true }, "failure": { "text": "They laugh and take a toll from your purse.", "gold": -10 } },
+                { "id": "hide", "label": "Slip into a side gallery", "hint": "Stealth.", "check": { "skill": "stealth", "base": 0.45 }, "success": { "text": "They pass, never knowing you were there." }, "failure": { "text": "A lantern swings your way and a blade comes out.", "health": -10, "partyHurt": 0.3 } }
+            ]
+        },
+        "draught": {
+            "name": "A Black Draught", "icon": "💨", "kinds": ["sunken", "tomb", "ruins", "mine", "cave"],
+            "text": "A cold breath comes down the passage and your light gutters and dies. The dark is complete.",
+            "choices": [
+                { "id": "relight", "label": "Strike a new light", "hint": "Luck. A lantern helps.", "cost": { "stamina": 1 }, "check": { "stat": "luck", "base": 0.65, "items": { "lantern": 0.1 } }, "success": { "text": "The flint catches. The dark pulls back." }, "failure": { "text": "Your hands shake; the dark has you for a while.", "light": -9, "stamina": -1 } },
+                { "id": "feel", "label": "Feel your way on in the dark", "hint": "Your next chambers are harder.", "success": { "text": "You go on blind, hand on the wall.", "light": -9 } }
+            ]
+        }
+    },
+    "chambers": {
+        "locked_vault_door": {
+            "name": "The Locked Door", "icon": "🔒",
+            "text": "A door of iron-bound oak, locks of an old and clever make. Something valuable was kept behind it, and the keepers took the key.",
+            "choices": [
+                { "id": "pick", "label": "Pick the locks", "hint": "Needs tools. Stealth; a spymaster knows locks.", "requires": { "items": { "tools": 1 } }, "cost": { "stamina": 1 }, "check": { "skill": "stealth", "stat": "intelligence", "base": 0.35, "companions": { "spymaster": 0.2, "thief": 0.15 } }, "success": { "text": "The last tumbler falls. A strongroom, still sealed.", "gold": [20, 50], "items": { "ancient_coin": [2, 5], "gems": [0, 2] }, "deeds": { "cunning": 0.5 } }, "failure": { "text": "A needle springs from the lock.", "health": -10, "injury": 0.2, "partyHurt": 0.25 } },
+                { "id": "force", "label": "Break it down", "hint": "Strength. Loud and painful.", "cost": { "stamina": 3 }, "check": { "stat": "strength", "base": 0.3, "items": { "tools": 0.1 } }, "success": { "text": "The frame gives with a crash.", "gold": [10, 30], "items": { "ancient_coin": [1, 3] } }, "failure": { "text": "Wood does not give; your shoulder does.", "health": -12, "injury": 0.3 } },
+                { "id": "leave", "label": "Leave it be", "success": { "text": "Some doors are shut for a reason." } }
+            ]
+        },
+        "rune_puzzle": {
+            "name": "The Rune Lock", "icon": "🔣",
+            "text": "A wall of carved tiles, each a different sign; a few are worn smooth by old hands. Pressed in the right order, they say, the wall opens.",
+            "choices": [
+                { "id": "reason", "label": "Work out the sequence", "hint": "Intelligence; a scholar helps.", "cost": { "stamina": 1 }, "check": { "stat": "intelligence", "base": 0.35, "companions": { "scholar": 0.2, "priest": 0.1 }, "traits": { "scholar": 0.1 } }, "success": { "text": "The wall slides back on a hidden cache and an old lesson.", "lore": "ancient", "insight": 0.1, "items": { "scriptures": [1, 1], "parchment": [1, 3] } }, "failure": { "text": "A wrong tile, and the floor tilts.", "health": -12, "injury": 0.25, "partyHurt": 0.3 } },
+                { "id": "pray", "label": "Ask for guidance", "hint": "Faith.", "check": { "stat": "faith", "base": 0.3 }, "success": { "text": "The right signs seem to glow for a moment.", "lore": "origin", "deeds": { "piety": 0.5 } }, "failure": { "text": "Nothing answers." } }
+            ]
+        },
+        "pressure_plates": {
+            "name": "The Plated Floor", "icon": "🔳",
+            "text": "A long hall paved in square slabs, some marked with scrapes, others pristine. Darts are fixed in the far wall, and a skeleton lies in the middle of the floor.",
+            "choices": [
+                { "id": "probe", "label": "Probe each slab with a pole", "hint": "Intelligence; rope to test with.", "cost": { "stamina": 2 }, "check": { "stat": "intelligence", "base": 0.5, "items": { "rope": 0.1, "tools": 0.1 } }, "success": { "text": "You pick a safe path across, and loot the skeleton.", "items": { "weapons": [1, 2], "ancient_coin": [1, 3] } }, "failure": { "text": "A slab sinks; darts hiss.", "health": -14, "injury": 0.3, "partyHurt": 0.4 } },
+                { "id": "dash", "label": "Run across", "hint": "Luck.", "check": { "stat": "luck", "base": 0.35 }, "success": { "text": "You cross the whole hall without a click." }, "failure": { "text": "The darts find you.", "health": -22, "injury": 0.4, "partyHurt": 0.5, "partyFall": 0.12 } }
+            ]
+        },
+        "water_trap": {
+            "name": "The Sluice Hall", "icon": "🌊",
+            "text": "A hall with sluice-gates in the walls and a stuck lever on the pillar. Behind the stone, water waits.",
+            "choices": [
+                { "id": "lever", "label": "Free the lever", "hint": "Strength. Tools help.", "cost": { "stamina": 2 }, "check": { "stat": "strength", "base": 0.4, "items": { "tools": 0.15 } }, "success": { "text": "The gates open and the water drains, baring a silted floor with finds in it.", "items": { "ancient_coin": [1, 4], "glass": [1, 2] }, "gold": [8, 26] }, "failure": { "text": "The gates open the wrong way.", "health": -12, "light": -9, "partyHurt": 0.3 } },
+                { "id": "wade", "label": "Wade the shallows", "hint": "Luck.", "check": { "stat": "luck", "base": 0.5 }, "success": { "text": "You find the dry edge of the hall." }, "failure": { "text": "A step drops into a pit of cold water.", "health": -10, "light": -9 } }
+            ]
+        },
+        "trapped_delver": {
+            "name": "The Trapped Delver", "icon": "🆘",
+            "text": "A voice calls weakly from a pit: a delver of some earlier party, a leg pinned under a fallen block. Their pack lies just beyond reach.",
+            "choices": [
+                { "id": "rescue", "label": "Free them", "hint": "Strength; rope and tools help.", "cost": { "stamina": 2 }, "check": { "stat": "strength", "base": 0.4, "items": { "rope": 0.2, "tools": 0.1 }, "companions": { "healer": 0.1 } }, "success": { "text": "You lever the block off and carry them to the shaft. They give you what they found and whisper where they saw more.", "karma": 3, "renown": [2, 5], "items": { "ancient_coin": [1, 3], "healing_salve": [0, 1] }, "lead": true, "deeds": { "mercy": 1 } }, "failure": { "text": "The block shifts and they scream. You cannot free them in time.", "karma": -1, "health": -6 } },
+                { "id": "salve", "label": "Ease their pain, promise help", "hint": "Costs healing salve.", "cost": { "items": { "healing_salve": 1 } }, "success": { "text": "You bind the wound and tell them you will send men for them. It may count for something.", "karma": 2, "deeds": { "mercy": 0.5 } } },
+                { "id": "loot", "label": "Take the pack and go", "hint": "Greed, and the dark remembers.", "success": { "text": "You lift the pack from beside the pit. Their curses follow you down the passage.", "items": { "tools": [1, 1], "ancient_coin": [1, 4] }, "karma": -4, "deeds": { "greed": 1, "cruelty": 0.5 } } }
+            ]
+        },
+        "rival_looters": {
+            "name": "Fresh Spoil", "icon": "🪤",
+            "text": "A pile of crates fresh from some looter's hand sits ready to be hauled out: the looters sent for a cart and left it unattended.",
+            "choices": [
+                { "id": "take", "label": "Take what you can carry", "hint": "Stealth. The looters will not like it.", "cost": { "stamina": 1 }, "check": { "skill": "stealth", "base": 0.5 }, "success": { "text": "You go through the crates in the dark and leave the empties.", "gold": [6, 24], "items": { "tools": [1, 2], "weapons": [0, 2] }, "karma": -1, "deeds": { "greed": 0.5 } }, "failure": { "text": "A trip-wire rattles a string of bells; the looters come at a run.", "health": -10, "partyHurt": 0.3 } },
+                { "id": "ambush", "label": "Wait and ambush the cart-men", "hint": "Combat.", "cost": { "stamina": 2 }, "check": { "skill": "combat", "stat": "strength", "base": 0.35, "companions": { "knight": 0.12 } }, "success": { "text": "Two come back, and neither goes home with a purse.", "gold": [8, 28], "items": { "tools": [1, 2] }, "karma": -1, "deeds": { "valor": 0.5 } }, "failure": { "text": "There were more of them.", "health": -16, "partyHurt": 0.4 } }
+            ]
+        },
+        "collapsed_stair": {
+            "name": "The Broken Stair", "icon": "🪜",
+            "text": "The stair drops away into a ragged gap, twice a man's height. The landing below is dry, and something metal glints there.",
+            "choices": [
+                { "id": "rope", "label": "Rope down", "hint": "Needs rope.", "requires": { "items": { "rope": 1 } }, "cost": { "stamina": 1 }, "check": { "stat": "strength", "base": 0.7 }, "success": { "text": "A smooth descent. The landing holds a dead explorer's kit.", "items": { "tools": [1, 2], "ancient_coin": [1, 3] } }, "failure": { "text": "The anchor slips and you drop the last yard.", "health": -8, "partyHurt": 0.2 } },
+                { "id": "jump", "label": "Jump the gap", "hint": "Strength and luck.", "cost": { "stamina": 1 }, "check": { "stat": "strength", "base": 0.35 }, "success": { "text": "You land on the far side, a little breathless.", "items": { "ancient_coin": [1, 2] } }, "failure": { "text": "You fall short.", "health": -16, "injury": 0.35 } }
+            ]
+        },
+        "cartographers_niche": {
+            "name": "The Cartographer's Niche", "icon": "🧭",
+            "text": "A little alcove with a stone table and a surveyor's marks; the old makers charted their works here.",
+            "choices": [
+                { "id": "copy", "label": "Copy the survey", "hint": "Cartography; parchment helps.", "cost": { "stamina": 1 }, "check": { "skill": "cartography", "stat": "intelligence", "base": 0.35, "items": { "parchment": 0.15, "compass": 0.1 } }, "success": { "text": "You trace it carefully: the way to another old place.", "chart": "ancient", "lead": true, "insight": 0.1 }, "failure": { "text": "The old ink flakes to dust as you touch it." } },
+                { "id": "scour", "label": "Search the table's drawers", "hint": "Luck.", "check": { "stat": "luck", "base": 0.45 }, "success": { "text": "Compasses and rulers, and a map-chest the thieves missed.", "items": { "compass": [1, 1], "parchment": [1, 3] } }, "failure": { "text": "Empty, but for dust." } }
+            ]
+        },
+        "old_camp": {
+            "name": "An Old Camp", "icon": "🏕️",
+            "text": "A dry shelf holds the remains of an old camp, a stone hearth and a stack of kindling. A good place to catch breath and tend wounds.",
+            "choices": [
+                { "id": "rest", "label": "Rest and tend the wounded", "hint": "Heals you and the party, and gives a little light.", "cost": { "stamina": 1 }, "success": { "text": "You rest a while by a small fire and tend what hurts.", "health": 14, "partyHeal": 1, "light": 2 } },
+                { "id": "search", "label": "Search the camp's leavings", "hint": "Luck.", "check": { "stat": "luck", "base": 0.5 }, "success": { "text": "Someone cached a few useful things here.", "items": { "torch": [1, 2], "rope": [0, 1], "candles": [1, 3] } }, "failure": { "text": "Others stripped it long ago." } }
+            ]
+        },
+        "survey_gallery": {
+            "name": "The Surveyor's Gallery", "icon": "📐",
+            "text": "A long gallery with chalk marks and plumb lines: someone mapped these workings and the seams beyond.",
+            "choices": [
+                { "id": "trace", "label": "Trace the old survey", "hint": "Cartography. Shows other workings.", "cost": { "stamina": 1 }, "check": { "skill": "cartography", "stat": "intelligence", "base": 0.4 }, "success": { "text": "You follow the chalk through the dark and learn where the old workers went.", "lead": true, "insight": 0.1, "skills": { "cartography": 0.1 } }, "failure": { "text": "The chalk is long gone from the wet walls." } },
+                { "id": "dig", "label": "Test the spoil heaps", "hint": "Needs tools.", "requires": { "items": { "tools": 1 } }, "check": { "stat": "strength", "base": 0.5 }, "success": { "text": "Good ore left in the tailings.", "items": { "ore": [2, 4], "coal": [1, 3] } }, "failure": { "text": "Slag and rubble." } }
+            ]
+        },
+        "seam_face": {
+            "name": "The Untouched Seam", "icon": "💎",
+            "text": "The miners stopped short of this face. A seam of good ore runs along the rock, never worked, and the timbers around it are sound enough.",
+            "choices": [
+                { "id": "assay", "label": "Assay and mark the seam", "hint": "Needs tools. Intelligence. The first town to prospect these hills will open a real mine here.", "requires": { "items": { "tools": 1 } }, "cost": { "stamina": 2 }, "check": { "stat": "intelligence", "base": 0.5 }, "success": { "text": "It is rich and it runs deep. You blaze the face and note the lay of the workings.", "seam": true, "renown": [2, 4], "items": { "ore": [2, 4] } }, "failure": { "text": "It is a thin stringer, nothing more." } },
+                { "id": "cut", "label": "Cut a few lumps out now", "hint": "Strength. Needs tools.", "requires": { "items": { "tools": 1 } }, "cost": { "stamina": 2 }, "check": { "stat": "strength", "base": 0.55 }, "success": { "text": "A back-breaking hour, and you carry out what you can.", "items": { "ore": [3, 6], "iron": [1, 3] } }, "failure": { "text": "A loosened slab comes away.", "health": -12, "injury": 0.2 } }
+            ]
+        },
+        "bat_colony": {
+            "name": "The Roost", "icon": "🦇",
+            "text": "The ceiling is a seething mass of sleeping bats and the floor is deep guano. A passage runs underneath.",
+            "choices": [
+                { "id": "creep", "label": "Creep under them", "hint": "Stealth.", "cost": { "stamina": 1 }, "check": { "skill": "stealth", "base": 0.5 }, "success": { "text": "Not a wing stirs. You find a dead hunter's belongings in the guano.", "items": { "rope": [1, 1], "ancient_coin": [0, 2] } }, "failure": { "text": "The whole colony takes wing at once.", "health": -8, "light": -9, "partyHurt": 0.2 } },
+                { "id": "smoke", "label": "Smoke them out", "hint": "Costs a torch.", "cost": { "items": { "torch": 1 } }, "check": { "base": 0.8 }, "success": { "text": "They stream out into the open air, and the way is open." }, "failure": { "text": "The smoke blows back.", "health": -6 } }
+            ]
+        },
+        "glow_fungus": {
+            "name": "The Glowing Grotto", "icon": "🍄",
+            "text": "Pale fungus carpets the walls, giving off a soft light, enough to read by.",
+            "choices": [
+                { "id": "harvest", "label": "Harvest the glowing caps", "hint": "Intelligence. A few make a lasting light.", "cost": { "stamina": 1 }, "check": { "stat": "intelligence", "base": 0.5 }, "success": { "text": "Wrapped in damp cloth, the caps will glow for a day or two.", "light": 3, "items": { "mushrooms": [1, 3], "rare_herbs": [0, 1] } }, "failure": { "text": "The spores bring on a fit of coughing.", "health": -6, "stamina": -1 } },
+                { "id": "study", "label": "Study the grotto's painted walls", "hint": "Intelligence.", "check": { "stat": "intelligence", "base": 0.4 }, "success": { "text": "Old pictures, clear under the glow.", "lore": "origin" }, "failure": { "text": "Hard to make out." } }
+            ]
+        },
+        "lair_bandits": {
+            "name": "The Bandits' Den", "icon": "🗡️",
+            "text": "Outlaws have settled in the first halls with campfires, bedrolls and a lookout who is not sober.",
+            "choices": [
+                { "id": "fight", "label": "Fight your way through", "hint": "Combat.", "cost": { "stamina": 2 }, "check": { "skill": "combat", "stat": "strength", "base": 0.4, "companions": { "knight": 0.12, "mercenary": 0.12 }, "effects": { "battlePower": 0.03 } }, "success": { "text": "They break; those who yield are driven out. The place is yours again.", "gold": [10, 35], "items": { "weapons": [1, 3], "rope": [1, 2] }, "renown": [2, 6], "karma": 1, "deeds": { "valor": 1 }, "driveOut": true }, "failure": { "text": "Blades from the dark.", "health": -22, "injury": 0.4, "partyHurt": 0.5, "partyFall": 0.12 } },
+                { "id": "sneak", "label": "Slip past while they sleep", "hint": "Stealth.", "check": { "skill": "stealth", "base": 0.4 }, "success": { "text": "You step over a snoring man and go down." }, "failure": { "text": "A bottle rolls. They are up.", "health": -14, "partyHurt": 0.3 } },
+                { "id": "buy", "label": "Pay their toll", "hint": "Costs 20 gold.", "cost": { "gold": 20 }, "success": { "text": "They take your coin and wave you through, grinning." } }
+            ]
+        },
+        "lair_beasts": {
+            "name": "The Beast's Lair", "icon": "🐺",
+            "text": "Bones and musk. Eyes shine from the dark of the first hall.",
+            "choices": [
+                { "id": "fight", "label": "Drive it out", "hint": "Combat.", "cost": { "stamina": 2 }, "check": { "skill": "combat", "stat": "strength", "base": 0.4, "companions": { "hunter": 0.15 } }, "success": { "text": "It yelps, breaks and flees.", "items": { "pelts": [1, 2], "meat": [1, 3] }, "renown": [1, 4], "deeds": { "valor": 1 }, "driveOut": true }, "failure": { "text": "Claws and teeth.", "health": -20, "injury": 0.4, "partyHurt": 0.5, "partyFall": 0.1 } },
+                { "id": "lure", "label": "Lure it away with meat", "hint": "Costs meat.", "cost": { "items": { "meat": 2 } }, "check": { "base": 0.8 }, "success": { "text": "It follows the scent into the night.", "driveOut": true }, "failure": { "text": "It takes the meat and your sleeve as well.", "health": -6 } }
+            ]
+        },
+        "lair_restless": {
+            "name": "The Restless Dead", "icon": "👻",
+            "text": "The cold clings to you. Shapes stand at the edges of the light, facing the way you came.",
+            "choices": [
+                { "id": "pray", "label": "Lay them to rest", "hint": "Faith. Holy water helps; a priest more.", "check": { "stat": "faith", "base": 0.35, "items": { "holy_water": 0.2, "scriptures": 0.1 }, "companions": { "priest": 0.2 } }, "success": { "text": "They settle, one by one, and the cold lifts.", "renown": [2, 5], "karma": 2, "deeds": { "piety": 1 }, "driveOut": true }, "failure": { "text": "They do not take it kindly.", "health": -16, "injury": 0.3, "partyHurt": 0.4 } },
+                { "id": "bold", "label": "Walk through them", "hint": "Luck. Brave helps.", "check": { "stat": "luck", "base": 0.4, "traits": { "brave": 0.1 } }, "success": { "text": "A shiver, and then nothing." }, "failure": { "text": "Their touch freezes your heart a moment.", "health": -14, "stamina": -2 } }
+            ]
+        }
+    }
+}

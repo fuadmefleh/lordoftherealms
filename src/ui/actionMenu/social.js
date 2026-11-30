@@ -689,6 +689,11 @@ Object.assign(ActionMenu, {
                 : { icon: '👑', name: `Regency — ${rg.regent.name}`, desc: `Loyalty ${rg.regent.loyalty}`, act: 'showRegencyPanel' });
         }
         if (house) nav.push({ icon: '🛡️', name: `Manage ${house.name}`, desc: 'Ambition, offices, demands, plots, Prestige', act: 'openTileMenu', args: ['showHousePanel', ...at], tone: 'gold', side: '›' });
+        // Lessons, apprenticeships, mishaps and the coming of age (ui/actionMenu/children.js)
+        if ((player.children || []).some(c => c && c.isAlive !== false)) {
+            const waiting = player.children.filter(c => c && c.isAlive !== false && c.upbringing && c.upbringing.growth && c.upbringing.growth.mishap).length;
+            nav.push({ icon: '👶', name: 'Your Children', desc: 'Lessons and teachers, apprenticeships, pilgrimage, the coming of age', act: 'showChildren', side: waiting ? 'a matter waits' : '›', tone: waiting ? 'warn' : '' });
+        }
         nav.push({ icon: '👑', name: 'Claims & Crowns', act: 'openTileMenu', args: ['showClaimsPanel', ...at] });
         // What outlives the ruler: a code of laws, names on the map, the founding tale, the last chapter (ui/actionMenu/namedLegacy.js)
         if (house) {

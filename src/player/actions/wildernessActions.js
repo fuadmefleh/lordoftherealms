@@ -5,6 +5,7 @@
 // ============================================
 
 import { Hex } from '../../core/hex.js';
+import { PetLife } from '../../systems/petLife.js';
 import { Dawn } from '../../world/dawn.js';
 import { Colonization } from '../../world/colonization.js';
 import { Founding } from '../../systems/founding.js';
@@ -210,7 +211,22 @@ export function addWildernessActions(actions, player, tile, world) {
                 icon: '🌿',
                 description: 'Search the area for herbs, berries, and useful materials'
             });
+            // What you have learned of the wild, and how this ground stands (world/ecology.js, player/natureLore.js)
+            actions.push({
+                type: 'nature_journal',
+                label: 'Nature Journal',
+                icon: '📖',
+                description: 'What you have learned of plants, beasts and fish, and how the land hereabouts stands'
+            });
         }
+    }
+
+    // Your dogs, cats and hawks: temper, ailments, litters; a hound runs game (systems/petLife.js)
+    if (((player.animalCompanions && player.animalCompanions.list) || []).some(a => a && ['dog', 'cat', 'hawk'].includes(a.species))) {
+        actions.push({ type: 'pet_life', label: 'Your Pets', icon: '🐕', description: 'Temper, ailments and cures, litters, grief; the hawk\'s manning and flights' });
+    }
+    if (!tile.settlement && tile.terrain.passable && PetLife._hounds(player).length) {
+        actions.push({ type: 'hound_hunt', label: 'Run the Hound', icon: '🐕', description: 'Your dog casts about for game: meat and a hide if it finds' });
     }
 
     // Hunting (wilderness with game)
@@ -284,6 +300,13 @@ export function addWildernessActions(actions, player, tile, world) {
                 label: `Delve into ${tile.improvement.name}`,
                 icon: (site && site.icon) || '🕯️',
                 description: `${site ? site.name : 'A deep place'}: descend chamber by chamber — turn back whenever you like with what you've found`
+            });
+        } else if (Delves.canResume(tile)) {
+            actions.push({
+                type: 'delve',
+                label: `Go back down into ${tile.improvement.name}`,
+                icon: '🕯️',
+                description: 'You left this place half-explored: the same chambers wait below, from where you stopped',
             });
         } else if (!tile.improvement.explored && tile.improvement.type !== 'treasure_cache') {
             actions.push({

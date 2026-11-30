@@ -89,6 +89,7 @@ export const StableTrade = {
             if (Livestock.isYoung(a, sp)) p *= _num(M.young, 0.5);
             else if (Livestock.isOld(a, sp)) p *= _num(M.old, 0.6);
             if (a.sick) p *= _num(M.sick, 0.3);
+            if (a.worth > 0) p *= a.worth; // (blood and schooling: systems/horses.js)
         }
         return Math.max(1, Math.round(p));
     },

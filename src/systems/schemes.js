@@ -491,7 +491,7 @@ export const Schemes = {
                 const k = id != null ? Townsfolk.get(folk, id) : null;
                 if (k && k.mem) k.mem.disposition = Math.max(0, (typeof k.mem.disposition === 'number' ? k.mem.disposition : 50) - 20);
             }
-            Townsfolk.exile(folk, person, day, `exile, for serving ${s.rivalName}`);
+            Townsfolk.exile(folk, person, day, `exile, for serving ${s.rivalName}`, world);
             Townsfolk.record(folk, world, day, { k: 'exiled', a: person.id, x: `for serving ${s.rivalName}` });
             House._chronicle(house, world, `${house.name} unmasks ${s.name} of ${s.town} as an agent of ${s.rivalName}.`, ['rival', 'scheme', 'suspect']);
             out.text = `You name ${s.name} a traitor before all ${s.town}, and they are driven out of town.${scheme ? ' The plot is broken.' : ''}${out.gold ? ` ${out.gold} gold of what was stolen is recovered.` : ''} ${s.rivalName} is shamed — and angrier.`;

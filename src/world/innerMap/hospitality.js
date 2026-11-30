@@ -3,7 +3,7 @@
 // world.hospitality, a roadhouse stands on the open road it serves, and the
 // player's own houses open their lodging and management.
 import { InnerMap } from './_ref.js';
-import { Hospitality, Utils, Economy } from './_imports.js';
+import { Hospitality, Utils, Economy, InnGuests } from './_imports.js';
 
 const PAY_AT = ['inn', 'tavern', 'guest_house', 'hotel', 'roadhouse'];
 
@@ -202,6 +202,14 @@ Object.assign(InnerMap, {
             if (paid > 0 && src) Economy.drawTown(src, paid);
         }
         if (lodging) npc._paidRoom = day; else npc._paidMeal = day;
+        // A guest who has paid for a bed goes on the house's register: a room planned at booking (systems/innGuests.js)
+        if (lodging && res && res.paid > 0 && bldg.establishmentId) {
+            const hs = Hospitality.state(ctx.world).houses[bldg.establishmentId];
+            const wt = this.currentWorldTile;
+            const tile = wt && ctx.world.getTile ? ctx.world.getTile(wt.q, wt.r) : null;
+            const nearHoly = !!(tile && ctx.world.getTile && [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1]].some(([a, b]) => { const t = ctx.world.getTile(wt.q + a, wt.r + b); return t && t.holySite; }));
+            InnGuests.book(ctx.world, bldg.establishmentId, { key: this.lodgerKey(npc), name: npc.fullName || npc.name, nearHoly }, h < 6 ? day - 1 : day, hs ? hs.rooms : 4, { q: wt ? wt.q : null, r: wt ? wt.r : null, name: bldg.name });
+        }
         return res;
     },
 

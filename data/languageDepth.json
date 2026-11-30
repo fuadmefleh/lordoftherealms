@@ -1,0 +1,217 @@
+{
+    "_doc": "The depth under the tongues (systems/languageDepth.js; the base fluency, interpreters and lessons are systems/languages.js + data/cultures.json). A tongue is not one number: besides the overall fluency, each tongue is kept in five kinds of words (categories) and a written tongue (script). category skill = min(100, fluency x weight + practised bonus, fluency + bonusReach); the bonus (0..bonusCap) is earned by speaking in that setting, a lesson with a focus, or a primer. canDo lists what each rung lets you do. lingua is the trade pidgin of the ports and great towns. dialect: one tongue drifts between realms. spread: a conquered town's tongue shifts, slowly. Tune here.",
+    "categories": [
+        {
+            "id": "street", "name": "Street", "icon": "🗨️", "weight": 1, "setting": "the common talk of lanes, inns and neighbours",
+            "canDo": [
+                { "at": 15, "text": "Ask the way, name food and drink" },
+                { "at": 40, "text": "Chat, make friends, catch rumours" },
+                { "at": 70, "text": "Follow banter, slang and what is murmured behind you" }
+            ]
+        },
+        {
+            "id": "trade", "name": "Trade", "icon": "⚖️", "weight": 1, "setting": "market stalls, ledgers and bargains",
+            "canDo": [
+                { "at": 20, "text": "Count coin and name goods" },
+                { "at": 45, "text": "Haggle, read a scale and a bill of sale" },
+                { "at": 75, "text": "Strike contracts and catch a doctored clause" }
+            ]
+        },
+        {
+            "id": "courtly", "name": "Courtly", "icon": "👑", "weight": 0.55, "setting": "lords, halls, oaths and treaties",
+            "canDo": [
+                { "at": 25, "text": "Bow and greet by the proper forms" },
+                { "at": 50, "text": "Plead your case in the court's own manner" },
+                { "at": 80, "text": "Swear oaths without a slip, follow a court's wit, read treaty clauses" }
+            ]
+        },
+        {
+            "id": "military", "name": "Military", "icon": "⚔️", "weight": 0.65, "setting": "drill, heralds, garrisons and parley",
+            "canDo": [
+                { "at": 25, "text": "Obey the sergeant's shouted orders" },
+                { "at": 50, "text": "Parley with a captain" },
+                { "at": 75, "text": "Read a herald's terms of surrender" }
+            ]
+        },
+        {
+            "id": "religious", "name": "Religious", "icon": "⛪", "weight": 0.5, "setting": "priests, prayers and scripture",
+            "canDo": [
+                { "at": 20, "text": "Know the common prayers" },
+                { "at": 50, "text": "Follow a sermon, speak with clergy" },
+                { "at": 75, "text": "Read scripture and argue doctrine" }
+            ]
+        }
+    ],
+    "practice": {
+        "bonusCap": 40,
+        "bonusReach": 25,
+        "perTalk": 0.6,
+        "perHaggle": 0.8,
+        "perAudience": 1.5,
+        "perDayAtMarket": 0.3,
+        "roles": {
+            "street": ["villager", "farmer", "child", "washerwoman", "beggar", "labourer", "peasant"],
+            "trade": ["merchant", "stallkeeper", "innkeeper", "carter", "trader", "shopkeeper", "baker", "butcher", "smith", "miller"],
+            "courtly": ["noble", "lord", "lady", "courtier", "steward", "herald", "king", "queen"],
+            "military": ["guard", "soldier", "captain", "watchman", "knight", "sergeant", "sheriff"],
+            "religious": ["priest", "monk", "nun", "abbot", "sexton", "pilgrim", "cleric"]
+        }
+    },
+    "talk": {
+        "_doc": "Street talk: the kind of words a line is in is found by its action id (first regex that matches); otherwise it is the speaker's own trade (practice.roles). share of a line made out = (value - 10) / 70, where value is that kind's skill after the realm's dialect, or the market pidgin in a port / great town.",
+        "topicWords": {
+            "trade": "trade|bargain|buy|sell|ware|haggle|price|work_|hm_pay|hm_ships|hm_ferry",
+            "religious": "church|pray|witch|faith|bless|condole|heresy",
+            "military": "threat|confront|war|siege|guard|recruit|army",
+            "courtly": "oath|audience|title|kingdom|court|persuade|flatter"
+        }
+    },
+    "learning": {
+        "kinHeadStart": 0.9,
+        "kinHeadStartAt": 20,
+        "pidginCheap": 1.8,
+        "focusGain": 6,
+        "lessonScript": 1.5
+    },
+    "lingua": {
+        "id": "marketcant",
+        "name": "Market Cant",
+        "family": null,
+        "syllables": ["ba", "ro", "ket", "mon", "sal", "kai", "den", "pa", "tu", "ver", "lo", "ish", "mar", "cho"],
+        "greeting": "Ba-ro, friend",
+        "thanks": "Ket-mon",
+        "hubTypes": ["city", "capital"],
+        "portTypes": ["town", "city", "capital"],
+        "cap": 60,
+        "immersion": 1.3,
+        "tradeShare": 0.85,
+        "weights": { "street": 0.8, "trade": 1, "courtly": 0.1, "military": 0.2, "religious": 0 },
+        "note": "A pidgin of the quays and great markets: enough to count, bargain and ask the way, no more."
+    },
+    "dialect": {
+        "driftMax": 14,
+        "familiarDays": 60,
+        "lessonDays": 10
+    },
+    "tutor": {
+        "hire": 40,
+        "wage": 12,
+        "gain": 6,
+        "skill": [0.7, 1.25],
+        "maxDays": 90,
+        "minAge": 20,
+        "maxAge": 72,
+        "roles": { "priest": 0.15, "noble": 0.1, "merchant": 0.1 },
+        "jobs": { "scribe": 0.2, "merchant": 0.1, "innkeeper": 0.05 },
+        "focusBonus": 0.5
+    },
+    "interpreter": {
+        "skill": [70, 95],
+        "honesty": [15, 95],
+        "honestRoles": { "priest": 15, "noble": -5, "merchant": -10 },
+        "dishonestBelow": 50,
+        "skimMax": 0.09,
+        "skimChance": 0.8,
+        "discover": 0.12,
+        "wageSkill": 0.5
+    },
+    "primers": [
+        { "id": "wordlist", "title": "A Traveller's Word-List", "kind": "primer", "price": 30, "gain": 3.5, "script": 4, "cats": { "street": 6, "trade": 6 }, "blurb": "Common words, numbers, the price of bread." },
+        { "id": "glossary", "title": "A Merchant's Glossary", "kind": "primer", "price": 45, "gain": 2.5, "script": 3, "cats": { "trade": 12 }, "blurb": "Weights, measures, contract phrases." },
+        { "id": "courtesy", "title": "The Courtier's Manual", "kind": "primer", "price": 70, "gain": 2, "script": 4, "cats": { "courtly": 12 }, "blurb": "Forms of address, oaths, how a petition is worded." },
+        { "id": "drill", "title": "The Drill-master's Word-List", "kind": "primer", "price": 55, "gain": 2, "script": 3, "cats": { "military": 12 }, "blurb": "Commands, ranks, the herald's formulas." },
+        { "id": "psalter", "title": "A Pocket Psalter", "kind": "primer", "price": 60, "gain": 2, "script": 6, "cats": { "religious": 12 }, "blurb": "Prayers set out in the original with a gloss." }
+    ],
+    "primerStudy": { "perDay": 1, "wear": 20, "minGain": 0.2, "copyShare": 0.4 },
+    "script": {
+        "readNeed": 40,
+        "kinShare": 0.5,
+        "bookNeed": { "religious": 40 },
+        "perBook": 2
+    },
+    "maps": {
+        "_doc": "A chart is written in the tongue of the hand that drew it. You read only the share (languageDepth.readShare) of its marks, with the drawing itself worth pictureShare; a townsperson who has the tongue reads it out for scribeBase + value x scribeValueShare (scaled by skill and how little you read), min scribeMin, paid to them.",
+        "pictureShare": 0.1,
+        "scribeBase": 8,
+        "scribeValueShare": 0.12,
+        "scribeMin": 8
+    },
+    "mishaps": {
+        "multiplier": { "interpreter": 0.3, "skillFloor": 90 },
+        "kinds": {
+            "trade": {
+                "cat": "trade", "chance": 0.25, "flat": [2, 9], "purseShare": 0.1,
+                "texts": [
+                    "You mishear the unit: a dozen where you meant a pair, and {loss} gold goes over the counter before it is cleared up.",
+                    "A word in their tongue for 'weighed' sounds like 'owed'. The keeper is sorry, and {loss} gold richer.",
+                    "You nod at what you took for a price and it was not. {loss} gold lighter, and the stall shakes with laughter."
+                ]
+            },
+            "oath": {
+                "cat": "courtly", "chance": 0.3, "rep": [3, 8],
+                "texts": [
+                    "You swear with a word that, in the court's tongue, means 'for as long as it suits me'. The hall mutters, and word of it will travel.",
+                    "A grammar slip turns your pledge to loyalty into a plea for pity. The court does not forget it."
+                ]
+            },
+            "treaty": {
+                "cat": "courtly", "chance": 0.22, "rep": [2, 5],
+                "texts": [
+                    "A clause is misread in the telling and the terms come out other than you meant; the lord takes the offence, and so does his chancery.",
+                    "You agree to a term whose word you had not met. The scribes write it down, and you will keep it."
+                ]
+            },
+            "insult": {
+                "cat": "courtly", "chance": 0.18, "rep": [1, 3],
+                "texts": [
+                    "You mean 'a small token' and say 'a paltry crumb'. The lord's eyebrows rise.",
+                    "The polite word you chose is the one for a servant's due. A silence settles over the hall."
+                ]
+            }
+        }
+    },
+    "warmth": {
+        "perDay": 1,
+        "tiers": [
+            { "min": 80, "rel": 2.5 },
+            { "min": 50, "rel": 1.5 },
+            { "min": 20, "rel": 0.6 }
+        ],
+        "courtRespect": [
+            { "min": 80, "v": 6 },
+            { "min": 50, "v": 2 },
+            { "min": 25, "v": -1 },
+            { "min": 0, "v": -4 }
+        ],
+        "milestones": { "conversational": 2, "fluent": 3 }
+    },
+    "school": {
+        "_doc": "The spoken tongue at the town school (systems/townSchool.js tongueLessons / houseLessons): a morning at the benches costs fee gold (teacherShare of it into the teacher's purse, the rest the town's), adds gain fluency (slow: a hired tutor adds tutor.gain a day, a tutor's lesson 5) up to cap, once on a school day; the House's children of school age are taught the town's tongue and then a region's second one, childPerDay a school day up to childCap, childFee a head to the teacher.",
+        "fee": 3,
+        "teacherShare": 0.7,
+        "gain": 1.2,
+        "cap": 50,
+        "childFee": 1,
+        "childPerDay": 0.3,
+        "childCap": 70
+    },
+    "partner": { "perDay": 0.35, "affectionBonus": 0.4, "withinHexes": 3 },
+    "children": {
+        "perDay": 0.06,
+        "motherTongueBy": 5,
+        "parentShare": 0.85,
+        "minParentFluency": 50,
+        "tutorShare": 0.5,
+        "catShare": 0.5
+    },
+    "spread": {
+        "everyDays": 30,
+        "conquestPerMonth": 0.7,
+        "neighbourPerMonth": 0.12,
+        "neighbourCap": 40,
+        "neighbourReach": 6,
+        "shiftAt": 70,
+        "decayPerMonth": 0.3
+    },
+    "journal": { "keep": 40 }
+}

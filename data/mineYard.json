@@ -1,0 +1,313 @@
+{
+  "_doc": "The mine yard on the street map of a hex that holds a works of yours (world/innerMap/mineYards.js lays it, ui/innerMapMineYard.js draws its flag, smoke and lamps; art made by scripts/make_mineyard.py from PixelLab sprites). plans: each prop's anchor [col,row] (its footprint's bottom-left) from the yard's origin; when: a condition on the works (adit, pumps, vents, smelter, trapped, rich); block: 'base' (ground row only) or 'all'. The yard is looked for in open ground in a ring round the middle; miners: figures at work while the crew is.",
+  "artDir": "assets/lpc/new/mineyard",
+  "yard": {
+    "w": 17,
+    "h": 9,
+    "minDist": 7,
+    "maxDist": 26,
+    "tries": 500
+  },
+  "miners": {
+    "presets": [
+      "male_docker_1",
+      "male_docker_2",
+      "male_docker_3",
+      "male_docker_4",
+      "male_docker_5"
+    ],
+    "max": 6,
+    "swing": 1.15,
+    "dayFrom": 6,
+    "dayTo": 19,
+    "tool": "pickaxe"
+  },
+  "flag": {
+    "at": [
+      3,
+      7
+    ],
+    "height": 2.4
+  },
+  "smoke": {
+    "puffs": 6,
+    "rise": 1.6,
+    "period": 5.0
+  },
+  "plans": {
+    "mine": [
+      {
+        "id": "miners_shed",
+        "at": [
+          0,
+          4
+        ]
+      },
+      {
+        "id": "timber_props",
+        "at": [
+          0,
+          7
+        ],
+        "block": "all"
+      },
+      {
+        "id": "headframe",
+        "at": [
+          5,
+          5
+        ]
+      },
+      {
+        "id": "ore_cart",
+        "at": [
+          5,
+          7
+        ],
+        "block": "all"
+      },
+      {
+        "id": "spoil_heap",
+        "at": [
+          9,
+          7
+        ],
+        "block": "all"
+      },
+      {
+        "id": "pump_house",
+        "at": [
+          9,
+          4
+        ],
+        "when": "pumps"
+      },
+      {
+        "id": "adit_mouth",
+        "at": [
+          12,
+          4
+        ],
+        "when": "adit"
+      },
+      {
+        "id": "vent_stack",
+        "at": [
+          12,
+          7
+        ],
+        "when": "vents"
+      },
+      {
+        "id": "vent_stack",
+        "at": [
+          14,
+          7
+        ],
+        "when": "vents2"
+      },
+      {
+        "id": "smelter",
+        "at": [
+          15,
+          7
+        ],
+        "when": "smelter"
+      },
+      {
+        "id": "rubble",
+        "at": [
+          8,
+          6
+        ],
+        "when": "trapped",
+        "block": "all"
+      }
+    ],
+    "quarry": [
+      {
+        "id": "miners_shed",
+        "at": [
+          0,
+          4
+        ]
+      },
+      {
+        "id": "face",
+        "at": [
+          5,
+          4
+        ],
+        "block": "all"
+      },
+      {
+        "id": "blocks",
+        "at": [
+          5,
+          6
+        ],
+        "block": "all"
+      },
+      {
+        "id": "blocks",
+        "at": [
+          7,
+          6
+        ],
+        "when": "rich",
+        "block": "all"
+      },
+      {
+        "id": "ore_cart",
+        "at": [
+          10,
+          5
+        ],
+        "block": "all"
+      },
+      {
+        "id": "timber_props",
+        "at": [
+          10,
+          7
+        ],
+        "block": "all"
+      },
+      {
+        "id": "spoil_heap",
+        "at": [
+          12,
+          6
+        ],
+        "block": "all"
+      },
+      {
+        "id": "pump_house",
+        "at": [
+          12,
+          4
+        ],
+        "when": "pumps"
+      },
+      {
+        "id": "rubble",
+        "at": [
+          3,
+          7
+        ],
+        "when": "trapped",
+        "block": "all"
+      }
+    ]
+  },
+  "art": {
+    "headframe": {
+      "w": 384,
+      "h": 512,
+      "tilesW": 3,
+      "tilesH": 4
+    },
+    "adit_mouth": {
+      "w": 384,
+      "h": 256,
+      "tilesW": 3,
+      "tilesH": 2
+    },
+    "spoil_heap": {
+      "w": 256,
+      "h": 128,
+      "tilesW": 2,
+      "tilesH": 1
+    },
+    "ore_cart": {
+      "w": 256,
+      "h": 128,
+      "tilesW": 2,
+      "tilesH": 1
+    },
+    "timber_props": {
+      "w": 256,
+      "h": 128,
+      "tilesW": 2,
+      "tilesH": 1
+    },
+    "pump_house": {
+      "w": 256,
+      "h": 256,
+      "tilesW": 2,
+      "tilesH": 2
+    },
+    "miners_shed": {
+      "w": 384,
+      "h": 384,
+      "tilesW": 3,
+      "tilesH": 3
+    },
+    "rubble": {
+      "w": 256,
+      "h": 128,
+      "tilesW": 2,
+      "tilesH": 1
+    },
+    "vent_stack": {
+      "w": 128,
+      "h": 256,
+      "tilesW": 1,
+      "tilesH": 2
+    },
+    "smelter": {
+      "w": 256,
+      "h": 256,
+      "tilesW": 2,
+      "tilesH": 2
+    },
+    "blocks_limestone": {
+      "w": 256,
+      "h": 128,
+      "tilesW": 2,
+      "tilesH": 1
+    },
+    "blocks_marble": {
+      "w": 256,
+      "h": 128,
+      "tilesW": 2,
+      "tilesH": 1
+    },
+    "blocks_slate": {
+      "w": 256,
+      "h": 128,
+      "tilesW": 2,
+      "tilesH": 1
+    },
+    "blocks_clay": {
+      "w": 256,
+      "h": 128,
+      "tilesW": 2,
+      "tilesH": 1
+    },
+    "face_limestone": {
+      "w": 512,
+      "h": 384,
+      "tilesW": 4,
+      "tilesH": 3
+    },
+    "face_marble": {
+      "w": 512,
+      "h": 384,
+      "tilesW": 4,
+      "tilesH": 3
+    },
+    "face_slate": {
+      "w": 512,
+      "h": 384,
+      "tilesW": 4,
+      "tilesH": 3
+    },
+    "face_clay": {
+      "w": 512,
+      "h": 384,
+      "tilesW": 4,
+      "tilesH": 3
+    }
+  }
+}

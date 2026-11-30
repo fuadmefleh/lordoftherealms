@@ -63,6 +63,7 @@ import { Livestock } from '../systems/livestock.js';
 import { Arms } from '../systems/arms.js';
 import { OddJobs } from './oddJobs.js';
 import { Foraging, Hunting } from './foraging.js';
+import { NatureLore } from './natureLore.js';
 import { Gathering } from './gathering.js';
 import { HuntingBow } from './huntingBow.js';
 import { Endurance } from './endurance.js';
@@ -320,12 +321,16 @@ export const StandingOrders = {
                 run: () => {
                     _labour(player, _num(G.forage.energy, 8));
                     _needs(player, G.forage.needs);
-                    const res = Foraging.quickForage(player, tile, forageData);
+                    // (the land's say, as the by-hand quick forage has it: the season, the stock, look-alikes, the journal)
+                    const res = Foraging.quickForage(player, tile, forageData, world ? { world } : null);
                     if (!res.success) return { icon: '🌿', text: 'searched the land and found nothing' };
+                    const eco = StandingOrders._ecoText(res.eco);
+                    if (res.empty) return { icon: '🌿', text: `searched the land and found nothing: the ground is bare of forage${eco}` };
+                    if (res.mistaken) return { icon: '🌿', text: `gathered a bundle that was not what it seemed${eco}` };
                     const name = `${res.qty} ${String(res.entry.name || _goodName(res.entry.item)).toLowerCase()}`;
                     let text = res.added ? `foraged ${name}` : `foraged ${name} but had no room to carry it`;
                     if (res.rankUp) text += ` (${res.rankUp.name})`;
-                    return { icon: res.entry.icon || '🌿', text };
+                    return { icon: res.entry.icon || '🌿', text: text + eco };
                 },
             };
         }
@@ -335,12 +340,19 @@ export const StandingOrders = {
                 run: () => {
                     _labour(player, _num(G.fish.energy, 5));
                     _needs(player, G.fish.needs);
-                    return StandingOrders._fishTrip(player, fish, G.fish);
+                    return StandingOrders._fishTrip(player, fish, G.fish, world, tile);
                 },
             };
         }
         if (forageWhy || fishWhy) return { why: forageWhy || fishWhy };
         return { why: tile.settlement ? 'There is no water to fish here, and nothing grows to forage in town.' : 'Nothing grows here worth gathering, and there is no water to fish.' };
+    },
+
+    /** What a forage's land notes add: a mistaken bundle, a new line in the nature journal. */
+    _ecoText(eco) {
+        if (!eco) return '';
+        const bits = [...(eco.notes || []), ...(eco.learned || [])].filter(Boolean);
+        return bits.length ? ` (${bits.join(' ')})` : '';
     },
 
     /** Water to fish from this tile, as Go Fishing finds it → { depth } or null. */
@@ -355,7 +367,7 @@ export const StandingOrders = {
     },
 
     /** The quick fishing trip (Go Fishing's quick path): 1–2 catches into the packs, XP. */
-    _fishTrip(player, spot, F) {
+    _fishTrip(player, spot, F, world = null, tile = null) {
         const deep = FoodSkills.canFishDeep(player, spot.deepSea, spot.seaShore);
         const depth = deep ? 'deep' : (spot.isCoast ? 'mid' : 'shallow');
         const angler = FoodSkills.fishing(player);
@@ -363,14 +375,20 @@ export const StandingOrders = {
         const tries = 1 + (Utils.random() < _num(F.secondChance, 0.4) + angler.bites ? 1 : 0);
         const landed = [];
         const names = [];
+        const learnt = [];
         for (let i = 0; i < tries; i++) {
-            const fish = FoodSkills.rollFish(player, depth, () => Utils.random(), luck);
+            const roll = () => FoodSkills.rollFish(player, depth, () => Utils.random(), luck);
+            // the water's say (world/ecology.js): its stock, the season, the water's kind; fished-out water gives nothing
+            const fish = world && tile ? NatureLore.fishCast(world, tile, player, roll, { gear: 'rod' }) : roll();
             if (!fish || !fish.name || !(fish.value > 0)) continue;
             if (!PlayerInventory.addItem(player, fish.name, 1).success) continue;
             landed.push(fish);
+            if (fish.learned) learnt.push(fish.learned);
             names.push(String(fish.label || _goodName(fish.name)).toLowerCase() + (fish.bigger ? ' (a big one)' : ''));
         }
         let text = names.length ? `fished and landed ${names.join(' and ')}` : 'fished, but nothing was biting';
+        if (!names.length && world && tile && NatureLore.fishDensity(world, tile) < 0.3) text = 'fished, but the water is fished out and nothing bit';
+        if (learnt.length) text += ` (${learnt.join(' ')})`;
         if (Utils.random() < _num(F.luckChance, 0.08)) {
             player.luck = luck + 1;
             text += '; luck smiled on you (+1 luck)';
@@ -471,8 +489,14 @@ export const StandingOrders = {
             run: () => {
                 _labour(player, _num(H.energy, 12));
                 _needs(player, H.needs);
-                // The quick hunt (ui/actionMenu/jobs.js _huntQuick): a few shots at one quarry
-                const prey = Hunting.pickPrey(table, player) || table[0];
+                // The quick hunt (ui/actionMenu/jobs.js _huntQuick): a few shots at one quarry. The land has its say:
+                // hunted-out ground (or winter) may hold nothing, and each kill comes off its stock of game
+                if (world && NatureLore.huntFindsNothing(world, tile)) {
+                    Hunting.finishTrip(player, []);
+                    return { icon: '🏹', text: 'went out to hunt, but the country has been hunted bare and nothing stirred' };
+                }
+                const huntTable = world ? NatureLore.huntTable(world, tile, table) : table;
+                const prey = Hunting.pickPrey(huntTable, player) || huntTable[0];
                 const shots = HuntingBow.quickShots(player, prey);
                 if (!shots.ok) return { icon: '🏹', text: 'went out to hunt, but had nothing to shoot with', fail: true };
                 const name = String(prey.name || 'quarry').toLowerCase();
@@ -483,7 +507,8 @@ export const StandingOrders = {
                     Hunting.finishTrip(player, []);
                     text = shots.wounded ? `hunted and wounded a ${name}, but it got away` : `hunted a ${name}, but it got away`;
                 } else {
-                    const res = Hunting.quickHunt(player, table, prey);
+                    const res = Hunting.quickHunt(player, huntTable, prey);
+                    if (world) NatureLore.killTaken(world, tile, player, null);
                     const got = `${res.qty} ${String(res.entry.name || _goodName(res.entry.item)).toLowerCase()}`;
                     text = res.added ? `hunted and took ${got}` : `hunted and took ${got}, but had no room to carry it`;
                     if (res.rankUp) text += ` (${res.rankUp.name})`;
@@ -982,7 +1007,7 @@ export const StandingOrders = {
                 let watered = 0, full = false;
                 for (const [k] of ripe) {
                     const [iq, ir] = k.split(',').map(Number);
-                    const r = Crops.harvest(player, tile.q, tile.r, iq, ir, { yieldMult: 1 + _num(HandBuilding.guardBonus(world, tile.q, tile.r, iq, ir)) });
+                    const r = Crops.harvest(player, tile.q, tile.r, iq, ir, { yieldMult: 1 + _num(HandBuilding.guardBonus(world, tile.q, tile.r, iq, ir)), world });
                     if (!r.ok) { if (r.full) full = true; continue; }
                     got[r.good] = _num(got[r.good]) + r.qty;
                     const up = FoodSkills.farmWork(player, 'harvest', r.qty);

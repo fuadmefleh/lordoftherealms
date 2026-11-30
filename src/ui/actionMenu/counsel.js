@@ -100,7 +100,7 @@ const SEEN_BY_METHOD = {
     showTravelPartyMenu: 'travelParty', showParents: 'parents', showHousePanel: 'house',
 };
 
-/** The action types that open those panels (the origin's first moves, pre-pinned to At Hand). */
+/** The action types that open those panels (the origin's first moves, pre-pinned to Best here). */
 export const ACTION_OF_PANEL = {
     guilds: 'guildhall', estates: 'estates', claims: 'claims_crowns', royalCourt: 'royal_court',
     crownTreasury: 'treasury', fleet: 'manage_fleet', underworld: 'underworld', realmWars: 'realm_wars',

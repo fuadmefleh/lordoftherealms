@@ -7,7 +7,7 @@ const Terrain_WATER = new Set(['lake', 'ocean', 'deep_ocean', 'coast', 'sea']);
 import { drawHoverCoords } from '../hoverCoords.js';
 import { resetCanvasTransform } from '../hiDpi.js';
 import { drawIcon } from '../icons.js';
-import { fontPx, readableFont, inkText, drawMapText } from '../mapInk.js';
+import { fontPx, readableFont, inkTextBaked, drawMapText } from '../mapInk.js';
 import { TILE_SIG_UNSEEN } from './terrainCache.js';
 import { textWidth } from '../textMeasure.js';
 
@@ -233,7 +233,8 @@ Object.assign(Renderer.prototype, {
      * align, baseline, alpha, halo (colour).
      */
     drawMapText(ctx, text, x, y, opts = {}) {
-        drawMapText(ctx, text, x, y, opts);
+        // (stamped from a cache: the lettering of the world map is redrawn at a new size on every frame of a zoom)
+        drawMapText(ctx, text, x, y, opts.cache === undefined ? { ...opts, cache: true } : opts);
     },
 
     /**
@@ -340,7 +341,7 @@ Object.assign(Renderer.prototype, {
 
                 if (label.style.plaque) this.drawLabelPlaque(ctx, bounds, label.style.plaque);
 
-                inkText(ctx, label.text, label.x, label.y, fontPx(label.style.font), label.style.fillStyle,
+                inkTextBaked(ctx, label.text, label.x, label.y, fontPx(label.style.font), label.style.fillStyle,
                     label.style.plaque ? 'rgba(6, 8, 12, 0.75)' : null);
 
                 // Save this label as rendered

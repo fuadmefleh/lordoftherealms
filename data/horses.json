@@ -1,0 +1,41 @@
+{
+    "_doc": "Horses as individuals (systems/horses.js; panels in ui/actionMenu/horses.js). Each horse of your herds is a record: name, coat, traits (speed, stamina, carry, size: 1 is a common horse; temper 0 wild .. 1 biddable), pedigree (sire, dam, line, generation), training (skill 0..100 in each discipline), fatigue, fitness, hoof wear, lameness and illness. traits: min/max bound each, mean and spread give a bought or founding horse (a hash of its id, no dice). genetics: a foal's trait is the parents' mean pulled regress of the way to the breed's mean, plus a small noise (noise), or with mutationChance a bigger jump either way (mutation); inbred: a foal of close kin loses inbredLoss of the way to each trait's minimum and may be born weak (weakChance). coats: a foal takes either parent's coat, or (coatMutation) a new one. gestationDays: a mare carries a foal this long (a year is 120 days); she conceives in the season, from a stallion kept with her (herd.sire names the one you choose; else the best stallion), with a chance a day of fertility; at foaling the mare may die (mareDeath), the foal may be born dead (stillborn): both less with a herdsman at hand. weanDays: a foal sucks until then (an orphaned one wastes). startAge: days of age before a horse is broken to work. disciplines: what a horse is trained for (rate: skill points a good session gives; needs: the trait that makes it quick to learn); a session costs sessionFatigue, an oats ration, and risks an injury (trainInjury x (1.3 - temper)); skill beyond decayFrom days untrained fades by decay a day. care: oats is the grain a working horse needs a day (workOats; in foal: foalOats; the bin first, then bought at the town's price: its food store, the coin to its purse); hoof wear grows hoofWork a day worked, hoofIdle idle; a farrier (a smith of the nearest town, paid shoeFee into his own purse; a set of horseshoes from your packs spares shoeIron of it) resets it; past hoofLame wear a worked horse may go lame (lameBase + lameWear x the wear over). colic: a day's chance colicBase, x colicHunger when the herd is hungry, x colicWork when worked tired, x colicOld when old; untreated it kills colicDeath a day; a farrier-healer's treatment costs treatFee and clears it. lameness mends lameMend a day (twice at grass). worth: price multiplier of a horse by traits (weights), training (skillWorth of its best skill) and wins (winWorth each), within worthMin..worthMax. mount: what a saddled horse gives the rider (data/travel.json horse rules still apply): pace x speed, stamina eases fatigue, load x carry x size. war: war-trained skill is cavalry: remount: share of a cavalry recruit's cost saved by a trained war horse of yours (it goes with him).",
+    "traits": {
+        "speed": { "min": 0.7, "max": 1.35, "mean": 1, "spread": 0.16, "name": "Speed" },
+        "stamina": { "min": 0.7, "max": 1.4, "mean": 1, "spread": 0.18, "name": "Stamina" },
+        "carry": { "min": 0.7, "max": 1.4, "mean": 1, "spread": 0.18, "name": "Carrying" },
+        "size": { "min": 0.8, "max": 1.3, "mean": 1, "spread": 0.12, "name": "Size" },
+        "temper": { "min": 0.05, "max": 1, "mean": 0.6, "spread": 0.28, "name": "Temper" }
+    },
+    "genetics": { "regress": 0.12, "noise": 0.03, "mutationChance": 0.18, "mutation": 0.14, "inbredLoss": 0.18, "weakChance": 0.25, "coatMutation": 0.08 },
+    "coats": ["bay", "chestnut", "black", "grey", "dun", "roan", "palomino", "piebald"],
+    "gestationDays": 112,
+    "gestationSpread": 8,
+    "conceiveFat": 60,
+    "mareDeath": 0.012,
+    "stillborn": 0.05,
+    "herdsmanBirth": 0.45,
+    "weanDays": 30,
+    "orphanLoss": 4,
+    "startAge": 240,
+    "fatigueRest": 30,
+    "disciplines": {
+        "ridden": { "name": "Riding", "icon": "🏇", "rate": 3.2, "needs": "temper", "desc": "Faster and steadier under the saddle: lifts the pace of your journeys" },
+        "packed": { "name": "Packing", "icon": "🎒", "rate": 3.4, "needs": "temper", "desc": "Carries more: a pack horse's load" },
+        "war": { "name": "War", "icon": "⚔️", "rate": 2.4, "needs": "temper", "desc": "Stands to the charge: a horse for a cavalryman" },
+        "plough": { "name": "Plough", "icon": "🌾", "rate": 3.4, "needs": "temper", "desc": "Draws the plough: lifts a farm's harvest" },
+        "racing": { "name": "Racing", "icon": "🏁", "rate": 2.6, "needs": "speed", "desc": "Fit and fast for the meets" }
+    },
+    "training": { "sessionFatigue": 26, "maxFatigue": 60, "trainInjury": 0.012, "diminish": 140, "skillShare": 0.04, "decayFrom": 40, "decay": 0.05, "fitGain": 1.2, "fitDecay": 0.3 },
+    "care": {
+        "workOats": 0.5, "foalOats": 0.2, "oatsPerGold": 2, "binMax": 60,
+        "hoofWork": 2.2, "hoofIdle": 0.18, "hoofLame": 70, "lameBase": 0.01, "lameWear": 0.002,
+        "shoeFee": 1.2, "shoeIron": 0.7, "shoeSet": 4,
+        "colicBase": 0.0012, "colicHunger": 4, "colicWork": 2.2, "colicOld": 1.8, "colicDeath": 0.12, "colicDays": 8, "treatFee": 3,
+        "lameDays": [5, 11], "lameMend": 1
+    },
+    "worth": { "weights": { "speed": 0.28, "stamina": 0.14, "carry": 0.14, "size": 0.1, "temper": 0.1 }, "skillWorth": 0.5, "winWorth": 0.06, "worthMin": 0.55, "worthMax": 2.6 },
+    "mount": { "paceSkill": 0.08, "staminaFit": 0.2, "packSkill": 0.2, "paceMin": 0.75, "paceMax": 1.35, "rideXp": 0.06 },
+    "war": { "remount": 0.3, "minSkill": 30 },
+    "names": ["Bramble", "Ash", "Corrie", "Dun", "Ember", "Flint", "Gale", "Hazel", "Juniper", "Kestrel", "Larch", "Moss", "Nettle", "Oriel", "Pebble", "Rowan", "Sorrel", "Thistle", "Willow", "Wren", "Barley", "Cinder", "Dapple", "Fennel", "Garnet", "Heron", "Ivy", "Jasper", "Lark", "Mallow", "Nutmeg", "Osprey", "Quill", "Raven", "Sable", "Tansy", "Umber", "Vesper", "Whin", "Yarrow"]
+}

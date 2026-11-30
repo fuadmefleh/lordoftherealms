@@ -27,6 +27,7 @@ import { Utils } from '../core/utils.js';
 import { PlayerInventory } from './inventory.js';
 import { PracticeSkills } from '../systems/practiceSkills.js';
 import { AnimalCompanions } from '../systems/animalCompanions.js';
+import { NatureLore } from './natureLore.js';
 
 /** Rare finds (chance at or below this) are the ones luck favours. */
 const RARE_CHANCE = 0.1;
@@ -242,8 +243,12 @@ export const Foraging = {
      * day's renown. Returns { kept, lost, value, renown, xp, rankUp } —
      * rankUp is a Foraging level-up ({ icon, name: 'Foraging 3 (Apprentice)', text, … }) or null.
      */
-    finishTrip(player, found) {
+    finishTrip(player, found, { eco = null } = {}) {
         _markMigrated(player, 'foraging', 'foragingTrips');
+        // The land and the forager's eye (player/natureLore.js): the stock is taken from, a look-alike
+        // picked for the real thing makes the forager ill, new plants go in the journal
+        const outcome = eco && eco.world && eco.tile ? NatureLore.forageOutcome(eco.world, eco.tile, player, found) : null;
+        if (outcome) found = outcome.found;
         const res = _bank(player, found);
         player.foragingTrips = _num(player.foragingTrips) + 1;
         const renown = res.kept.length > 2 ? 1 : 0;
@@ -255,7 +260,7 @@ export const Foraging = {
             xp += _num(X.perFind, 5) + (_num(f.entry.chance, 1) <= RARE_CHANCE ? _num(X.rare, 15) : 0);
         }
         const rankUp = _learn(player, 'foraging', xp);
-        return { ...res, renown, xp, rankUp };
+        return { ...res, renown, xp, rankUp, eco: outcome };
     },
 
     /**
@@ -264,16 +269,25 @@ export const Foraging = {
      * { success, entry, qty, added, reason, rankUp } — success:false only
      * when the terrain has nothing; `added` is false when the packs were full.
      */
-    quickForage(player, tile, forageData) {
-        const table = Foraging.lootTableFor(tile, forageData);
+    quickForage(player, tile, forageData, eco = null) {
+        let table = Foraging.lootTableFor(tile, forageData);
         if (!table) return { success: false, reason: 'This terrain has nothing worth gathering.' };
+        // What grows here today (the season, the land's stock): eco = { world } (src/world/ecology.js)
+        const ground = eco && eco.world ? { world: eco.world, tile } : null;
+        if (ground) table = NatureLore.forageTable(ground.world, tile, table, player);
         let entry = null;
         for (let attempt = 0; attempt < 5 && !entry; attempt++) entry = Foraging.rollFind(table, player);
+        if (!entry && ground) {
+            // bare ground in a bad season: a day's searching and nothing to show
+            const trip = Foraging.finishTrip(player, [], { eco: ground });
+            return { success: true, empty: true, entry: null, qty: 0, added: false, rankUp: trip.rankUp, eco: trip.eco };
+        }
         if (!entry) entry = table[0];
         const qty = Foraging.rollQty(entry, player);
-        const trip = Foraging.finishTrip(player, [{ entry, qty }]);
+        const trip = Foraging.finishTrip(player, [{ entry, qty }], { eco: ground });
         const lost = trip.lost[0];
-        return { success: true, entry, qty, added: !lost, reason: lost ? lost.reason : undefined, rankUp: trip.rankUp };
+        const mistaken = !!(trip.eco && !trip.eco.found.length);
+        return { success: true, entry, qty, added: !lost && !mistaken, mistaken, reason: lost ? lost.reason : undefined, rankUp: trip.rankUp, eco: trip.eco };
     },
 };
 

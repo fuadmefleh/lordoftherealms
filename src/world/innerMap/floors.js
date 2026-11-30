@@ -765,6 +765,8 @@ Object.assign(InnerMap, {
             (this._sleepersPlaced = this._sleepersPlaced || []).push({ q: npc.q, r: npc.r });
             return true;
         }
+        // A lodger of an inn's register abed in the bed of their own let room (guestRooms.js, systems/innGuests.js)
+        if (this._lodgerBed && this._lodgerBed(npc, interior, this._peopleFloorK)) return true;
         if (this._townAbed && this._townAbed(npc)) {
             // The household in its own beds: a couple side by side, the children paired (householdRooms.js)
             const own = this._householdBedFor && this._householdBedFor(npc, interior);
@@ -820,6 +822,7 @@ Object.assign(InnerMap, {
         const b = this._insideBuilding;
         const outer = (this._outerMapState && this._outerMapState.npcs) || [];
         this._sleepersPlaced = [];
+        this._peopleFloorK = k;
         const here = [];
         for (const npc of outer) {
             if (npc.state !== 'inside_building' || npc._insideBuildingQ !== b.q || npc._insideBuildingR !== b.r) continue;
@@ -827,6 +830,7 @@ Object.assign(InnerMap, {
             if (this._placeNpcOnFloor(npc, interior)) here.push(npc);
         }
         this._sleepersPlaced = null;
+        this._peopleFloorK = undefined;
         return here;
     },
 

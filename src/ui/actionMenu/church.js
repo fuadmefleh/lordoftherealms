@@ -14,6 +14,7 @@ import { Religion } from '../../systems/religion.js';
 import { lede, chips, rowList, card, price, esc } from './uiKit.js';
 import { Utils } from '../../core/utils.js';
 import { Names } from '../../core/names.js';
+import { churchDepthHtml, churchDepthAct } from '../churchDepthUi.js';
 
 const CASUS = { holySite: ['⛪', 'A holy site'], heretic: ['🔥', 'Heresy'], excommunicate: ['🔔', 'A ruler cast out'], infidel: ['⚔️', 'The infidel'] };
 const VERDICT = { acquitted: 'acquitted', penance: 'a penance', confiscated: 'goods seized', relapsed: 'handed to the secular arm', recanted: 'recanted', fled: 'fled' };
@@ -139,6 +140,9 @@ Object.assign(ActionMenu, {
             html += card(body, { icon: '📜', title: `${esc(inq.name)}, inquisitor of ${esc(_faithName(inq.faithId))}`, side: inq.phase === 'hearing' ? `hearing until day ${inq.hearingEnd}` : 'resting', tone: 'warn' });
         }
 
+        // The Church beyond: the hearing on the square, the holy houses, relics, roads and feasts, the doors shut to one under the ban (ui/churchDepthUi.js)
+        html += churchDepthHtml(game);
+
         // The head's own acts (a High Priest)
         if (v.headed) {
             const see = v.headed;
@@ -208,6 +212,7 @@ Object.assign(ActionMenu, {
         else if (action === 'proclaim') res = HolyWars.proclaimHolyWar(player, world, a);
         else if (action === 'ban') res = HolyWars.pronounceBan(player, world, a, !!Number(b));
         else if (action === 'send') res = Inquisition.send(player, world, a);
+        else if (String(action).startsWith('cd_')) res = churchDepthAct(game, action, a, b);
         else return;
         if (!res || !res.success) {
             game.ui.showNotification('⛪ The Church', (res && res.reason) || 'That cannot be done.', 'error');

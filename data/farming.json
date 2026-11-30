@@ -1,0 +1,64 @@
+{
+    "_doc": "The depth under the player's fields (systems/farming.js, hooked from systems/crops.js; data/crops.json holds the crops). soil: each tilled patch keeps a fertility (player.farmSoil), starting at its terrain's base (soil.terrain, 1 = good loam); a harvest draws it down by the crop's drain (a legume or clover gives it back), idle ground rests back up (fallowGain a day), and a yield is scaled by 0.4 + 0.6 x fertility (soil.yieldBase/yieldSlope). Rotation: sowing the family you last grew costs sameFamily, twice running twoSame, a fresh family earns freshFamily, a grain after legumes legumeAfter; the same family also draws pests. amend: goods spread on a patch (fert gain; marl steadies the drain for charges harvests; ash wards pests for the crop). hazards: what each calamity (world/calamities.js, read through crops.js hazardAt) does a day to a field: dmg is the share of the crop lost a day at severity 1 (cap dmgCap); kills: a severity at or over which tender or young crops die outright; the estate share shows in the tenants' yield. pests: birds, rats, mildew, weevils: a daily chance per hex, scaled by the share of ripe or sown cells, a scarecrow's guard and a same-family field. tools: wear (uses before it breaks) and the work speed they give (till/sow/harvest minutes x); a draught beast (a horse or ox you keep) doubles a plough's worth. labour: a hired hand tends handCells patches a day (waters the dry, brings in the ripe into the farm store) for a wage paid out of the purse into the hand's own; a ripe crop left unharvested sheds shedPerDay of its yield (cereals) a day. store: the barn, per hex: capacity and spoilage a day by keep class, rats in an unguarded store. seed: saved from a harvest (a quarter of it, as whole seed) into the same seed good, with a strain quality that wears each generation (generation) and is restored by fresh seed bought at market. tithe: the share of a harvest owed on town land that is not yours (church tithe) and on an estate held by another (rent in kind), paid in goods into the town's market stock, the fraction carried between harvests. estate: how the same hazards cut the tenants' farms (systems/landMarket.js month): exposure by season. markets: the amendments and tools stocked in markets of these settlement types (qtyMult x population, as seed is).",
+    "soil": { "start": 1, "min": 0.2, "max": 1.3, "fallowGain": 0.004, "yieldBase": 0.4, "yieldSlope": 0.6, "sameFamily": 0.85, "twoSame": 0.75, "freshFamily": 1.04, "legumeAfter": 1.06,
+        "terrain": { "plains": 1.05, "grassland": 1, "woodland": 0.8, "seasonal_forest": 0.85, "temperate_rainforest": 0.75, "boreal_forest": 0.6, "tropical_rainforest": 0.7, "savanna": 0.75, "hills": 0.8, "highlands": 0.65, "mountain": 0.45, "tundra": 0.4, "desert": 0.3, "swamp": 0.7, "beach": 0.35, "island": 0.8, "snow": 0.2 },
+        "noGrow": 0.3 },
+    "amend": {
+        "manure": { "fert": 0.22, "minutes": 6, "seconds": 1.2, "label": "Spread Manure" },
+        "marl": { "fert": 0.1, "charges": 3, "drainMult": 0.6, "minutes": 8, "seconds": 1.4, "label": "Spread Marl" },
+        "wood_ash": { "fert": 0.06, "ward": 1, "minutes": 4, "seconds": 1, "label": "Scatter Ash" }
+    },
+    "hazards": {
+        "drought": { "dmg": 0.03, "dryTolerance": 2, "label": "drought" },
+        "flood": { "dmg": 0.1, "kills": 0.7, "silt": 0.04, "label": "flood" },
+        "hail": { "dmg": 0.12, "label": "hail" },
+        "frost": { "dmg": 0.15, "kills": 0.5, "label": "frost" },
+        "blight": { "dmg": 0.12, "label": "blight" },
+        "locusts": { "dmg": 0.2, "label": "locusts" },
+        "storm": { "dmg": 0.05, "label": "storms" },
+        "blizzard": { "dmg": 0.12, "kills": 0.6, "label": "blizzard" },
+        "heatwave": { "dmg": 0.04, "dryTolerance": 1, "label": "heatwave" },
+        "wildfire": { "dmg": 0.3, "kills": 0.6, "label": "wildfire" },
+        "landslide": { "dmg": 0.3, "kills": 0.7, "label": "landslide" },
+        "ash": { "dmg": 0.08, "silt": 0.03, "label": "ashfall" },
+        "dmgCap": 0.85
+    },
+    "pests": {
+        "birds": { "label": "Birds", "chance": 0.08, "hit": [0.15, 0.3], "share": [0.3, 0.6], "needs": "sown", "text": "Crows and pigeons have been at your %where%" },
+        "mildew": { "label": "Mildew", "chance": 0.03, "hit": [0.2, 0.4], "share": [0.3, 0.7], "needs": "growing", "wetDays": 3, "text": "A grey mildew has crept through your %where%" },
+        "weevils": { "label": "Weevils", "chance": 0.03, "hit": [0.15, 0.3], "share": [0.3, 0.6], "needs": "growing", "families": ["cereal", "legume", "buckwheat"], "text": "Weevils and aphids are in your %where%" },
+        "voles": { "label": "Voles", "chance": 0.03, "hit": [0.2, 0.35], "share": [0.2, 0.5], "needs": "growing", "families": ["root", "allium", "gourd"], "text": "Voles have gnawed your %where%" },
+        "sameFamilyMult": 1.6,
+        "wardMult": 0.2,
+        "catMult": 0.5
+    },
+    "tools": {
+        "plough": { "uses": 140, "till": 0.75, "tillDraught": 0.45, "wearLabel": "plough" },
+        "harrow": { "uses": 160, "sow": 0.75, "yield": 0.03 },
+        "scythe": { "uses": 90, "harvest": 0.55 },
+        "sickle": { "uses": 70, "harvest": 0.8 },
+        "flail": { "uses": 110, "thresh": 0.5 },
+        "draught": ["ox", "oxen", "draught_horse", "plough_horse", "horses", "horse"]
+    },
+    "labour": { "handCells": 10, "wage": 1.5, "maxHands": 4, "shedPerDay": 0.04, "threshMinutes": 1.2, "shedAfter": 2 },
+    "store": {
+        "capacity": 30, "perFarm": 50,
+        "spoil": { "grain": 0.002, "dry": 0.002, "root": 0.008, "veg": 0.02, "fruit": 0.03, "hay": 0.004 },
+        "ratsExtra": 0.01, "catMult": 0.3
+    },
+    "seed": { "share": 0.25, "generation": 0.97, "floor": 0.6, "freshQuality": 1, "minYield": 4 },
+    "tithe": { "church": 0.1, "rent": 0.12 },
+    "estate": { "exposure": { "drought": { "Summer": 1, "Spring": 0.5, "Autumn": 0.4 }, "flood": { "Spring": 1, "Autumn": 0.8, "Summer": 0.4 }, "hail": { "Summer": 1, "Spring": 0.5, "Autumn": 0.7 }, "frost": { "Spring": 1, "Autumn": 0.6 }, "blight": { "Summer": 1, "Autumn": 0.8, "Spring": 0.4 }, "locusts": { "Summer": 1, "Autumn": 0.8 }, "storm": { "Autumn": 1, "Winter": 0.5, "Spring": 0.4 }, "blizzard": { "Winter": 1 }, "heatwave": { "Summer": 1 }, "wildfire": { "Summer": 1, "Autumn": 0.7 }, "landslide": { "Spring": 1, "Autumn": 0.6 }, "ash": { "Spring": 0.5, "Summer": 0.5, "Autumn": 0.5 } }, "scale": 0.45, "floor": 0.4, "samples": 6 },
+    "markets": {
+        "manure": { "types": ["village", "town", "city", "capital"], "qtyMult": 0.02 },
+        "marl": { "types": ["village", "town"], "qtyMult": 0.008 },
+        "wood_ash": { "types": ["village", "town", "city", "capital"], "qtyMult": 0.015 },
+        "plough": { "types": ["town", "city", "capital"], "qtyMult": 0.004 },
+        "harrow": { "types": ["town", "city", "capital"], "qtyMult": 0.004 },
+        "scythe": { "types": ["village", "town", "city", "capital"], "qtyMult": 0.006 },
+        "sickle": { "types": ["village", "town", "city", "capital"], "qtyMult": 0.008 },
+        "flail": { "types": ["village", "town", "city", "capital"], "qtyMult": 0.006 }
+    },
+    "ledgerYears": 6,
+    "mill": { "toll": 0.1 }
+}

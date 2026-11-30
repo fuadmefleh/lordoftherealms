@@ -74,6 +74,19 @@ function schemesHtml(player, world, rival) {
     const gold = player.gold || 0;
     const key = v.key;
     let body = '';
+    // (this House struck at you lately: the answer in kind first, then the rest, the panel open)
+    const hit = PlayerSchemes.struck(player, world);
+    const struck = hit && String(hit.key) === String(key) ? hit : null;
+    if (struck) {
+        body += card(`<div>${esc(struck.text || 'They struck at you.')}</div><div style="${NOTE} margin-top:4px;">Day ${struck.day}. You can answer them below: a plot set going works through a hired townsperson of theirs, and may be found out.</div>`, { icon: '🗡️', title: `${esc(rival.name)} struck at you`, tone: 'warn' });
+        const o = struck.answer ? v.options.find(x => x.type === struck.answer) : null;
+        if (o) {
+            const odds = `${o.chance}% for a middling hand.`;
+            const side = price(o.cost, gold >= o.cost);
+            body += rowList([o.why ? schemeRow(o.icon, `Answer in kind: ${esc(o.name)}`, odds, 'hatch', [key, o.type, ''], o.why, side, 'bad')
+                : schemeRow(o.icon, `Answer in kind: ${esc(o.name)}`, `${esc(o.desc)} ${odds}`, 'hatch', [key, o.type, ''], null, side, 'bad')], '⚔️ Revenge');
+        }
+    }
     if (v.intel) {
         const i = v.intel;
         const facts = [`💰 Their purse: ${Utils.formatGold(i.gold)}g${i.guards ? ` · ${i.guards} guards` : ''}`, `🧭 ${esc(i.doing)}${i.intent ? ` — ${esc(i.intent)}` : ''}`];
@@ -102,7 +115,7 @@ function schemesHtml(player, world, rival) {
     }
     body += rowList(plots, 'Set a plot going');
     body += rowList(v.plant.map(p => schemeRow(p.icon, `Plant a ${esc(p.label.toLowerCase())}`, `${esc(p.desc)} ${Utils.formatGold(p.weekly)}g a week after.`, 'plant', [key, p.kind], p.why, price(p.cost, gold >= p.cost))), 'Plant someone in their household');
-    return more(`🕵️ Schemes & agents against ${esc(rival.name)}${v.plots.length || v.agents.length ? ` (${v.plots.length} plot${v.plots.length === 1 ? '' : 's'}, ${v.agents.length} agent${v.agents.length === 1 ? '' : 's'})` : ''}`, body);
+    return more(`🕵️ Schemes & agents against ${esc(rival.name)}${v.plots.length || v.agents.length ? ` (${v.plots.length} plot${v.plots.length === 1 ? '' : 's'}, ${v.agents.length} agent${v.agents.length === 1 ? '' : 's'})` : ''}`, body, !!struck || v.plots.length > 0);
 }
 
 Object.assign(ActionMenu, {

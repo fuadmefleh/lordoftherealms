@@ -56,6 +56,8 @@ export const UnderwaterFish = {
     inherit: null,
     /** (x, y, radius, most) → how many fish the water about the diver holds as seen from above, or null */
     surfaceCount: null,
+    /** The share of the usual fish the water holds (the ecology's stock: set by ui/innerMapSpearFishing.js). */
+    densityMult: 1,
 
     config() {
         const g = DataLoader._gamedata;
@@ -90,10 +92,11 @@ export const UnderwaterFish = {
     _countFor(cells, C) {
         const p = this.surfaceCount ? this._diver() : null;
         const above = p ? this.surfaceCount(p.x, p.y, C.radius, C.max) : null;
-        if (Number.isFinite(above)) return above;
+        const mult = Number.isFinite(this.densityMult) ? this.densityMult : 1;
+        if (Number.isFinite(above)) return Math.round(above * Math.min(1, mult));
         let n = 0;
         for (const c of cells) n += Number(C.perCell[c.kind]) || 0;
-        return Math.min(C.max, Math.round(n));
+        return Math.min(C.max, Math.round(n * mult));
     },
 
     /** A species for this water, by weight; null if none lives in it. */

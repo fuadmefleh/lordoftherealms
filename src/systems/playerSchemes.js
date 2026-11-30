@@ -268,8 +268,11 @@ export const PlayerSchemes = {
         if (!T) return null;
         if (T.where === 'estate') {
             const list = PlayerSchemes.estatesOf(world, rival);
-            const e = opts.estate != null ? list.find(x => String(x.id) === String(opts.estate)) : list[0];
-            return e ? { q: e.q, r: e.r, name: e.town, estate: e.id, estateName: e.name } : null;
+            const e = opts.estate != null && opts.estate !== '' ? list.find(x => String(x.id) === String(opts.estate)) : list[0];
+            if (e) return { q: e.q, r: e.r, name: e.town, estate: e.id, estateName: e.name };
+            // (a House holding no estate has its own household at its seat: the barns, the stables and
+            // the stores there are what fire and armed men find)
+            return rival.seat ? { q: rival.seat.q, r: rival.seat.r, name: rival.seat.name || 'their seat', estate: null, estateName: `the household of ${rival.name}` } : null;
         }
         return rival.seat ? { q: rival.seat.q, r: rival.seat.r, name: rival.seat.name || 'their seat' } : null;
     },
@@ -380,6 +383,23 @@ export const PlayerSchemes = {
         const cost = _num(T.cost) + _num(T.fee);
         if (_num(player.gold) < cost) return `Needs ${Utils.formatGold(cost)} gold.`;
         return null;
+    },
+
+    /** The plot that answers a scheme of theirs in kind (their sabotage, a sabotage of yours), or null. */
+    answerFor(schemeType) {
+        return { sabotage: 'sabotage', raid_property: 'raid', slander: 'slander', theft: 'theft', incite_unrest: 'incite', assassin: 'assassin' }[schemeType] || null;
+    },
+
+    /** A House has struck at you: remembered, so the Rival Houses panel can offer to answer it. */
+    noteStruck(player, key, schemeType, day, text) {
+        if (!player) return;
+        PlayerSchemes.state(player).lastStruck = { key: String(key), type: schemeType, answer: PlayerSchemes.answerFor(schemeType), day: _num(day), text: String(text || '') };
+    },
+
+    /** The last strike against you, if it is still fresh (within `days`): { key, type, answer, day, text } or null. */
+    struck(player, world, days = 90) {
+        const s = player && player.playerSchemes && player.playerSchemes.lastStruck;
+        return s && _day(world) - _num(s.day) <= days ? s : null;
     },
 
     /** The head (not in your keeping) or the heir: { who: 'head'|'heir', person } or null. */
@@ -620,10 +640,11 @@ export const PlayerSchemes = {
         }
         if (plot.type === 'sabotage' || plot.type === 'raid') {
             const e = plot.place.estate != null ? RivalHouses.estates(world, rival).find(x => String(x.id) === String(plot.place.estate)) : null;
-            if (!e) return null;
+            // (an estate named that is gone fizzles; none named is the household at the seat)
+            if (!e && plot.place.estate != null) return null;
             const repairs = Math.round(_between(T.repairs, roll('repairs'), [80, 200]));
             // The estate's gathered rents go to the repairs first, then the purse pays the rest — into the estate's town
-            const h = Estates.holder(world, RivalHouses.holderId(rival));
+            const h = e ? Estates.holder(world, RivalHouses.holderId(rival)) : null;
             const rents = h ? Math.min(repairs, Math.max(0, _num(h.purse))) : 0;
             if (h && rents > 0) h.purse = _r2(_num(h.purse) - rents);
             const fromPurse = Math.min(Math.max(0, _num(rival.gold)), repairs - rents);

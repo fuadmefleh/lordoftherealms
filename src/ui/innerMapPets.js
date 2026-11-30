@@ -585,7 +585,7 @@ export const InnerMapPets = {
         const speed = Math.max(1, _num(InnerMap._rideSpeed, 1));
         const pseudo = {
             id: m.a.id, facing: ['up', 'left', 'down', 'right'][dir] || 'down', state: 'walk',
-            moving: !!walking, animT: m.t * speed, idleT: m.t, atkT: 9, hp: 1, maxHp: 1,
+            moving: !!walking, animT: m.t * speed, idleT: m.t, atkT: 9, hp: 1, maxHp: 1, coat: m.a.horse && m.a.horse.coat,
         };
         const cw = ds * 1.2, ch = ds * 1.8;
         const k = (_num(sp.drawTiles, 2) * _num(sp.scale, 1) * ds) / _num(sp.frameW, 112);
@@ -618,7 +618,7 @@ export const InnerMapPets = {
             id: m.a.id, facing: m.facing, state: m.fighting && sp.sheets && sp.sheets.attack ? 'attack' : 'walk',
             moving: !!m.moving || !!o.flying, animT: m.t, idleT: m.t, atkT: m.atkT,
             // (its health on a bar over it once it is hurt: hit points of its own hp)
-            hp: AnimalCompanions.hpOf(m.a), maxHp: AnimalCompanions.maxHp(m.a),
+            hp: AnimalCompanions.hpOf(m.a), maxHp: AnimalCompanions.maxHp(m.a), coat: m.a.horse && m.a.horse.coat,
         };
         if (!InnerMapAnimals.drawAt(ctx, pseudo, sp, fx, fy, ds, { noShadow: !!o.noShadow })) {
             ctx.save();

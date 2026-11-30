@@ -165,8 +165,8 @@ export const TownMemory = {
         const here = Townsfolk.residents(folk).sort((a, b) => _h(m.id, a.id, 'f') - _h(m.id, b.id, 'f'));
         const nDie = Math.round(here.length * share * _num(F.folkDie, 0.35) * 0.2);
         const nLeave = Math.round(here.length * share * _num(F.folkLeave, 0.5) * 0.3);
-        here.slice(0, nDie).forEach(p => Townsfolk.slay(folk, p, day, cause));
-        here.slice(nDie, nDie + nLeave).forEach(p => Townsfolk.exile(folk, p, day, away));
+        here.slice(0, nDie).forEach(p => Townsfolk.slay(folk, p, day, cause, world));
+        here.slice(nDie, nDie + nLeave).forEach(p => Townsfolk.exile(folk, p, day, away, world));
         m.folkDead = here.slice(0, nDie).map(p => Townsfolk.name(p));
     },
 

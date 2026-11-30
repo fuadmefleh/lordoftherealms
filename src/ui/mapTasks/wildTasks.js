@@ -581,7 +581,7 @@ export const WildTaskRunner = {
                     shooting.recovered += r.recovered;
                     ctx.note(fmt(B.words.hit, { name }));
                     if (r.recovered) ctx.note(fmt(B.words.recovered, { n: r.recovered }));
-                    outcome = { ...base, result: 'shot', hit: true, killed: true, accuracy: 100, recovered: shooting.recovered };
+                    outcome = { ...base, result: 'shot', hit: true, killed: true, accuracy: 100, recovered: shooting.recovered, wounded: shooting.wounded };
                     ctx.done = ctx.total;
                     ctx.finish();
                     return;

@@ -358,6 +358,8 @@
             "servant": { "name": "servant", "icon": "🏠", "wage": 4, "work": "sweep" },
             "guard": { "name": "guard", "icon": "🛡️", "wage": 7, "work": "post" },
             "hand": { "name": "hand", "icon": "📦", "wage": 5, "work": "carry" },
+            "apprentice": { "name": "apprentice", "icon": "🔨", "wage": 4, "work": "sweep", "_doc": "A bench hand (player/craftWorks.js): works the recipe you set from your store-room in a workshop of yours, and learns the craft." },
+            "journeyman": { "name": "journeyman", "icon": "⚒️", "wage": 10, "work": "sweep", "_doc": "A trained bench hand: starts skilled in their old trade (player/craftWorks.js)." },
             "clerk": { "name": "clerk", "icon": "📜", "wage": 10, "work": "desk", "job": "scribe", "minLiteracy": 50, "_doc": "Keeps the player's accounts and letters: paid more, and only one who can read and write (townSchool literacy at least minLiteracy — the schooled, a sponsored child grown). Works as the town's scribe does, at the player's door." }
         },
         "every": 7, "accept": 0.55, "joblessBonus": 0.35, "masterAsk": 2, "dispositionPer": 0.008

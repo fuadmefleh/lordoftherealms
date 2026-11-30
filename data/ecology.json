@@ -1,0 +1,229 @@
+{
+    "_doc": "The wilderness ecology (world/ecology.js, player/natureLore.js). Every world tile holds a stock of game, fish and forage, kept lazily (nothing is stepped each day): a record { x fill 0..1, d day } per kind, only for tiles that have been taken from; an untouched tile is full to its cap. Each take lowers the fill by 1/units[kind]; the fill grows back toward its cap at regrow[kind] a day, scaled by the season (growSeason). The cap is 1 minus the standing take of the townsfolk and their hunters about it (pressure: settlements within radius, by population and nearness, up to max). What you meet is the fill times the season's abundance (seasons) times the terrain's richness (categories). Terrain maps to a category through terrainMap (as the forage table does). Plants (forage) carry their own seasons, look-alikes that fool the unlearned and a lore line; species (game) their signs, rut and danger; fish their water, season, hour and a seasonal run. The nature journal (player.natureLore) records what is learned; its rank (journalRanks) unlocks the finer reading of sign, the eye for plants, bait lore and the trophy eye.",
+    "enabled": true,
+    "units": { "game": 9, "fish": 22, "forage": 16 },
+    "regrow": { "game": 0.032, "fish": 0.038, "forage": 0.05 },
+    "growSeason": {
+        "game": { "Spring": 1.5, "Summer": 1.1, "Autumn": 0.8, "Winter": 0.35 },
+        "fish": { "Spring": 1.6, "Summer": 1.1, "Autumn": 0.9, "Winter": 0.3 },
+        "forage": { "Spring": 1.4, "Summer": 1.5, "Autumn": 0.8, "Winter": 0.08 }
+    },
+    "pressure": {
+        "radius": 3,
+        "perPop": { "game": 0.00028, "fish": 0.00024, "forage": 0.00022 },
+        "max": { "game": 0.5, "fish": 0.4, "forage": 0.35 },
+        "defaultPop": 250,
+        "refreshDays": 60
+    },
+    "seasons": {
+        "game": { "Spring": 0.85, "Summer": 1.0, "Autumn": 1.2, "Winter": 0.5 },
+        "forage": { "Spring": 0.8, "Summer": 1.15, "Autumn": 1.25, "Winter": 0.2 },
+        "fish": {
+            "sea": { "Spring": 1.0, "Summer": 1.2, "Autumn": 1.0, "Winter": 0.6 },
+            "river": { "Spring": 1.3, "Summer": 0.9, "Autumn": 1.4, "Winter": 0.35 },
+            "lake": { "Spring": 1.1, "Summer": 1.1, "Autumn": 0.9, "Winter": 0.4 }
+        }
+    },
+    "terrainMap": {
+        "forest": "forest", "dense_forest": "forest", "woodland": "forest", "boreal_forest": "forest", "seasonal_forest": "forest", "temperate_rainforest": "forest", "tropical_rainforest": "forest",
+        "plains": "plains", "grassland": "plains", "steppe": "plains", "savanna": "plains",
+        "hills": "hills", "highlands": "hills", "mountain": "hills",
+        "coast": "coast", "beach": "coast",
+        "desert": "desert", "arid": "desert", "semi_arid": "desert",
+        "swamp": "swamp", "marsh": "swamp", "wetland": "swamp", "mangrove": "swamp", "tropical_wetland": "swamp"
+    },
+    "categories": {
+        "forest": { "game": 1.0, "fish": 0.5, "forage": 1.0 },
+        "plains": { "game": 1.0, "fish": 0.45, "forage": 0.7 },
+        "hills": { "game": 0.7, "fish": 0.4, "forage": 0.6 },
+        "coast": { "game": 0.3, "fish": 1.3, "forage": 0.5 },
+        "desert": { "game": 0.2, "fish": 0.15, "forage": 0.2 },
+        "swamp": { "game": 0.6, "fish": 1.0, "forage": 1.0 },
+        "default": { "game": 0.5, "fish": 0.5, "forage": 0.5 }
+    },
+    "riverFishBonus": 0.5,
+    "labels": [
+        { "min": 1.1, "text": "teeming", "icon": "🌳" },
+        { "min": 0.75, "text": "plentiful", "icon": "🍃" },
+        { "min": 0.45, "text": "fair", "icon": "🌾" },
+        { "min": 0.22, "text": "thin", "icon": "🍂" },
+        { "min": 0.06, "text": "scarce", "icon": "🥀" },
+        { "min": -1, "text": "barren", "icon": "💀" }
+    ],
+    "thin": { "from": 0.85, "max": 0.85, "_doc": "A hex's herd keeps its members while the game fill is above from; below it, each is missing with a chance of (from - fill) / from, at most max." },
+    "huntNothing": { "below": 0.3, "chance": 0.7, "_doc": "A quick hunt in land hunted below this abundance finds no quarry with up to this chance, by how bare it is." },
+
+    "journalRanks": [
+        { "min": 0, "name": "Greenhorn", "icon": "🌱", "signs": 0, "eye": 0, "bait": 0, "trophy": 0 },
+        { "min": 5, "name": "Observer", "icon": "🔍", "signs": 1, "eye": 0.1, "bait": 0.05, "trophy": 0 },
+        { "min": 12, "name": "Woodsman", "icon": "🌲", "signs": 2, "eye": 0.25, "bait": 0.1, "trophy": 0.05 },
+        { "min": 24, "name": "Naturalist", "icon": "📖", "signs": 3, "eye": 0.4, "bait": 0.18, "trophy": 0.1 },
+        { "min": 40, "name": "Master Naturalist", "icon": "🦉", "signs": 4, "eye": 0.55, "bait": 0.25, "trophy": 0.18 }
+    ],
+    "lore": {
+        "plantKnownAt": 2,
+        "perSkillLevel": 0.06,
+        "perKnownPlant": 0.05,
+        "xp": { "newEntry": 6, "forage": { "mistake": 4 }, "hunt": { "clean": 4, "trophy": 12 }, "fish": { "trophy": 10 } }
+    },
+
+    "plants": {
+        "herbs": {
+            "name": "Wild Herbs", "icon": "🌿", "medicinal": true,
+            "seasons": { "Spring": 1.3, "Summer": 1.3, "Autumn": 0.7, "Winter": 0.1 },
+            "lookalike": { "id": "hemlock", "name": "Water Hemlock", "chance": 0.3, "harm": "deadly", "months": ["Spring", "Summer"], "hint": "Its stem is blotched purple and smells of mice." },
+            "lore": ["A bitter green that stops a wound turning; the apothecary's staple.", "Picked in spring and summer; the roots are best in autumn.", "Steeped with honey it makes a healing salve."]
+        },
+        "berries": {
+            "name": "Wild Berries", "icon": "🍇",
+            "seasons": { "Spring": 0.3, "Summer": 1.4, "Autumn": 1.6, "Winter": 0.03 },
+            "lookalike": { "id": "nightshade", "name": "Deadly Nightshade", "chance": 0.25, "harm": "sick", "months": ["Summer", "Autumn"], "hint": "Glossy black, with a star of green at the stalk; the true ones grow in clusters." },
+            "lore": ["Sweet and quick to spoil.", "Ripe in summer and early autumn; the birds take them first."]
+        },
+        "mushrooms": {
+            "name": "Mushrooms", "icon": "🍄",
+            "seasons": { "Spring": 0.9, "Summer": 0.45, "Autumn": 1.8, "Winter": 0.05 },
+            "lookalike": { "id": "death_cap", "name": "Death Cap", "chance": 0.3, "harm": "deadly", "months": ["Summer", "Autumn"], "hint": "A pale green cap and a ring on the stem; it smells faintly sweet." },
+            "lore": ["Come after rain, in autumn above all.", "Gills pink, a ring-less stem: safe. A ring and a sack at the foot: the death cap."]
+        },
+        "honey": {
+            "name": "Wild Honey", "icon": "🍯",
+            "seasons": { "Spring": 0.3, "Summer": 1.5, "Autumn": 1.2, "Winter": 0 },
+            "lore": ["Taken from hollow trees; the bees defend it.", "Smoke quiets them."]
+        },
+        "truffles": {
+            "name": "Truffles", "icon": "🍄",
+            "seasons": { "Spring": 0.2, "Summer": 0.4, "Autumn": 1.6, "Winter": 1.2 },
+            "lore": ["Found under oaks by the pig's nose and the practised eye."]
+        },
+        "feather": { "name": "Feathers", "icon": "🪶", "seasons": { "Spring": 0.8, "Summer": 1.4, "Autumn": 1.1, "Winter": 0.4 }, "lore": ["Moulted in late summer."] },
+        "eggs": {
+            "name": "Bird Eggs", "icon": "🥚",
+            "seasons": { "Spring": 2.2, "Summer": 0.8, "Autumn": 0, "Winter": 0 },
+            "lore": ["Nests in the reeds and the long grass in spring; take one in three and the birds will lay again."]
+        },
+        "bark": {
+            "name": "Willow Bark", "icon": "🌳", "medicinal": true, "item": "herbs",
+            "seasons": { "Spring": 1.4, "Summer": 1.0, "Autumn": 0.6, "Winter": 0.4 },
+            "lore": ["Chewed for pain and fever; the best is stripped in spring."]
+        }
+    },
+    "extraForage": {
+        "forest": [{ "plant": "bark", "item": "herbs", "name": "Willow Bark", "icon": "🌳", "chance": 0.09, "qty": { "min": 1, "max": 2 }, "sellPrice": 6, "needsEye": 0.1 }, { "plant": "eggs", "item": "eggs", "name": "Bird Eggs", "icon": "🥚", "chance": 0.1, "qty": { "min": 2, "max": 4 }, "sellPrice": 3 }],
+        "plains": [{ "plant": "eggs", "item": "eggs", "name": "Bird Eggs", "icon": "🥚", "chance": 0.14, "qty": { "min": 2, "max": 5 }, "sellPrice": 3 }],
+        "swamp": [{ "plant": "eggs", "item": "eggs", "name": "Reed-Nest Eggs", "icon": "🥚", "chance": 0.18, "qty": { "min": 2, "max": 5 }, "sellPrice": 3 }, { "plant": "bark", "item": "herbs", "name": "Willow Bark", "icon": "🌳", "chance": 0.1, "qty": { "min": 1, "max": 2 }, "sellPrice": 6, "needsEye": 0.1 }],
+        "coast": [{ "plant": "eggs", "item": "eggs", "name": "Gulls' Eggs", "icon": "🥚", "chance": 0.12, "qty": { "min": 2, "max": 4 }, "sellPrice": 3 }]
+    },
+    "herbLore": {
+        "_doc": "Herb lore feeds the apothecary (player/natureLore.js herbCraft, called from Crafting.odds): each medicinal plant the journal knows (found plantKnownAt times) and each rank steps up the quality score and lowers the spoil chance of the healing recipes below; a plant found masteredAt times counts for more. unlocks: recipes the journal teaches (CraftDepth.learn, how 'lore') once a plant has been found n times.",
+        "recipes": ["healing_salve_craft", "healing_potion", "poultice", "antidote", "tonic", "willow_salve", "wound_balm", "fever_draught"],
+        "perKnown": { "score": 0.12, "fail": 0.012 },
+        "masteredAt": 8, "mastered": { "score": 0.1, "fail": 0.01 },
+        "perRank": { "score": 0.08, "fail": 0.008 },
+        "cap": { "score": 0.7, "fail": 0.07 },
+        "unlocks": [
+            { "plant": "bark", "n": 2, "recipe": "willow_salve" },
+            { "plant": "herbs", "n": 6, "recipe": "wound_balm" },
+            { "plant": "herbs", "n": 12, "recipe": "fever_draught" }
+        ]
+    },
+    "diveDensityAt": 0.7,
+    "market": {
+        "_doc": "The wild food a town draws on (Ecology.marketFactors, applied in systems/marketDynamics.js _profile): its tiles' hunt, fish and forage stocks against what they hold when left alone. A good's supply is cut by gain x share x (1 - health) (min), where health shrinks toward 1 for a few tiles (shrink: so one thin wood barely moves a town); lands worked and grown back whole add thrive x share. push: how much sooner a town short of food slides into dearth when its wild food is thin (the poor lived on it). The market's own stock, scarcity and prices carry the rest.",
+        "goods": {
+            "fish": { "kind": "fish", "share": 1 },
+            "meat": { "kind": "game", "share": 0.35 },
+            "berries": { "kind": "forage", "share": 1 },
+            "mushrooms": { "kind": "forage", "share": 1 },
+            "rare_herbs": { "kind": "forage", "share": 1 }
+        },
+        "gain": 0.9, "min": 0.3, "shrink": 6, "backAt": 0.97, "thrive": 0.06, "thriveTiles": 3,
+        "push": 0.12, "pushMax": 0.12, "noteBelow": 0.75,
+        "kindWords": { "game": "game", "fish": "fish", "forage": "forage" },
+        "notes": { "thin": "The {kind} about {town} have been taken thin: the market shows it.", "thrive": "The wild about {town} has been left to grow back: more fish, game and berries come to market." }
+    },
+    "mistake": {
+        "deadly": { "hp": [18, 32], "energy": 25, "text": "You eat a little to be sure, and it was {name}. You are racked with cramps and fever for hours." },
+        "sick": { "hp": [6, 14], "energy": 15, "text": "The bundle was {name}. Your stomach turns and you are ill most of the day." },
+        "harmless": { "hp": [0, 0], "energy": 0, "text": "Part of the bundle was {name}; you throw it out." },
+        "learnedHalves": true,
+        "noticeBase": 0.15
+    },
+
+    "species": {
+        "deer": { "name": "Deer", "icon": "🦌", "track": "neat cloven prints", "sign": "nibbled shoots and rubbed bark", "bed": "a flattened bed in the bracken", "rut": ["Autumn"], "terrain": ["forest", "plains", "hills"], "journal": ["Browses at dawn and dusk and bolts at a snapped twig.", "A stag in the rut is bold and will turn on a hunter.", "The old and the young give poorer meat; a prime beast the best."] },
+        "boar": { "name": "Boar", "icon": "🐗", "track": "blunt cloven prints and torn-up earth", "sign": "rooted ground and mud-rubbed trunks", "danger": 0.6, "rut": ["Winter"], "terrain": ["forest", "swamp"], "journal": ["Roots in the leaf litter; a sow with young charges at anything.", "Wounded, it turns and comes for you."] },
+        "wolf": { "name": "Wolves", "icon": "🐺", "track": "long four-toed prints in a line", "sign": "scat full of hair and a cached kill", "danger": 0.7, "follows": true, "terrain": ["forest", "hills", "plains"], "journal": ["They follow a blood trail and come for a fresh carcass.", "Hungry in winter, they hunt in packs and lose their fear of men."] },
+        "bear": { "name": "Bear", "icon": "🐻", "track": "broad flat prints with long claws", "sign": "clawed trunks and torn-open logs", "danger": 0.9, "follows": true, "terrain": ["forest", "hills"], "journal": ["Sleeps the winter; ravenous in the spring and the autumn.", "It will take your kill from you."] },
+        "rabbit": { "name": "Rabbits", "icon": "🐇", "track": "paired prints and a warren of holes", "sign": "cropped grass and pellets", "terrain": ["forest", "plains", "hills"], "journal": ["Many, quick and small; a snare takes more than an arrow."] },
+        "fox": { "name": "Fox", "icon": "🦊", "track": "neat dog-like prints in a straight line", "sign": "a kill of feathers by a den", "terrain": ["forest", "plains", "hills"], "journal": ["Its pelt is best in winter."] },
+        "pheasant": { "name": "Pheasants", "icon": "🪶", "track": "three-toed scratchings", "sign": "dusting-hollows and a whirr of wings", "terrain": ["forest", "plains"], "journal": ["Flush from the grass at your boots."] },
+        "goat": { "name": "Mountain Goat", "icon": "🐐", "track": "split prints on a rock ledge", "sign": "tufts of wool on the crags", "terrain": ["hills"], "journal": ["Stays high and sure-footed; stalk it from above."] },
+        "duck": { "name": "Wildfowl", "icon": "🦆", "track": "webbed prints in the mud", "sign": "feathers and flattened reeds", "terrain": ["swamp", "coast"], "journal": ["Thick on the water in autumn and spring when they pass."] }
+    },
+    "signs": {
+        "stages": [
+            { "min": 0, "text": "You can find no sign of anything on this ground." },
+            { "min": 1, "text": "There is some sign here: {list}." }
+        ],
+        "ages": ["fresh, still wet", "from earlier today", "a day or two old", "several days old", "weeks old"],
+        "tells": {
+            "scarce": "Hardly a track: the land has been hunted hard.",
+            "plentiful": "Sign is everywhere: the game is thick here.",
+            "empty": "Nothing wild stirs on this ground today: what lived here has gone, or is lying up."
+        },
+        "wind": ["still", "a light breeze", "a steady wind", "a gusting wind"],
+        "windFrom": ["north", "east", "south", "west"],
+        "stealth": { "downwind": 0.15, "upwind": -0.2, "calm": 0.0 }
+    },
+    "carcass": {
+        "ages": { "young": 0.25, "prime": 0.5, "old": 0.25 },
+        "meat": { "young": 0.8, "prime": 1.0, "old": 0.75 },
+        "pelt": { "young": 0.7, "prime": 1.1, "old": 0.9 },
+        "trophy": { "young": 0.2, "prime": 1.0, "old": 0.85 },
+        "ruined": 0.6,
+        "wounded": 0.85,
+        "butcherSkill": 0.012,
+        "trophyAt": 1.15,
+        "rutMeat": 0.85,
+        "rutTrophy": 1.3,
+        "trophyItems": ["antler", "bear_pelt", "ivory", "pelts"]
+    },
+    "predators": {
+        "followChance": 0.12, "bloodExtra": 0.15, "wounded": 0.1, "winter": 0.08, "species": ["wolf", "bear"],
+        "text": "{name} have caught the blood and are coming for the carcass."
+    },
+    "rutAggression": { "fightChance": 1.5, "hp": 1.15 },
+
+    "fishWater": { "sea": ["ocean", "deep_ocean", "sea", "coast", "beach"], "lake": ["lake"] },
+    "fish": {
+        "fish": { "water": ["sea", "river", "lake"], "hours": [], "seasons": {} },
+        "small_fish": { "water": ["sea", "river", "lake"], "hours": [], "seasons": { "Summer": 1.2 }, "baits": { "bread": 1.2, "grain": 1.2 } },
+        "large_fish": {
+            "water": ["sea", "river", "lake"], "hours": ["dawn", "dusk"], "baits": { "small_fish": 1.4, "meat": 1.2 },
+            "alias": { "river": [{ "name": "Trout", "months": ["Spring", "Summer"] }, { "name": "Salmon", "months": ["Autumn"], "run": 1.8 }, { "name": "Pike", "months": ["Winter"] }], "lake": [{ "name": "Carp", "months": ["Summer"] }, { "name": "Pike", "months": ["Spring", "Autumn", "Winter"] }], "sea": [{ "name": "Large Cod", "months": [] }] }
+        },
+        "crayfish": { "water": ["river", "lake"], "hours": ["dusk", "night"], "baits": { "meat": 1.4 }, "seasons": { "Summer": 1.3, "Winter": 0.3 } },
+        "crab": { "water": ["sea"], "hours": ["dusk", "night"], "baits": { "meat": 1.3, "small_fish": 1.2 }, "seasons": {} },
+        "lobster": { "water": ["sea"], "hours": ["night"], "baits": { "small_fish": 1.3 }, "seasons": { "Summer": 1.2, "Autumn": 1.2 } },
+        "swordfish": { "water": ["sea"], "hours": ["dawn"], "seasons": { "Summer": 1.6, "Autumn": 1.2, "Winter": 0.3 } },
+        "golden_fish": { "water": ["sea", "river", "lake"], "hours": ["dawn"], "seasons": {} }
+    },
+    "hours": { "dawn": [5, 8], "dusk": [17, 20], "night": [21, 4] },
+    "wrongWater": 0.15,
+    "hourBonus": 1.35,
+    "hourPenalty": 0.8,
+    "baitUse": { "luck": 0.1, "perMult": 1.0 },
+    "junkWhenBare": { "below": 0.3, "chance": 0.65 },
+    "fishWeights": { "small_fish": [0.2, 1.4], "fish": [0.8, 4], "large_fish": [3, 22], "crayfish": [0.1, 0.5], "crab": [0.8, 4], "lobster": [1.5, 9], "swordfish": [40, 220], "golden_fish": [2, 9] },
+    "trophyFish": { "share": 0.82, "valueMult": 1.8 },
+    "fishTake": { "rod": 1, "net": 2, "spear": 1, "trap": 1, "_doc": "Stock a catch costs by gear; nets (a ship's deep-sea nets) strip a water faster." },
+    "trapLines": { "shareOfStock": 1.0 },
+
+    "words": {
+        "land": "{icon} The land here is {label} in {kind}.",
+        "journalEmpty": "Your journal is empty. Learn the land by living on it.",
+        "newEntry": "📖 New in your journal: {name}.",
+        "rankUp": "{icon} Your eye for the land grows: {rank}."
+    }
+}

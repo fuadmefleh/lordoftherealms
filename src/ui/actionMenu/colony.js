@@ -5,6 +5,8 @@ import { esc, BTN_GOLD, BTN_DARK, BTN_PLAIN, lede, chips, purse, sectionHead, kv
 import { PlayerActions, PlayerEconomy, Trading, PlayerMilitary, Hex, Utils, Banking, MarketDynamics, Taxation, Technology, Titles, Quests, Terrain, Kingdom, NPCLords, Peoples, LegendaryArtifacts, BountyHunting, Religion, Espionage, Infrastructure, Tavern, Ships, Housing, Cartography, Colonization, Relationships, Councils, SaveLoad, Economy, DataLoader, Culture, KingdomAtlas } from './_imports.js';
 import { Names } from '../../core/names.js';
 import { PlayerCoin } from '../../player/playerCoin.js';
+import { LanguageDepth } from '../../systems/languageDepth.js';
+import { Cultures } from '../../world/cultures.js';
 
 Object.assign(ActionMenu, {
     // ─────────────────────────────────────────────
@@ -826,11 +828,19 @@ Object.assign(ActionMenu, {
             if (map.isAncient) tags += '<span style="color:#a0a0ff; margin-left:4px;">[ANCIENT]</span>';
             if (map.deliberateErrors.length > 0) tags += '<span style="color:#ff9999; margin-left:4px;">[ALTERED]</span>';
 
+            // (a chart in a tongue you only half read: what share you make out, and a scribe's fee to read it through)
+            const rd = LanguageDepth.mapReading(player, game.world, map);
+            let script = '';
+            let scribeBtn = '';
+            if (rd.lang && rd.share < 1) {
+                script = ` · <span style="color:#e0b56a;">written in ${esc(rd.name)}: you read ${Math.round(rd.share * 100)}% of it</span>`;
+                if (rd.scribe) scribeBtn = `<button data-am-act="readMap" data-am-args='[${i}, true]' title="${esc(rd.scribe.name)} of ${esc(rd.scribe.town)} reads it out to you" style="${BTN_GOLD} ${SMALL}">🖋️ Scribe (${Utils.formatGold(rd.fee)}g)</button>`;
+            }
             rows.push(actRow({
                 icon: map.icon || '📜', name: `${map.name}${tags}`,
-                desc: `${qualityData.label} | Accuracy: ${(map.accuracy * 100).toFixed(0)}% | By: ${map.createdBy} | ${ageText} · worth <span style="color:#ffcf6a;">${Utils.formatGold(map.value)}g</span>`,
+                desc: `${qualityData.label} | Accuracy: ${(map.accuracy * 100).toFixed(0)}% | By: ${map.createdBy} | ${ageText} · worth <span style="color:#ffcf6a;">${Utils.formatGold(map.value)}g</span>${script}`,
                 note: map.notes ? `<i style="color:#9d937c;">${map.notes}</i>` : '',
-                side: `<button data-am-act="readMap" data-am-args='[${i}]' style="${BTN_PLAIN} ${SMALL}">📖 Read</button>`
+                side: scribeBtn + `<button data-am-act="readMap" data-am-args='[${i}]' style="${BTN_PLAIN} ${SMALL}">📖 Read</button>`
                     + `<button data-am-act="sellPlayerMap" data-am-args='[${i}]' style="${BTN_GOLD} ${SMALL}">💰 Sell (${Utils.formatGold(Math.floor(map.value * 0.7))}g)</button>`,
             }));
         }
@@ -842,13 +852,23 @@ Object.assign(ActionMenu, {
     /**
      * Read/apply a map from collection
      */
-    readMap(game, mapIndex) {
+    readMap(game, mapIndex, scribe = false) {
         const player = game.player;
         const maps = player.maps || [];
         if (mapIndex < 0 || mapIndex >= maps.length) return;
 
         const map = maps[mapIndex];
         const world = game.world;
+        // A townsperson who has the tongue reads it out first, for a fee paid to them
+        let scribed = '';
+        if (scribe) {
+            const sc = LanguageDepth.hireScribe(player, world, map);
+            if (!sc.success) {
+                game.ui.showNotification('Cannot Read It Out', sc.reason, 'error');
+                return;
+            }
+            scribed = ` ${sc.text}`;
+        }
 
         // Check for propaganda/errors detection
         let warningText = '';
@@ -860,14 +880,17 @@ Object.assign(ActionMenu, {
 
         const result = Cartography.applyMap(player, map, world, { detected: !!warningText });
 
-        let msg = `Studied ${map.name}. Revealed ${result.tilesRevealed} tiles.`;
+        let msg = `Studied ${map.name}. Revealed ${result.tilesRevealed} tiles.${scribed}`;
+        if (result.lang && result.readShare < 1) {
+            msg += ` 🔤 It is written in ${Cultures.languageName(result.lang)}, and you make out ${Math.round(result.readShare * 100)}% of it${result.labelRead ? '' : '; its labels and marks are beyond you'}. A scribe or a primer would open the rest.`;
+        }
         if (result.deceptionsSpotted > 0) msg += ` 🔍 You spot ${result.deceptionsSpotted} thing(s) on it that don't look right.`;
         if (warningText) msg += warningText;
-        if (map.type === 'treasure' && map.treasureQ !== undefined) {
+        if (map.type === 'treasure' && map.treasureQ !== undefined && result.labelRead) {
             msg += ` 💎 Treasure location marked on your map!`;
         }
-        if (map.isAncient && map.sites && map.sites.length > 0) {
-            msg += ` 📍 ${map.sites.length} ancient site(s) revealed!`;
+        if (map.isAncient && map.sites && map.sites.length > 0 && result.sitesRead > 0) {
+            msg += ` 📍 ${result.sitesRead} ancient site(s) revealed!`;
         }
         // An old map may mark a place on no other chart (systems/discovery.js)
         if (result.discovery) msg += ` 🧭 ${result.discovery.text}`;

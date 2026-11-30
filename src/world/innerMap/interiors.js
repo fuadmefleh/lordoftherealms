@@ -127,6 +127,8 @@ Object.assign(InnerMap, {
         if (this._bindFelling) this._bindFelling(game.world, `${worldQ},${worldR}`, this.worldDay);
         // ── The drifts and shafts dug here, as the record has them (world/innerMap/mines.js) ──
         if (this._bindMines) this._bindMines(game.world, `${worldQ},${worldR}`);
+        // ── The yard of a works of yours: headframe or quarry face, spoil, shed (world/innerMap/mineYards.js) ──
+        if (this._layMineYard) this._layMineYard(game.world);
         // ── The player's own dead buried here: mounds, graves and their markers (world/burials.js, world/innerMap/graves.js) ──
         if (this._bindBurials) this._bindBurials(game.world, `${worldQ},${worldR}`, this.worldDay);
         // ── Its granary stocked from the first day (world/economy.js), for the farmers to carry into and the keeper to sell from ──
@@ -196,6 +198,8 @@ Object.assign(InnerMap, {
         if (hasSettlement && this._campAnimals) this._campAnimals();
         // The season on the ground: ice, mud, the going, the fair or the bonfire (world/innerMap/streetSeasons.js)
         if (this._bindStreetSeason) this._bindStreetSeason(game.world, worldTile, worldQ, worldR);
+        // The miners at your works, picks swinging (world/innerMap/mineYards.js)
+        if (this._staffMineYard) this._staffMineYard(game.world);
 
         // For settlements, reveal all tiles (you're visiting a known location)
         if (hasSettlement) {

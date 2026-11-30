@@ -25,6 +25,7 @@ import { Utils } from '../core/utils.js';
 import { Hex } from '../core/hex.js';
 import { DataLoader } from '../core/dataLoader.js';
 import { Cartography } from './cartography.js';
+import { LanguageDepth } from './languageDepth.js';
 import { Underworld } from './underworld.js';
 import { Gossip } from './gossip.js';
 import { Ledger } from './ledger.js';
@@ -186,7 +187,7 @@ export const MapTheft = {
         const value = Math.round(MapTheft._range(t.value, 50));
         const owner = MapTheft.ownerName(world, tile, targetId);
         const base = {
-            id: `stolen_${Utils.nextId()}_${Utils.randInt(0, 9999)}`, icon: '🗡️', quality: t.quality || 'basic', accuracy: acc,
+            id: `stolen_${Utils.nextId()}_${Utils.randInt(0, 9999)}`, lang: LanguageDepth.mapLangFor(world, tile.settlement, null), icon: '🗡️', quality: t.quality || 'basic', accuracy: acc,
             createdDay: _day(world), createdBy: owner, value, deliberateErrors: [], isPropaganda: false, isStolen: true, isAncient: false,
             stolenFrom: owner,
         };

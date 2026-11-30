@@ -636,6 +636,8 @@ export const Concessions = {
 
     /** One market turn of a site: dig, draw down, deliver (and a lease's books). */
     _siteTurn(world, player, site, town, k, day, out) {
+        // A works the player has opened digs by its own daily rules (systems/mineworks.js)
+        if (site.mw) return;
         const C = Concessions.config();
         const c = Concessions.onSite(world, site);
         const rt = c ? Concessions.rate(c.rate) : null;

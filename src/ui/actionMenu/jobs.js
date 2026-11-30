@@ -7,6 +7,8 @@ import { Ailments } from '../../systems/ailments.js';
 import { Wanted } from '../../systems/wanted.js';
 import { Foraging, Hunting } from '../../player/foraging.js';
 import { HuntingBow } from '../../player/huntingBow.js';
+import { NatureLore } from '../../player/natureLore.js';
+import { Ecology } from '../../world/ecology.js';
 import { OddJobs } from '../../player/oddJobs.js';
 import { PracticeSkills } from '../../systems/practiceSkills.js';
 import { InnerMapTasks } from '../innerMapTasks.js';
@@ -847,7 +849,8 @@ Object.assign(ActionMenu, {
         }
 
         const player = game.player;
-        const lootTable = forageData.loot_table[category];
+        // What grows here today: the season, the land's stock (world/ecology.js), the forager's eye (player/natureLore.js)
+        const lootTable = NatureLore.forageTable(game.world, tile, forageData.loot_table[category], player);
         const intStat = player.intelligence || 5;
         const luckStat = player.luck || 5;
         const quick = () => _forageQuick(game, tile, player, forageData);
@@ -871,8 +874,9 @@ Object.assign(ActionMenu, {
     _doForageMinigame(game, tile, player, lootTable) {
         WildTaskRunner.forage(game, { player, table: lootTable }, (found) => {
             if (found === null) { _forageQuick(game, tile, player, ActionMenu._getForageData()); return; }
-            const trip = Foraging.finishTrip(player, found);
-            _forageResult(game, found, trip);
+            const trip = Foraging.finishTrip(player, found, { eco: { world: game.world, tile } });
+            _ecoNotes(game, trip.eco);
+            _forageResult(game, trip.eco ? trip.eco.found : found, trip);
             game.ui.updateStats(player, game.world);
         });
     },
@@ -897,14 +901,19 @@ Object.assign(ActionMenu, {
         const combatSkill = player.skills?.combat || 1;
         const strStat = player.strength || 5;
         const luckStat = player.luck || 5;
-        const lootTable = huntData.loot_table[category];
-        const quick = () => _huntQuick(game, player, lootTable);
+        // The ground's say (world/ecology.js): beasts the land is short of are scarcer, and the sign tells what is near
+        const lootTable = NatureLore.huntTable(game.world, tile, huntData.loot_table[category]);
+        // (where the map of this hex is up, the sign is read from the beasts actually on it)
+        const here = InnerMap.active && InnerMap.currentWorldTile && InnerMap.currentWorldTile.q === tile.q && InnerMap.currentWorldTile.r === tile.r && Array.isArray(InnerMap.animals) ? InnerMap.animals : null;
+        const signs = NatureLore.readSigns(game.world, tile, player, null, here);
+        for (const t of signs.learned) game.ui.showNotification('📖 Nature Journal', t, 'info');
+        const quick = () => _huntQuick(game, player, lootTable, tile);
         if (!WildTaskRunner.inWorld(game)) { quick(); return; }
 
         WildTaskRunner.choose(game, {
             title: '🏹 Hunting',
             icon: '🏹',
-            description: `Track and hunt wild game in this area. ${_gearLine(player)}`,
+            description: `Track and hunt wild game in this area. ${_signsLine(signs)} ${_gearLine(player)}`,
             baseText: 'A few arrows at a quarry: its usual yield if one strikes home',
             onQuick: quick,
             onGo: () => {
@@ -925,7 +934,7 @@ Object.assign(ActionMenu, {
     _doHuntMinigame(game, tile, player, combatSkill, strStat, luckStat, lootTable, prey, preyName, preyIcon) {
         const category = (ActionMenu._getForageData().terrain_mapping || {})[tile.terrain.id] || tile.terrain.id;
         WildTaskRunner.hunt(game, { player, prey }, (out) => {
-            if (out === null) { _huntQuick(game, player, lootTable); return; }
+            if (out === null) { _huntQuick(game, player, lootTable, tile); return; }
             const kind = _huntOutcome(game, player, lootTable, out, { preyName: WildTaskRunner.beastName(prey), preyIcon, category });
             _huntAnimalAfter(game, out, kind);
         });
@@ -1373,9 +1382,18 @@ Object.assign(ActionMenu, {
 
 /** The quick forage: one find from the loot table (player/foraging.js). Takes the day. */
 function _forageQuick(game, tile, player, forageData) {
-    const res = Foraging.quickForage(player, tile, forageData);
+    const res = Foraging.quickForage(player, tile, forageData, { world: game.world });
     if (!res.success) {
         game.ui.showNotification('Nothing Found', res.reason, 'default');
+        return;
+    }
+    _ecoNotes(game, res.eco);
+    if (res.empty || res.mistaken) {
+        if (res.empty) game.ui.showNotification('🌿 Foraging', _bareWord(game, tile), 'default');
+        if (res.rankUp) game.ui.showNotification('🌿 Foraging', `Your craft grows: ${res.rankUp.icon} ${res.rankUp.name}.`, 'success');
+        game.ui.hideCustomPanel();
+        game.ui.updateStats(player, game.world);
+        game.endDay();
         return;
     }
     const entry = res.entry;
@@ -1389,6 +1407,38 @@ function _forageQuick(game, tile, player, forageData) {
     game.ui.hideCustomPanel();
     game.ui.updateStats(player, game.world);
     game.endDay();
+}
+
+/** What the ground and the forager's eye said of a trip: the sick bundle, the new journal entries. */
+function _ecoNotes(game, eco) {
+    if (!eco || !game.ui) return;
+    for (const n of eco.notes || []) game.ui.showNotification('🌿 Foraging', n, 'warning');
+    for (const t of eco.learned || []) game.ui.showNotification('📖 Nature Journal', t, 'info');
+}
+
+/** Why a forager came home empty: the season, or ground picked bare. */
+function _bareWord(game, tile) {
+    const season = Ecology.seasonOf(game.world.day || 0);
+    const a = Ecology.abundance(game.world, tile, 'forage');
+    const lab = Ecology.label(a);
+    return season === 'Winter' ? 'You search all day through frozen ground and bare branches and find nothing.'
+        : `You search all day and find nothing: the ground here is ${lab.text} of forage. Give it time to grow back.`;
+}
+
+/** Why a hunter came home empty. */
+function _bareHuntWord(game, tile) {
+    const season = Ecology.seasonOf(game.world.day || 0);
+    return season === 'Winter' ? 'You track all day through the snow and see nothing: the game has gone to ground.'
+        : 'You track all day and see not a beast: this country has been hunted bare. Let it recover.';
+}
+
+/** The sign a hunter reads on the ground: "Sign: ..." or nothing. */
+function _signsLine(s) {
+    if (!s) return '';
+    const lines = (s.lines || []).filter(Boolean);
+    const lab = s.label ? `Game here is ${s.label.text}. ` : '';
+    const edge = s.wind && s.wind.force > 0 ? ` Come at them walking into it (toward the ${s.wind.from}) and they will not scent you; with it at your back they will.` : '';
+    return `${lab}${lines.length ? `Sign: ${lines.join('; ')}. ` : ''}Wind ${s.wind ? s.wind.text + ' from the ' + s.wind.from : ''}.${edge}`.trim();
 }
 
 /** The haul panel after a forage: what went into the packs. Continue ends the day. */
@@ -1450,7 +1500,17 @@ function _bowNotes(game, r) {
 }
 
 /** The quick hunt: a few arrows at one quarry (player/huntingBow.js), its yield on a kill (player/foraging.js → Hunting). Takes the day. */
-function _huntQuick(game, player, lootTable) {
+function _huntQuick(game, player, lootTable, tile = null) {
+    const here = tile || (game.world && game.world.getTile ? game.world.getTile(player.q, player.r) : null);
+    // Land hunted bare, or the dead of winter: a day's tramping and no quarry at all
+    if (here && NatureLore.huntFindsNothing(game.world, here)) {
+        Hunting.finishTrip(player, []);
+        game.ui.showNotification('🏹 Hunting', _bareHuntWord(game, here), 'info');
+        game.ui.hideCustomPanel();
+        game.ui.updateStats(player, game.world);
+        game.endDay();
+        return;
+    }
     const prey = Hunting.pickPrey(lootTable, player) || lootTable[0];
     const shots = HuntingBow.quickShots(player, prey);
     if (!shots.ok) {
@@ -1473,6 +1533,7 @@ function _huntQuick(game, player, lootTable) {
         return;
     }
     const res = Hunting.quickHunt(player, lootTable, prey);
+    if (here) NatureLore.killTaken(game.world, here, player, null); // (off the land's stock of game)
     const entry = res.entry;
     const label = `${entry.icon || '🥩'} ${entry.name || entry.item} x${res.qty}`;
     if (res.added) {
@@ -1496,7 +1557,13 @@ function _huntQuick(game, player, lootTable) {
 function _huntAnimalAfter(game, out, kind) {
     const a = out && out.animal;
     if (!a) return;
-    if (kind === 'success') { InnerMap.killAnimal(game.world, a); return; }
+    if (kind === 'success') {
+        // How clean the kill was (the carcass's pelt and meat, a trophy: player/natureLore.js)
+        a.shots = out.shots || 1;
+        a.woundedKill = !!out.wounded;
+        InnerMap.killAnimal(game.world, a);
+        return;
+    }
     const me = { q: InnerMap.playerInnerQ, r: InnerMap.playerInnerR };
     const provoked = (out.result === 'shot' || out.result === 'missed' || out.wounded) ? 'shot' : out.result === 'fled' ? 'near' : null;
     InnerMap.releaseAnimal(a, out.result === 'abandoned' ? null : me, { provoked });

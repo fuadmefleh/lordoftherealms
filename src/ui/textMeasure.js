@@ -10,7 +10,9 @@
 // narrower than in its own), and while fonts are still loading nothing is kept.
 
 const _widths = new Map();
-const MAX = 4000;
+const MAX = 20000;
+const REF_PX = 24;
+const _SIZE = /(\d+(?:\.\d+)?)px/;
 let _watching = false;
 
 function _watchFonts() {
@@ -36,6 +38,23 @@ function _fontsSettled() {
  */
 export function textWidth(ctx, font, text, spacing = null) {
     if (!_watching) _watchFonts();
+    // Every size is measured once, at a reference size, and the width scaled to the size asked (a zoom
+    // glide asks for a new tenth of a pixel each frame, and the first measure at a size is slow).
+    const m = _SIZE.exec(font);
+    if (m) {
+        const px = parseFloat(m[1]);
+        const q = REF_PX;
+        if (px > 0 && q !== px) {
+            const k = px / q;
+            const sp = spacing && _SIZE.exec(spacing);
+            const qs = sp ? `${(parseFloat(sp[1]) / k).toFixed(2)}px` : spacing;
+            return _measure(ctx, font.replace(_SIZE, `${q}px`), text, qs) * k;
+        }
+    }
+    return _measure(ctx, font, text, spacing);
+}
+
+function _measure(ctx, font, text, spacing) {
     const key = spacing ? `${font}|${spacing}|${text}` : `${font}||${text}`;
     const hit = _widths.get(key);
     if (hit !== undefined) return hit;

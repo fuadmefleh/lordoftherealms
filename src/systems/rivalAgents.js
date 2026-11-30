@@ -615,7 +615,7 @@ export const RivalAgents = {
                 const k = kid != null ? Townsfolk.get(folk, kid) : null;
                 if (k && k.mem) k.mem.disposition = Math.max(0, _num(k.mem.disposition, 50) - 20);
             }
-            Townsfolk.exile(folk, person, day, `exile, for serving ${a.rivalName}`);
+            Townsfolk.exile(folk, person, day, `exile, for serving ${a.rivalName}`, world);
             Townsfolk.record(folk, world, day, { k: 'exiled', a: person.id, x: `for serving ${a.rivalName}` });
             if (settlement && settlement.kingdom) {
                 if (!player.reputation) player.reputation = {};

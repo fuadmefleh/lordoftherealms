@@ -4,6 +4,7 @@
 import { InnerMap } from '../../world/innerMap.js';
 import { Hotbar } from '../hotbar.js';
 import { Containers } from '../../systems/containers.js';
+import { InnGuests } from '../../systems/innGuests.js';
 import { StreetCrime } from '../../systems/streetCrime.js';
 import { NpcDisposition } from '../../systems/npcDisposition.js';
 import { SocialSkills } from '../../systems/socialSkills.js';
@@ -34,7 +35,14 @@ export function containerContext(game, furnitureType, q, r) {
         inSettlement: !!settlement,
         kingdom: (settlement && settlement.kingdom) || (wTile && wTile.kingdom) || null,
         settlementName: settlement && settlement.name,
+        // (a lodger's chest in a let room of an inn: whose it is, so it is keyed, stocked and robbed as theirs: systems/innGuests.js)
+        guest: b && typeof InnerMap.guestChestAt === 'function' ? InnerMap.guestChestAt(q, r, furnitureType) : null,
     };
+}
+
+/** Is this person asleep (abed behind a door, a sleeper in the room)? They see nothing. */
+function _sleeping(n) {
+    return !!(n && (n._asleep || n.state === 'sleeping' || (n.activity && n.activity.type === 'bed')));
 }
 
 /** Who could see the player reach in: people near, guards among them, the owner at home. */
@@ -48,14 +56,18 @@ export function theftScene(game, ctx) {
     // (Stealth: onlookers see a thief from less far off — systems/socialSkills.js)
     // (and out on the dark street, the night hides you unless you carry a light: systems/nightSight.js)
     const range = Math.max(1, T.witnessRange - SocialSkills.perk(game.player, 'stealth', 'sight') - (ctx.building ? 0 : NightSight.cut()));
-    const near = (InnerMap.npcs || []).filter(n => n && !hidden.has(n.state) && n.state !== 'unconscious' && !n.departed
+    const inRange = (InnerMap.npcs || []).filter(n => n && !hidden.has(n.state) && n.state !== 'unconscious' && !n.departed
         && Math.abs(n.q - pq) + Math.abs(n.r - pr) <= range);
+    // (a sleeper — a lodger abed in their room — is no witness, and no owner at home)
+    const near = inRange.filter(n => !_sleeping(n));
+    const sleepers = inRange.length - near.length;
     const guards = near.filter(n => /guard|soldier|watch/i.test(String(n.type || ''))).length;
     const owner = ctx.building ? near.find(n => n.type !== 'traveler' && !/guard/i.test(String(n.type || ''))) : null;
     return {
         near,
         witnesses: near.length - guards - (owner ? 1 : 0),
         guards,
+        sleepers,
         ownerInside: !!owner,
         ownerName: owner && owner.name,
         hour: InnerMap.timeOfDay,
@@ -137,7 +149,7 @@ export function showContentsModal(game, objDef, anchorQ, anchorR) {
         ctx.ownerName = scene.ownerName;
         const lock = Locks.lockedBox(player, game.world, ctx);
         const items = lock ? [] : Object.entries(Containers.contents(player, game.world, ctx)).filter(([, n]) => n > 0);
-        const whose = access === 'free'
+        const whose = ctx.guest ? `This is ${ctx.guest.name}'s luggage, left in their room. Anything you take, you steal.` : access === 'free'
             ? 'No one claims this. Take what you like.'
             : ctx.building
                 ? `This belongs to ${scene.ownerName || `whoever keeps ${/^the\s/i.test(ctx.building.name || '') ? ctx.building.name : `the ${ctx.building.name || 'place'}`}`}. Anything you take, you steal.`
@@ -145,7 +157,8 @@ export function showContentsModal(game, objDef, anchorQ, anchorR) {
         const watchers = access === 'steal'
             ? [scene.ownerInside ? 'the owner is here' : null,
                 scene.guards ? `${scene.guards} guard${scene.guards === 1 ? '' : 's'} in sight` : null,
-                scene.witnesses > 0 ? `${scene.witnesses} other${scene.witnesses === 1 ? '' : 's'} nearby` : null]
+                scene.witnesses > 0 ? `${scene.witnesses} other${scene.witnesses === 1 ? '' : 's'} nearby` : null,
+                scene.sleepers ? `${scene.sleepers} asleep` : null]
                 .filter(Boolean).join(', ') || 'no one is watching'
             : '';
 
@@ -233,6 +246,11 @@ export function showContentsModal(game, objDef, anchorQ, anchorR) {
             ? Containers.steal(player, game.world, ctx, goodId, qty, scene)
             : Containers.take(player, game.world, ctx, goodId, qty);
         lastMsg = { text: res.text, bad: !res.ok };
+        // A lodger's chest robbed: they will cry thief at dawn (systems/innGuests.js)
+        if (kind === 'steal' && ctx.guest) {
+            InnGuests.rememberChest(game.world, ctx.guest.houseId, ctx.guest.key, Containers.key(ctx));
+            if (res.ok) InnGuests.noteRobbed(game.world, ctx.guest.houseId, ctx.guest.key, Math.floor((game.world && game.world.day) || 0), 'player');
+        }
         if (res.ok && goodId === 'gold') _snd('coins');
         if (theftAftermath(game, res, scene)) { modal.remove(); return; }
         game.ui.updateStats(player, game.world);

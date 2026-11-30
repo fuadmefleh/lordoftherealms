@@ -300,7 +300,12 @@ Object.assign(ActionMenu, {
         _h.session = res.session;
         // (talking in their tongue teaches a little of it: systems/languages.js)
         if (res.session.tongue && res.session.tongue.lang) {
-            try { Languages.noteTalk(game.player, game.world, res.session.tongue.lang); } catch { /* never blocks a haggle */ }
+            try { Languages.noteTalk(game.player, game.world, res.session.tongue.lang, 'trade'); } catch { /* never blocks a haggle */ }
+            // (a word misheard costs coin: systems/languageDepth.js mishap)
+            try {
+                const slip = Languages.mishap(game.player, game.world, 'trade', { lang: res.session.tongue.lang, settlement: ctx.settlement });
+                if (slip) game.ui.showNotification('⚖️ Lost in translation', slip.text, 'warning');
+            } catch { /* never blocks a haggle */ }
         }
         _bark(_h.stall.keeper, res.session, res.reply);
         ActionMenu._haggleSession(game);

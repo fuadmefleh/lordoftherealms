@@ -1,0 +1,26 @@
+{
+    "_doc": "Race meets (systems/horseRaces.js). A town of minType or larger holds one meet every meetEvery days, on a day fixed by a hash of the town and the period (no dice), announced noticeDays ahead. Entering: a horse of yours (fit, sound, grown, not in foal, trained or not) with the entry fee paid into the meet's pot; the town's people with a purse of at least fee x richMult and horses of their own enter too (the fee out of their purse; a runner's strength is a hash of its owner and the meet). The pot's prize money: all the fees + the town's own purse share (townShare of its gold, no more than townMax; never from an empty purse), split by prizeSplit among the first three home; the winners' owners are paid out of it into their purses. Betting only where Laws.gambling says it is legal: a win stake on a named runner at odds from the field's strengths, less the house's cut; a winning bet is paid out of the town's purse and the day's stakes (what it cannot cover is paid down to what it can), a losing stake goes into the town's purse. The race: sprint, middle or long (a hash of the meet) weights speed and stamina; a runner's score is its strength x (1 + luck x a hash) with temper adding variance; a tired, lame or sick horse is scratched. After: the horse is tired (runFatigue), trains in racing (runXp, winner more), and may fall (fall x (1.3 - temper)).",
+    "minType": "town",
+    "meetEvery": 40,
+    "noticeDays": 4,
+    "fee": { "town": 4, "city": 7, "capital": 12 },
+    "richMult": 6,
+    "field": { "town": 5, "city": 7, "capital": 9 },
+    "townShare": 0.04,
+    "townMax": 60,
+    "prizeSplit": [0.6, 0.25, 0.15],
+    "houseCut": 0.12,
+    "maxBet": 60,
+    "luck": 0.16,
+    "strengthSpread": 0.2,
+    "kinds": {
+        "sprint": { "name": "a sprint", "speed": 0.8, "stamina": 0.2 },
+        "middle": { "name": "a middle-distance course", "speed": 0.55, "stamina": 0.45 },
+        "long": { "name": "a long course", "speed": 0.3, "stamina": 0.7 }
+    },
+    "runFatigue": 45,
+    "runXp": 2.5,
+    "winXp": 3,
+    "fall": 0.02,
+    "scratchFat": 55
+}

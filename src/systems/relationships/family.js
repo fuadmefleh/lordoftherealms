@@ -6,6 +6,7 @@ import { HeirAgency } from '../heirAgency.js';
 import { Betrothals } from '../betrothals.js';
 import { Raising } from '../raising.js';
 import { HeirPaths } from '../heirPaths.js';
+import { Childhood } from '../childhood.js';
 import { KinCrimes } from '../kinCrimes.js';
 import { Regency } from '../regency.js';
 import { PracticeSkills } from '../practiceSkills.js';
@@ -957,6 +958,8 @@ Object.assign(Relationships, {
         const heirEducation = Raising.onSuccession(player, world, child);
         // ...and the friends and tongues of their years away (systems/heirPaths.js)
         HeirPaths.onSuccession(player, world, child);
+        // ...and the trade they learned and the siblings they grew close to (systems/childhood.js)
+        Childhood.onSuccession(player, world, child);
         // ...and the trait of the late ruler's last chapter, if their reign earned it (systems/namedLegacy.js)
         NamedLegacy.onSuccession(player, world, { oldName });
         // ...and what they remember of the late ruler's crimes against the blood (systems/kinCrimes.js)

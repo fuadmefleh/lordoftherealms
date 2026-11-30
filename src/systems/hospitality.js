@@ -55,6 +55,7 @@ import { Townsfolk } from './townsfolk.js';
 // (the staff are townsfolk in the player's service; one of another town sent for when none is free)
 import { TownJobs } from './townJobs.js';
 import { FarHire } from './farHire.js';
+import { InnGuests } from './innGuests.js';
 import { Utils } from '../core/utils.js';
 
 const _num = (v, d = 0) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
@@ -726,6 +727,16 @@ export const Hospitality = {
         if (q.freeRoom) Fame.claimInn(player, world, this._fameTile(world, v), 'room');
         player._restTypeOverride = 'inn';
         player.lodging = { id: v.id, name: v.name, kind: v.kind, tier: tierId, stars: v.stars, night: _day(world), services: [], own: v.owner === 'player' };
+        // The room is planned now, at booking: a slot on the house's register no other guest holds (systems/innGuests.js)
+        let planned = '';
+        if (v.owner !== 'player' && ((((this.data().config || {}).roomLocks || {}).keyTiers) || ['private', 'suite']).includes(tierId)) {
+            const e = InnGuests.book(world, v.id, { key: 'player', name: 'you' }, _day(world), v.rooms, { q: v.q, r: v.r, name: v.name });
+            if (e && e.slot != null) {
+                player.lodging.slot = e.slot;
+                player.lodging.plan = e.slot + 1;
+                planned = ` Your room is No. ${e.slot + 1}.`;
+            }
+        }
         // A little of the comfort at once — the rest when you wake
         if (player.modifyNeed) player.modifyNeed('comfort', 6);
         const T = this.tier(tierId) || {};
@@ -735,7 +746,7 @@ export const Hospitality = {
         const text0 = q.freeRoom ? `${v.keeper} will hear nothing of payment: ${T.name ? T.name.toLowerCase() : 'a room'} at ${v.name}, on the house.`
             : v.owner === 'player' ? `You take ${T.name ? T.name.toLowerCase() : 'a room'} in your own ${this.kind(v.kind).noun}.`
                 : `You take ${T.name ? T.name.toLowerCase() : 'a room'} at ${v.name} for ${Utils.formatGold(t.price)} gold.`;
-        const text = `${text0}${key}`;
+        const text = `${text0}${planned}${key}`;
         return { ok: true, text, cost: t.price };
     },
 
@@ -1425,6 +1436,8 @@ export const Hospitality = {
         const C = this.config();
         const day = _day(world);
         if (day >= C.firstDay && (st.lastWeekDay == null || day - st.lastWeekDay >= C.weekDays)) this._npcWeek(world, player);
+        // The register's hue and cry for robbed guests (systems/innGuests.js)
+        notices.push(...InnGuests.processDay(world, player).notices);
         return { notices };
     },
 };

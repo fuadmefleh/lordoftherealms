@@ -1071,7 +1071,12 @@ export const Betrothals = {
             // The wedding
             if (up.comeOfAge) {
                 const age = Betrothals._theirAge(player, world, b);
-                if (age != null && age >= Betrothals._marryAge(b)) Betrothals._wed(player, world, child, b, out);
+                if (age != null && age >= Betrothals._marryAge(b)) {
+                    // (no priest will bless a match for one cast out of the faith: the wedding waits on the ban, systems/churchDepth.js)
+                    if (Array.isArray(player.churchShut) && player.churchShut.length) {
+                        if (day % 30 === 0) out.notices.push({ icon: '⛪', title: 'No Priest Will Wed Them', text: `${child.firstName} is of an age to wed ${b.name}, but no priest will bless a match for a House under the ban of the Church. The wedding waits until the ban is lifted.`, type: 'warning' });
+                    } else Betrothals._wed(player, world, child, b, out);
+                }
             }
         }
         const Y = Betrothals._Y();

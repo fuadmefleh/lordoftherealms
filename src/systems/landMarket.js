@@ -48,6 +48,8 @@ import { MoneySupply } from '../world/moneySupply.js';
 import { MarketDynamics } from './marketDynamics.js';
 // (the estates' tenant households, with their own purses: systems/estateTenants.js)
 import { EstateTenants } from './estateTenants.js';
+import { Farming } from './farming.js';
+import { hazardAt } from './crops.js';
 
 const _num = (v, d = 0) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
 const _clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -260,11 +262,14 @@ export const LandMarket = {
         if (!rec.base) Estates._baseFromMarket(rec, live);
         const poRecent = _num(rec.poAt, -999) >= day - 30;
         const rate = LandMarket.landRate(world, kid);
+        // The same hail, frost, flood and drought that hit the player's fields hit the tenants' (systems/farming.js)
+        const hz = Farming.estateFactor(world, live, day, hazardAt);
         for (const id of rec.ests) {
             const e = st.estates[id];
             if (!e) continue;
             e.hh = Estates.households(world, e, live);
-            const gross = Estates.output(world, e, live).gross;
+            const gross = Estates.output(world, e, live).gross * hz.factor;
+            e.fx = hz.factor < 0.999 ? { factor: hz.factor, causes: hz.causes, day } : null;
             e.avg = e.avg == null ? _r2(gross) : _r2(e.avg + _num(R.avgAlpha, 0.25) * (gross - e.avg));
             const L = R.levels[e.rent] || R.levels.customary;
             const share = LandMarket.rentShare(e);

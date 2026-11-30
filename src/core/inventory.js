@@ -251,7 +251,9 @@ export const PlayerInventory = {
             if (id === 'mount') { if (!player.mount) continue; }
             else if (c.good && !(inv[c.good] > 0)) continue;
             if (c.needsHorse && !player.mount) continue;
-            out.push({ id, name: c.name || id, icon: c.icon || '', load: c.load });
+            // (a big, strong, pack-trained horse carries more: systems/horses.js sets mount.loadMul)
+            const mul = id === 'mount' && player.mount && player.mount.loadMul > 0 ? player.mount.loadMul : 1;
+            out.push({ id, name: c.name || id, icon: c.icon || '', load: c.load * mul });
         }
         return out;
     },

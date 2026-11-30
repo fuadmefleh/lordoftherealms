@@ -20,6 +20,7 @@ import { MoneySupply } from '../world/moneySupply.js';
 import { SettlementMarket } from '../world/settlementMarket.js';
 import { Seasons } from '../world/seasons.js';
 import { Climate } from '../world/climate.js';
+import { Calamities } from '../world/calamities.js';
 import { Underworld } from './underworld.js';
 import { Ailments } from './ailments.js';
 import { VoyageMethods } from './shipVoyages.js';
@@ -2693,6 +2694,9 @@ export const Ships = {
             // ...or a storm crossing the sea (a gale, a hurricane: world/seaWinds.js SeaStorms)
             const sea = SeaStorms.dangerAt(world, q, r, world.day);
             if (sea && (!worst || sea.danger > worst.danger)) worst = { type: sea.type, danger: sea.danger, name: sea.storm.name };
+            // ...or a calamity: a sea gale, fog, an ash-dark sky (world/calamities.js)
+            const cal = Calamities.seaDanger(world, q, r, world.day);
+            if (cal && (!worst || cal.danger > worst.danger)) worst = { type: cal.type, danger: cal.danger, name: cal.name };
         }
         return worst;
     },

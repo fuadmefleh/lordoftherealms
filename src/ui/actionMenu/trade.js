@@ -65,20 +65,20 @@ export function setMarketNav(game, tile, active) {
         { key: 'buy', label: '🛒 Buy', run: go(() => ActionMenu.showTradeMenu(game, tile, 'buy')) },
         { key: 'sell', label: '💰 Sell', run: go(() => ActionMenu.showTradeMenu(game, tile, 'sell')) },
         { key: 'ledger', label: '📒 Ledger', title: 'Known prices, best spreads, price history and your trading profit', run: go(() => ActionMenu.showMerchantLedger(game, 'book')) },
-        { key: 'invest', more: true, label: '🏭 Invest', title: 'Fund works in this town', run: go(() => ActionMenu.showMerchantPrince(game, null, 'invest')) },
-        { key: 'warehouse', more: true, label: '📦 Warehouse', title: 'Rent a store-room here', run: go(() => ActionMenu.showMerchantPrince(game, null, 'warehouse')) },
-        { key: 'contracts', more: true, label: '📜 Contracts', title: 'Forward contracts with this town', run: go(() => ActionMenu.showMerchantPrince(game, null, 'contracts')) },
-        { key: 'people', more: true, label: '👥 People', title: "The town's classes, work, wages and welfare", run: go(() => ActionMenu.showTownPeople(game, null)) },
-        { key: 'hinterland', more: true, label: '⛏️ Hinterland', title: 'The mines, quarries and sheep runs around the town; mining leases and prospecting', run: go(() => ActionMenu.showHinterland(game, null)) },
-        { key: 'harvest', more: true, label: '🌾 Harvest', title: "The coming harvest here, the crop reports, the town's fields", run: go(() => ActionMenu.showHarvests(game, null)) },
-        { key: 'estates', more: true, label: '🏡 Estates', title: 'The estates about the town: tenants, rents, land values; buy, improve, enclose', run: go(() => ActionMenu.showEstates(game, null, 'here')) },
-        { key: 'puttingOut', more: true, label: '🧶 Putting-out', title: 'Put out wool and flax to the cottagers to spin and weave', run: go(() => ActionMenu.showPuttingOut(game, null)) },
+        { key: 'invest', more: true, group: 'Do business', label: '🏭 Invest', title: 'Fund works in this town', run: go(() => ActionMenu.showMerchantPrince(game, null, 'invest')) },
+        { key: 'warehouse', more: true, group: 'Do business', label: '📦 Warehouse', title: 'Rent a store-room here', run: go(() => ActionMenu.showMerchantPrince(game, null, 'warehouse')) },
+        { key: 'contracts', more: true, group: 'Do business', label: '📜 Contracts', title: 'Forward contracts with this town', run: go(() => ActionMenu.showMerchantPrince(game, null, 'contracts')) },
+        { key: 'people', more: true, group: 'The town', label: '👥 People', title: "The town's classes, work, wages and welfare", run: go(() => ActionMenu.showTownPeople(game, null)) },
+        { key: 'hinterland', more: true, group: 'The town', label: '⛏️ Hinterland', title: 'The mines, quarries and sheep runs around the town; mining leases and prospecting', run: go(() => ActionMenu.showHinterland(game, null)) },
+        { key: 'harvest', more: true, group: 'The town', label: '🌾 Harvest', title: "The coming harvest here, the crop reports, the town's fields", run: go(() => ActionMenu.showHarvests(game, null)) },
+        { key: 'estates', more: true, group: 'The town', label: '🏡 Estates', title: 'The estates about the town: tenants, rents, land values; buy, improve, enclose', run: go(() => ActionMenu.showEstates(game, null, 'here')) },
+        { key: 'puttingOut', more: true, group: 'Do business', label: '🧶 Putting-out', title: 'Put out wool and flax to the cottagers to spin and weave', run: go(() => ActionMenu.showPuttingOut(game, null)) },
     ];
-    if (tile.settlement.guilds) items.push({ key: 'guilds', more: true, label: '⚒️ Guilds', title: 'The town guilds: tolls, membership, contracts', run: go(() => ActionMenu.showGuildhall(game, null)) });
-    items.push({ key: 'laws', more: true, label: '📜 Laws', title: 'The laws of the realm: private prisons, land for foreigners, punishment', run: go(() => ActionMenu.showLaws(game, 'here')) });
-    items.push({ key: 'tariffs', more: true, label: '⚖️ Tariffs', title: "The crown's duties, export bans, embargoes and treaties", run: go(() => ActionMenu.showTradePolicy(game, 'here')) });
+    if (tile.settlement.guilds) items.push({ key: 'guilds', more: true, group: 'Rules', label: '⚒️ Guilds', title: 'The town guilds: tolls, membership, contracts', run: go(() => ActionMenu.showGuildhall(game, null)) });
+    items.push({ key: 'laws', more: true, group: 'Rules', label: '📜 Laws', title: 'The laws of the realm: private prisons, land for foreigners, punishment', run: go(() => ActionMenu.showLaws(game, 'here')) });
+    items.push({ key: 'tariffs', more: true, group: 'Rules', label: '⚖️ Tariffs', title: "The crown's duties, export bans, embargoes and treaties", run: go(() => ActionMenu.showTradePolicy(game, 'here')) });
     // What the townsfolk picked up in the streets and kept, sold cheap (systems/groundGoods.js secondHand)
-    if (typeof game.ui.showSecondHand === 'function' && GroundGoods.secondHand(tile.settlement).length) items.push({ key: 'secondhand', more: true, label: '♻️ Second-hand', title: 'Odd things the townsfolk found lying about and kept, sold cheap', run: go(() => game.ui.showSecondHand(tile.q, tile.r)) });
+    if (typeof game.ui.showSecondHand === 'function' && GroundGoods.secondHand(tile.settlement).length) items.push({ key: 'secondhand', more: true, group: 'Do business', label: '♻️ Second-hand', title: 'Odd things the townsfolk found lying about and kept, sold cheap', run: go(() => game.ui.showSecondHand(tile.q, tile.r)) });
     // Views with tabs of their own keep this bar and show theirs as sub-tabs
     // (uiKit.panelTabs): the Merchant Prince's Invest/Warehouse/Contracts are
     // this bar's tabs, the Ledger's and the Tariffs' sit under theirs
@@ -86,9 +86,31 @@ export function setMarketNav(game, tile, active) {
         merchantPrince: { invest: 'invest', warehouse: 'warehouse', contracts: 'contracts' },
         ledger: { '*': 'ledger' },
         tradePolicy: { '*': 'tariffs' },
+        laws: { '*': 'laws' },
         estates: { '*': 'estates' },
     };
-    game.ui.setPanelNav({ id: 'market', title: `🏪 Market — ${tile.settlement.name || 'Market'}`, active, items, hosts });
+    // The market is split into windows of its own, each with a few tabs: the Market (buy, sell, ledger),
+    // Business (invest, store-rooms, contracts, putting-out), the Town (people, land, harvest, estates) and the Rules
+    // (guilds, laws, tariffs). The Market's tab bar has a door to each; each has a door back.
+    const HUBS = {
+        market: { icon: '🏪', name: 'Market', keys: ['buy', 'sell', 'ledger', 'secondhand'] },
+        business: { icon: '🏭', name: 'Business', keys: ['invest', 'warehouse', 'contracts', 'puttingOut'] },
+        town: { icon: '🏘️', name: 'The Town', keys: ['people', 'hinterland', 'harvest', 'estates'] },
+        rules: { icon: '⚖️', name: 'Rules', keys: ['guilds', 'laws', 'tariffs'] },
+    };
+    const hubOf = (key) => Object.keys(HUBS).find(h => HUBS[h].keys.includes(key)) || 'market';
+    const hubItems = (h) => HUBS[h].keys.map(k => items.find(i => i.key === k)).filter(Boolean).map(i => ({ ...i, more: false }));
+    const openHub = (h) => () => {
+        const first = hubItems(h)[0];
+        if (!first) return;
+        setMarketNav(game, tile, first.key);
+        first.run();
+    };
+    const hub = hubOf(active);
+    const doors = hub === 'market'
+        ? ['business', 'town', 'rules'].filter(h => hubItems(h).length).map(h => ({ key: 'door-' + h, label: `${HUBS[h].icon} ${HUBS[h].name} ›`, title: `The town's ${HUBS[h].name.toLowerCase()} in a window of its own`, run: openHub(h) }))
+        : [{ key: 'door-market', label: '‹ 🏪 Market', title: 'Back to buying and selling', run: openHub('market') }];
+    game.ui.setPanelNav({ id: 'market', title: `${HUBS[hub].icon} ${HUBS[hub].name} — ${tile.settlement.name || 'Market'}`, active, items: hub === 'market' ? [...hubItems('market'), ...doors] : [...doors, ...hubItems(hub)], hosts });
 }
 
 Object.assign(ActionMenu, {
@@ -381,6 +403,14 @@ Object.assign(ActionMenu, {
                 why: nothing ? `${wasted}Nothing stored to collect` : `${wasted}${esc(awayWhy)}${heldText}`,
                 attrs: 'onclick="window.collectPropertyGoods()"',
                 side: stored,
+            });
+        }
+        // Struck at by a rival House: the way to answer (systems/playerSchemes.js, Rival Houses)
+        if (prop.sabotagedDays > 0) {
+            opRows.push({
+                icon: '🗡️', name: 'Take revenge',
+                desc: `Fire or raiders: idle ${prop.sabotagedDays} more day${prop.sabotagedDays === 1 ? '' : 's'}. Answer the House that did it: sabotage, a raid, slander, theft, a saboteur in their household`,
+                act: 'showRivalHouses', args: [], side: '›', tone: 'bad',
             });
         }
         opRows.push({
@@ -1149,6 +1179,8 @@ Object.assign(ActionMenu, {
         if (mkt && mkt.trade && (mkt.trade.in > 0 || mkt.trade.out > 0)) storesParts.push(`<span>Traders: ${Math.round(mkt.trade.in)} in / ${Math.round(mkt.trade.out)} out today</span>`);
         if (mkt && mkt.trade && mkt.trade.cut > 0) storesParts.push('<span style="color:#e67e22;">Trade roads disrupted</span>');
         if (SettlementMarket.inDearth(tile.settlement)) storesParts.push('<span style="color:#e74c3c;">Dearth: the poor go hungry</span>');
+        // The wild about the town (world/ecology.js): hunted thin, or left to grow back
+        if (mkt && mkt.wild && mkt.wild.note) storesParts.push(`<span style="color:#9fd6a8;">🌲 ${mkt.wild.note}</span>`);
         // The town's people: welfare, idle hands, the artisans' wage (world/townLabour.js)
         const people = tile.settlement ? peopleLine(tile.settlement, game.world.day) : '';
 

@@ -38,6 +38,7 @@
 // goods in the season (the stall's fruit: apples in autumn, cherries in summer).
 
 import { DataLoader } from '../core/dataLoader.js';
+import { InnGuests } from './innGuests.js';
 import { Utils } from '../core/utils.js';
 import { Underworld } from './underworld.js';
 import { Laws } from './laws.js';
@@ -134,12 +135,15 @@ export const Containers = {
         const b = ctx.building;
         const where = b ? `${_bType(b)}@${_num(b.q)},${_num(b.r)}` : 'out';
         const floor = b && _num(ctx.floor) ? `~${_num(ctx.floor)}` : '';
-        return `${_num(ctx.worldQ)},${_num(ctx.worldR)}|${where}${floor}|${_num(ctx.q)},${_num(ctx.r)}|${ctx.furnitureType || '?'}`;
+        // (a lodger's chest in a let room is theirs alone: systems/innGuests.js)
+        const guest = ctx.guest && ctx.guest.key != null ? `|g:${ctx.guest.key}` : '';
+        return `${_num(ctx.worldQ)},${_num(ctx.worldR)}|${where}${floor}|${_num(ctx.q)},${_num(ctx.r)}|${ctx.furnitureType || '?'}${guest}`;
     },
 
     /** The loot table a container draws from. */
     table(ctx) {
         const type = ctx.furnitureType;
+        if (ctx.guest && ctx.guest.kind) return InnGuests.chestTable(ctx.guest.kind);
         if (!ctx.building) {
             const out = Containers.cfg('outdoors');
             if (out[type]) return out[type];

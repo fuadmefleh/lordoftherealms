@@ -56,6 +56,7 @@ import { WorldEvents } from './worldEvents.js';
 import { SettlementMarket } from './settlementMarket.js';
 import { TownLabour } from './townLabour.js';
 import { Climate } from './climate.js';
+import { Calamities } from './calamities.js';
 
 const _num = (v, d = 0) => (typeof v === 'number' && Number.isFinite(v) ? v : d);
 const _clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
@@ -651,7 +652,8 @@ export const Harvests = {
             let cf = 0, cn = 0;
             for (const key of rec.pts) {
                 const [q, r] = key.split(',').map(Number);
-                cf += Climate.yieldFactor(world, q, r, day);
+                // (and a drought, flood, hail, frost, locusts or blight over it: world/calamities.js)
+                cf += Climate.yieldFactor(world, q, r, day) * Calamities.farmFactor(world, q, r, day);
                 cn++;
             }
             const clim = cn ? _r3(cf / cn) : 1;

@@ -22,6 +22,12 @@ const _snd = (kind, o) => { try { audioManager.playSFX(kind, o); } catch { /* so
 
 const _asleep = n => !!(n && (n._asleep || n.state === 'sleeping' || (n.activity && n.activity.type === 'bed')));
 const _out = n => ({ name: n.fullName || n.name || 'a guest', asleep: _asleep(n) });
+// (those on the house's register behind the door, in the flesh or not: the keeper's book knows who has the room)
+const _occupants = door => {
+    const bodies = InnerMap.guestRoomOccupants(door);
+    const seen = new Set(bodies.map(n => n.fullName || n.name));
+    return { bodies, list: [...bodies.map(_out), ...InnerMap.guestRoomLodgers(door).filter(l => !seen.has(l.name)).map(l => ({ name: l.name, asleep: l.asleep }))] };
+};
 const _roomName = d => (d.no != null ? `No. ${d.no}` : d.name || 'the room');
 
 export const InnerMapRoomLocks = {
@@ -96,7 +102,7 @@ export const InnerMapRoomLocks = {
     },
 
     _knock(game, door) {
-        const res = RoomLocks.knock(game.player, game.world, door, InnerMap.guestRoomOccupants(door).map(_out));
+        const res = RoomLocks.knock(game.player, game.world, door, _occupants(door).list);
         _snd('knock');
         _snd('knock', { delay: 0.28, gain: 0.85 });
         game.ui.showNotification('✊ A Knock', res.text, 'info');
@@ -108,9 +114,10 @@ export const InnerMapRoomLocks = {
         const b = InnerMap._insideBuilding;
         const base = containerContext(game, 'door', door.q, door.r);
         const scene = theftScene(game, base);
-        const occupants = InnerMap.guestRoomOccupants(door);
+        const occ = _occupants(door);
+        const occupants = occ.bodies;
         const ctx = { ...InnerMap.guestDoorCtx(door), kingdom: base.kingdom, worldQ: base.worldQ, worldR: base.worldR,
-            keeper: b.ownerName || null, ownerName: b.ownerName ? `${b.ownerTitle || 'Keeper'} ${b.ownerName}` : null, occupants: occupants.map(_out) };
+            keeper: b.ownerName || null, ownerName: b.ownerName ? `${b.ownerTitle || 'Keeper'} ${b.ownerName}` : null, occupants: occ.list };
         const res = RoomLocks.pick(player, game.world, ctx, scene);
         if (res.minutes && typeof InnerMap.passHours === 'function') InnerMap.passHours(res.minutes / 60);
         if (res.caught) {

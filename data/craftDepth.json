@@ -1,0 +1,128 @@
+{
+    "_doc": "The depth under the bench (player/craftDepth.js, player/craftWorks.js): tools that wear and are mended, workshop upgrades, fuel, practice at a recipe, seasons, recipes that must be learned or discovered, the maker's mark, salvage of spoiled work, unmaking goods into parts, hired hands at your stations, and orders from townsfolk and lords. Chains of production are plain recipes in data/crafting.json: every stage is a real good (ore > bloom > bar > blade > sword; hide > leather > boots; grain > malt > ale; wool > yarn > cloth > garment). Every input is taken from somewhere (the pack, a store-room) and every output is a real good; coin for orders is drawn from the town's purse, wages go to real townspeople (systems/townJobs.js).",
+
+    "tools": {
+        "_doc": "A tool in use has a condition 0-100 (player.craftState.tools[item]); each piece of work wears it by perUse + difficulty x perDifficulty (a better grade wears slower). Its help is scaled from `floor` (at 0) to full (at 100). At 0 the unit is broken and the next one in the pack comes into use at 100. A specialist tool helps only its craft skills (and more). Repair costs the listed goods and an hour and gives back repairGain condition (a smith mends tools at a forge).",
+        "wear": { "perUse": 1.6, "perDifficulty": 0.8, "floor": 0.5, "lowAt": 25 },
+        "repairGain": 55,
+        "repairHours": 1,
+        "kit": {
+            "tools": { "skills": null, "repair": { "iron": 1 } },
+            "steel_tools": { "skills": null, "repair": { "steel": 1 } },
+            "smiths_hammer": { "skills": ["smithing"], "repair": { "iron": 1 } },
+            "tanners_knife": { "skills": ["leatherwork"], "repair": { "iron": 1 } },
+            "weavers_shuttle": { "skills": ["tailoring"], "repair": { "planks": 1 } },
+            "brewers_paddle": { "skills": ["brewing", "alchemy"], "repair": { "planks": 1 } }
+        }
+    },
+
+    "fuel": {
+        "_doc": "A recipe with `fuel: n` burns n of the fuels listed (the best the pack holds first). Without any, the work goes cold: the score drops, it fails oftener and takes longer. Charcoal burns hottest. (Recipes whose ingredients already include coal, charcoal or wood name fuel: 0.)",
+        "items": { "charcoal": 0.2, "coal": 0.12, "firewood": 0, "wood": -0.08 },
+        "stationDefault": { "smelt": 1, "arms": 1 },
+        "cold": { "score": -0.45, "fail": 0.1, "hours": 1.5 }
+    },
+
+    "familiarity": { "perMake": 0.015, "max": 0.4, "_doc": "Quality score added per piece of one recipe already made (capped): practice at that very thing." },
+
+    "seasons": { "_doc": "A recipe's `season: { autumn: 0.3, winter: -0.2 }` adds to the score in that season (a harvest's fresh stuff, a winter's damp).", "keys": ["spring", "summer", "autumn", "winter"] },
+
+    "upgrades": {
+        "_doc": "Fittings for a workshop you own, built from goods (taken from your pack; nothing is bought from nowhere). Each adds to the quality score, takes from the failure chance, and scales the hours (speed < 1 is quicker). Some recipes `needs` one. Kept per station in player.craftState.upgrades; they help only in a workshop of yours.",
+        "smelt": [
+            { "id": "bellows", "name": "Bellows", "icon": "💨", "cost": { "leather": 2, "planks": 2, "iron": 1 }, "quality": 0.18, "fail": -0.02, "speed": 0.9, "desc": "A hotter, steadier fire." },
+            { "id": "clay_lining", "name": "Clay-lined Furnace", "icon": "🧱", "cost": { "clay": 4, "stone": 4 }, "quality": 0.1, "fail": -0.04, "speed": 1, "desc": "Holds its heat and spoils less." },
+            { "id": "crucible", "name": "Crucible Furnace", "icon": "🏺", "cost": { "clay": 4, "stone": 6, "iron_ingot": 1 }, "quality": 0.15, "fail": -0.02, "speed": 1, "requires": "clay_lining", "desc": "Needed for crucible steel." }
+        ],
+        "arms": [
+            { "id": "anvil", "name": "Better Anvil", "icon": "⚒️", "cost": { "steel": 2, "iron_ingot": 2 }, "quality": 0.25, "fail": -0.03, "speed": 1, "desc": "A heavier face and a true horn." },
+            { "id": "quench", "name": "Quench Trough", "icon": "🪣", "cost": { "planks": 3, "iron": 1 }, "quality": 0.12, "fail": -0.03, "speed": 1, "desc": "Even hardening: fewer cracked blades." },
+            { "id": "swage_block", "name": "Swage Block & Fullers", "icon": "🔩", "cost": { "iron_ingot": 2, "steel": 1 }, "quality": 0.1, "fail": 0, "speed": 0.85, "desc": "Fuller and swage a blade in half the strokes." }
+        ],
+        "craft": [
+            { "id": "vice", "name": "Bench Vice", "icon": "🗜️", "cost": { "iron": 2, "planks": 2 }, "quality": 0.12, "fail": -0.02, "speed": 0.95, "desc": "Holds the work still." },
+            { "id": "lathe", "name": "Pole Lathe", "icon": "🌀", "cost": { "planks": 4, "rope": 2, "iron": 1 }, "quality": 0.15, "fail": -0.01, "speed": 0.85, "desc": "Turned work, swiftly." }
+        ],
+        "tan": [
+            { "id": "drying_racks", "name": "Drying Racks", "icon": "🪵", "cost": { "planks": 3, "rope": 2 }, "quality": 0.12, "fail": -0.03, "speed": 0.9, "desc": "Skins dry evenly out of the weather." },
+            { "id": "tanning_pits", "name": "Tanning Pits", "icon": "🕳️", "cost": { "planks": 4, "stone": 4, "salt": 2 }, "quality": 0.1, "fail": -0.02, "speed": 1, "desc": "Needed for slow oak-bark tanning." },
+            { "id": "loom", "name": "Upright Loom", "icon": "🧵", "cost": { "planks": 5, "rope": 3, "iron": 1 }, "quality": 0.18, "fail": -0.02, "speed": 0.85, "desc": "Cloth woven wide and even." }
+        ],
+        "brew": [
+            { "id": "copper_still", "name": "Copper Still", "icon": "⚗️", "cost": { "copper": 6, "clay": 2, "rope": 1 }, "quality": 0.15, "fail": -0.03, "speed": 1, "desc": "Needed for spirits." },
+            { "id": "cellar", "name": "Cool Cellar & Casks", "icon": "🛢️", "cost": { "stone": 6, "planks": 4 }, "quality": 0.18, "fail": -0.03, "speed": 1, "desc": "Needed for vintage wine and old ale: it ages." },
+            { "id": "maltings", "name": "Malting Floor", "icon": "🌾", "cost": { "stone": 3, "planks": 3 }, "quality": 0.1, "fail": -0.02, "speed": 0.9, "desc": "Malt turned and dried in the lee of the kiln." }
+        ],
+        "cook": [
+            { "id": "bread_oven", "name": "Bread Oven", "icon": "🔥", "cost": { "stone": 6, "clay": 3 }, "quality": 0.15, "fail": -0.03, "speed": 0.9, "desc": "A proper baker's oven." },
+            { "id": "smokehouse", "name": "Smokehouse", "icon": "💨", "cost": { "planks": 5, "stone": 3 }, "quality": 0.12, "fail": -0.02, "speed": 1, "desc": "Meat and fish smoked slowly." }
+        ]
+    },
+
+    "salvage": {
+        "_doc": "A spoiled batch leaves scrap: `share` of the goods it lost, whole units, as the good named for the recipe's craft skill. The scrap is a real good (remelted, re-tanned, re-spun) not coin.",
+        "share": 0.5,
+        "bySkill": { "smithing": "scrap_iron", "leatherwork": "scrap_leather", "tailoring": "rags", "carpentry": "firewood" }
+    },
+
+    "marks": {
+        "_doc": "Work at or above `from` carries the maker's mark (your name): it sells for `bonus` more (grown by renown, to bonusCap), and adds renown (player.renown): excellent gives `renown.excellent`, masterwork `renown.masterwork`, x the recipe's difficulty / 3. A master (level `masterLevel`+) marks Fine work too. player.craftState.works keeps the named pieces (the last `keep`).",
+        "from": "excellent", "masterLevel": 8,
+        "bonus": 0.2, "bonusPerRenown": 0.0025, "bonusCap": 0.9,
+        "renown": { "fine": 0.2, "excellent": 1, "masterwork": 4 },
+        "keep": 60,
+        "fame": [ { "min": 0, "name": "Unknown" }, { "min": 5, "name": "Known in the Town" }, { "min": 20, "name": "Respected Maker" }, { "min": 60, "name": "Renowned Maker" }, { "min": 150, "name": "Legendary Hand" } ]
+    },
+
+    "learning": {
+        "_doc": "A recipe with `learn: { how: [...], skill, level, fee }` is hidden and cannot be made until learned: how = master (taught by a master of the trade in a town, for a fee, to one whose skill is at least `level`), book (study a book you hold), ruin (found in delved ruins: CraftWorks.loreFromRuin), guild (a secret given to a guild member of rank `rank`), experiment (try ingredients together). Recipes with no `learn` are known to every hand.",
+        "teachFeePerDifficulty": 30,
+        "studyHours": 3,
+        "studyChance": 0.6,
+        "experiment": { "hours": 2, "base": 0.25, "perLevel": 0.05, "perInt": 0.02, "maxIngredients": 4 },
+        "guildRank": 1,
+        "occSkills": { "smith": "smithing", "carpenter": "carpentry", "cobbler": "leatherwork", "tanner": "leatherwork", "tailor": "tailoring", "weaver": "tailoring", "brewer": "brewing", "innkeeper": "cooking", "baker": "cooking", "healer": "alchemy", "mason": "pottery", "merchant": null }
+    },
+
+    "recycle": {
+        "_doc": "Unmaking a worn or unwanted piece: a made good of the listed stations returns `share` (+ skill x perLevel, to max) of the stuff of the recipe that made it, whole units, the rest lost to the break-up; the unit goes (the worst grade first). Food, drink and potions cannot be unmade.",
+        "stations": ["arms", "craft", "tan"],
+        "share": 0.45, "perLevel": 0.03, "max": 0.7, "hours": 0.5
+    },
+
+    "hands": {
+        "_doc": "Apprentices and journeymen: real townspeople taken on through the town's own dialogue (data/townJobs.json playerJobs kinds apprentice and journeyman, paid weekly from your purse into theirs). Each day one works the recipe you set from your store-room in that town, in a workshop you own there, and the piece goes back into the store-room. A hand's skill is on the person (person.craft) and grows with the work (and your teaching) to their cap. They spoil work and make spare pieces by their level.",
+        "kinds": ["apprentice", "journeyman"],
+        "start": { "apprentice": 0.6, "journeyman": 3.2 },
+        "cap": { "apprentice": 4, "journeyman": 7 },
+        "capPlayerPlus": 1.5,
+        "growth": 0.12,
+        "teach": { "gain": 0.2, "hours": 2 },
+        "fail": { "base": 0.12, "perLevel": 0.04, "perDifficulty": 0.05, "min": 0.04, "max": 0.7 },
+        "spare": 0.02,
+        "reach": 1
+    },
+
+    "inheritance": {
+        "_doc": "What an heir takes up of the late ruler's craft (CraftDepth.inherit, run from HeirArrival.arrive). Recipes: those set down in a book or found in a ruin are written and pass whole; a secret (learn fee at least secretFee) passes whole; the rest (a master's lessons, guild mysteries, tinkering) pass by halves (keepShare of them, picked by a stable hash of the heir and the recipe, no dice). Fittings stay only at stations where the heir still holds a workshop; the rest are stripped for goods (nothing returned: the heir sells the scrap). Tools in the pack keep their condition less toolRust (neglect in the chest) down to rustFloor (a tool already worse than that is left as it is).",
+        "keepShare": 0.5,
+        "writtenHow": ["book", "ruin"],
+        "secretFee": 150,
+        "toolRust": 12,
+        "rustFloor": 30
+    },
+
+    "orders": {
+        "_doc": "Orders from the town's people and its lords: a good of one you know, so many, at least a grade, by a day. Delivered, the commissioner pays the good's worth here x the grade's price x (1 + premium) out of the town's purse (a short town pays what it holds); a lord pays more and wants better. The goods go to the commissioner (to the town's stock where it keeps one). Quality work raises renown and the town's guild notices it. The board refreshes weekly, seeded by the world and the town.",
+        "refreshDays": 7,
+        "max": { "village": 2, "town": 4, "city": 6, "capital": 7 },
+        "deadline": [6, 20],
+        "qty": [1, 4],
+        "wealthy": { "chance": 0.3, "premium": 0.35, "minGrade": "fine", "label": "a lord's steward" },
+        "plain": { "premium": 0.15, "minGrade": "common", "label": "a townsman" },
+        "stations": ["arms", "craft", "tan", "cook", "brew", "smelt"],
+        "skipResults": ["cooked_meal", "cooked_meat", "cooked_fish", "potion", "elixir", "antidote"],
+        "renownPerOrder": 0.5,
+        "lateRenown": -0.5
+    }
+}

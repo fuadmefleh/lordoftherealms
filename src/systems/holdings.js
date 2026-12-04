@@ -290,6 +290,57 @@ export const Holdings = {
         return !!Holdings.find(player, world, q, r);
     },
 
+    /** The town's own purse (coin that pays its wages, buys its goods): null when it keeps none. */
+    purse(player, world, q, r) {
+        const ref = Holdings.find(player, world, q, r);
+        return ref ? Economy.townPurse(ref.settlement) : null;
+    },
+
+    /**
+     * Put coin from your purse into the holding's (you must be there): it
+     * pays the town's wages and buys its goods, and the people take heart.
+     * → { success, reason?, text }
+     */
+    deposit(player, world, q, r, amount) {
+        const ref = Holdings.find(player, world, q, r);
+        const g = Math.floor(_num(amount));
+        if (!ref) return { success: false, reason: 'You do not rule this place.' };
+        if (!Holdings._present(player, world, q, r)) return { success: false, reason: 'You must be at the holding to hand over coin.' };
+        if (!(g > 0)) return { success: false, reason: 'Nothing to put in.' };
+        if (_num(player.gold) < g) return { success: false, reason: 'Your purse is short.' };
+        player.gold -= g;
+        const paid = Economy.payTown(ref.settlement, g);
+        if (paid < g) player.gold += g - paid; // (a bartering town takes no coin)
+        if (paid > 0) {
+            const h = ref.settlement.holding;
+            if (h) h.unrest = _clamp(_num(h.unrest) - Math.min(5, paid / Math.max(50, _num(ref.settlement.population) * 2)), 0, 100);
+            Holdings._log(player, world, `You put ${paid}g into the purse of ${ref.settlement.name}.`);
+        }
+        return paid > 0 ? { success: true, text: `${paid}g goes into ${ref.settlement.name}'s purse.` } : { success: false, reason: `${ref.settlement.name} takes no coin; it trades in kind.` };
+    },
+
+    /**
+     * Take coin out of the holding's purse (you must be there): at most half
+     * of what it holds in one go, and the people grumble a little.
+     */
+    withdraw(player, world, q, r, amount) {
+        const ref = Holdings.find(player, world, q, r);
+        const g = Math.floor(_num(amount));
+        if (!ref) return { success: false, reason: 'You do not rule this place.' };
+        if (!Holdings._present(player, world, q, r)) return { success: false, reason: 'You must be at the holding to draw coin.' };
+        const have = Economy.townPurse(ref.settlement);
+        if (have == null || have < 1) return { success: false, reason: `${ref.settlement.name}'s purse is empty.` };
+        if (!(g > 0)) return { success: false, reason: 'Nothing to take.' };
+        const cap = Math.floor(have / 2);
+        if (g > cap) return { success: false, reason: `You may draw at most half of what it holds (${cap}g) at a time.` };
+        const got = Economy.drawTown(ref.settlement, g);
+        player.gold += got;
+        const h = ref.settlement.holding;
+        if (h) h.unrest = _clamp(_num(h.unrest) + 2, 0, 100);
+        Holdings._log(player, world, `You draw ${got}g from the purse of ${ref.settlement.name}.`);
+        return { success: true, text: `You draw ${got}g from ${ref.settlement.name}'s purse. The people grumble.` };
+    },
+
     /** Population tier index (0 = hamlet). */
     tierIndex(settlement) {
         const pop = _num(settlement && settlement.population);

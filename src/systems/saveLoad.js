@@ -105,6 +105,7 @@ import { EconomyIndex } from '../world/economyIndex.js';
 import { Fashions } from '../world/fashions.js';
 import { Patronage } from './patronage.js';
 import { MerchantCaravans } from './merchantCaravans.js';
+import { RoadTraffic } from './roadTraffic.js';
 import { KingdomNavy } from '../world/kingdomNavy.js';
 import { WorldUnit } from '../world/units.js';
 import { Terrain } from '../world/terrain.js';
@@ -442,6 +443,8 @@ export const SaveLoad = {
             // heralds (systems/merchantCaravans.js; the traders and road
             // wardens themselves are world units above)
             merchantTrade: MerchantCaravans.serialize(world),
+            // Ordinary road folk's counters (systems/roadTraffic.js; the travellers are world units above)
+            roadTraffic: RoadTraffic.serialize(world),
             // The markets' news abroad, true and planted (systems/priceNews.js)
             priceNews: PriceNews.serialize(world),
             // The courier houses (the player's among them), their stations, riders,
@@ -1347,6 +1350,7 @@ export const SaveLoad = {
         if (Array.isArray(saveData.units)) world.units = SaveLoad.restoreUnits(saveData.units);
         // The roads' trade record (older saves: a blank one; no traders on the road yet)
         MerchantCaravans.restore(saveData.merchantTrade, world);
+        RoadTraffic.restore(saveData.roadTraffic, world);
         // The markets' news abroad (older saves: none — the first is found on the next weekly look)
         PriceNews.restore(saveData.priceNews, world);
         // The courier houses (older saves: none — the first are founded on the next days)

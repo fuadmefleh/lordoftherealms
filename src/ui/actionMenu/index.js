@@ -116,6 +116,8 @@ import './livestock.js';
 import './furnishing.js';
 import './household.js';
 import './courierRiders.js';
+// Carters, peddlers and pilgrims met on the road (systems/roadTraffic.js)
+import './roadFolk.js';
 import './rivalHouses.js';
 import './cadetBranches.js';
 import './kinCrimes.js';

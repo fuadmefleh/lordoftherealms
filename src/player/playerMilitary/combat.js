@@ -1077,6 +1077,7 @@ Object.assign(PlayerMilitary, {
                     }
                     break;
                 case 'pilgrim_group':
+                case 'road_folk': // the carters, peddlers and families of the road (systems/roadTraffic.js)
                 case 'refugee':
                 case 'diplomatic_envoy':
                     // Preying on the defenceless or on envoys is dishonourable

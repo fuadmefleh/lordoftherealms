@@ -75,6 +75,7 @@ import './handBuilding.js';
 import './felling.js';
 import './mines.js';
 import './carts.js';
+import './wildRoads.js';
 import './streetSeasons.js';
 import './streetWeather.js';
 import './ice.js';

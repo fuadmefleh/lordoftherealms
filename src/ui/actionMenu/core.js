@@ -392,7 +392,7 @@ Object.assign(ActionMenu, {
             // (these used to fall through to General, swelling it to half the list)
             arms_armour: 'military', army_command: 'military', household_guard: 'military', outlaw_lair: 'military', sea_rovers: 'military',
             hire_sailors: 'commerce', trading_company: 'commerce', underwriter: 'commerce', bourse: 'commerce',
-            mint: 'commerce', estates: 'commerce', putting_out: 'commerce', meet_trader: 'commerce',
+            mint: 'commerce', estates: 'commerce', putting_out: 'commerce', meet_trader: 'commerce', meet_roadfolk: 'commerce',
             treasury: 'social', meet_courier: 'social',
             public_works: 'building', terraform: 'building', great_works: 'building',
             chart_tile: 'cartography',
@@ -934,7 +934,7 @@ Object.assign(ActionMenu, {
         rivals_here: 0, hall_of_heroes: 0,
 
         // Outlaw lairs (the panel is free; each deed inside pays its own AP)
-        meet_trader: 0, meet_courier: 0,
+        meet_trader: 0, meet_courier: 0, meet_roadfolk: 0,
         // Lodgings (rooms and services are paid in gold, not time)
         lodging: 0, manage_lodging: 0, town_lots: 0, graveyards: 0, town_crimes: 0, town_sickness: 0, town_school: 0, manage_temple: 0, great_works: 0, livestock_market: 0, my_herds: 0, furniture_maker: 0, my_household: 0,
         outlaw_lair: 0, lair_scout: 3, lair_assault: 8, lair_strike: 4, lair_parley: 1,
@@ -1261,6 +1261,9 @@ Object.assign(ActionMenu, {
                 break;
             case 'meet_courier':
                 ActionMenu.showRider(game, unitId);
+                break;
+            case 'meet_roadfolk':
+                ActionMenu.showRoadFolk(game, unitId);
                 break;
             case 'meet_rival_house':
                 ActionMenu.showRivalHead(game, unitId);

@@ -1,0 +1,70 @@
+{
+    "_comment": "Ordinary road traffic (systems/roadTraffic.js): the carters, peddlers, drovers, pilgrims, harvest hands, moving families, gentry and messengers who make a road look lived in. Every one is drawn out of a real origin town (its people: UnitCrews.draw; its purse for the road money; its market for the goods) and goes home or settles at the destination, so nothing arrives from nowhere. cap: concurrent travellers (perSettlement x settlements, clamped). spawn: attempts a day, how many attempts a day may succeed, the range in hexes between origin and destination, the most of one town's people out at once, the days a journey may last before the party gives up. road: how a route's road share (and quality: stone roads draw more than dirt) scales the odds of anyone setting out on it; `bare` is a kind's floor on a roadless way. season: traffic by season. townWeight: how often a town of that size sends / receives travellers. kinds: weight (against the others), people (min,max), speed (hexes a day; the road's own pace is applied), purse (road money per head drawn from the origin and sent home), goods (a trade kind loads what the origin has to spare and the destination lacks: maxQty / maxValue per trip; the destination pays the origin on arrival), spend (share of the purse left in the destination's purse: alms, lodging), wage (coin per head the destination pays hands it takes on), settle (the people stay: a family moving house), bare, season (kind's own seasonal multiplier), toWeight (destination weights by town type). danger: how a raider or beast beside the road treats them. warmFraction: the share of the cap put on the road the first day (already mid-journey).",
+    "cap": { "perSettlement": 1.3, "min": 10, "max": 110 },
+    "spawn": { "attempts": 14, "perDay": 4, "minDist": 3, "maxDist": 26, "perOrigin": 3, "maxDays": 90, "minSurplus": 2 },
+    "road": { "quality": { "dirt_road": 1, "stone_road": 1.7, "bridge": 1.2, "highway": 2 }, "bare": 0.12, "qualityCap": 1.8 },
+    "season": { "Spring": 1.0, "Summer": 1.25, "Autumn": 1.2, "Winter": 0.4 },
+    "townWeight": { "village": 0.5, "town": 1, "city": 1.8, "capital": 2.4 },
+    "danger": { "range": 1, "chance": 0.3, "patrolRange": 2, "patrolCut": 0.3 },
+    "warmFraction": 0.6,
+    "kinds": {
+        "carter": {
+            "name": "{good} Cart", "glyph": "wagon", "metal": "merchant", "weight": 30,
+            "people": [2, 4], "speed": 3, "purse": [4, 8], "bare": 0.08,
+            "goods": ["grain", "flour", "bread", "fish", "meat", "cheese", "beer", "wine", "firewood", "wood", "stone", "wool", "textiles", "flax", "linen", "clothes", "hide", "leather", "salt", "iron", "tools", "pottery", "barrel", "planks", "candles", "coal", "cabbage", "apples", "onions", "honey", "butter"],
+            "load": { "maxQty": 24, "maxValue": 420 },
+            "toWeight": { "village": 0.7, "town": 1, "city": 1.4, "capital": 1.2 },
+            "talk": "Hauling {good} out of {from} for {to}. The road's been {road}."
+        },
+        "peddler": {
+            "name": "Peddler", "glyph": "sack", "metal": "common", "weight": 22,
+            "people": [1, 1], "speed": 2, "purse": [3, 9], "bare": 0.5,
+            "goods": ["textiles", "tools", "pottery", "candles", "soap", "rope", "salt", "ink", "parchment", "herbs", "honey", "boots", "glassware", "spices"],
+            "load": { "maxQty": 6, "maxValue": 90 },
+            "toWeight": { "village": 1.6, "town": 1, "city": 0.8, "capital": 0.6 },
+            "talk": "Pins, pots and {good}, friend, all the way from {from}. {to} next, if my feet hold."
+        },
+        "drover": {
+            "name": "Drover & Beasts", "glyph": "cow", "metal": "common", "weight": 9,
+            "people": [2, 3], "speed": 2, "purse": [4, 8], "bare": 0.4,
+            "goods": ["horses", "meat", "wool"],
+            "load": { "maxQty": 8, "maxValue": 520 },
+            "toWeight": { "village": 0.6, "town": 1.2, "city": 1.5, "capital": 1.2 },
+            "talk": "Driving {good} from {from} to the market at {to}. Keep clear of the beasts, traveller."
+        },
+        "pilgrim": {
+            "name": "Pilgrims", "glyph": "chalice", "metal": "common", "weight": 14,
+            "people": [2, 6], "speed": 2, "purse": [2, 5], "bare": 0.55, "spend": 0.6,
+            "toWeight": { "village": 0.2, "town": 0.8, "city": 2, "capital": 2.2 },
+            "holyBonus": 3,
+            "season": { "Spring": 1.4, "Summer": 1.2, "Autumn": 0.8, "Winter": 0.3 },
+            "talk": "We walk to {to} to pray and give thanks. Alms for the road, traveller?"
+        },
+        "labourers": {
+            "name": "Harvest Hands", "glyph": "wheat", "metal": "common", "weight": 12,
+            "people": [3, 7], "speed": 2, "purse": [1, 3], "bare": 0.6, "wage": 3,
+            "toWeight": { "village": 1.4, "town": 1, "city": 0.5, "capital": 0.4 },
+            "season": { "Spring": 1.0, "Summer": 1.2, "Autumn": 1.8, "Winter": 0.15 },
+            "talk": "Work's said to be going at {to}. We'll be back in {from} with pay in our pockets, God willing."
+        },
+        "family": {
+            "name": "Travelling Family", "glyph": "boot", "metal": "settler", "weight": 6,
+            "people": [2, 5], "speed": 2, "purse": [3, 10], "bare": 0.6, "settle": true,
+            "toWeight": { "village": 0.7, "town": 1.3, "city": 1.1, "capital": 0.9 },
+            "season": { "Spring": 1.6, "Summer": 1.1, "Autumn": 0.7, "Winter": 0.1 },
+            "talk": "Leaving {from} for good. They say there is room and work in {to}."
+        },
+        "gentry": {
+            "name": "Gentry Party", "glyph": "banner", "metal": "royal", "weight": 5,
+            "people": [4, 8], "speed": 3, "purse": [12, 30], "bare": 0.25, "spend": 0.55,
+            "toWeight": { "village": 0.1, "town": 0.7, "city": 2, "capital": 2.6 },
+            "talk": "My lady is bound for {to}; kindly clear the way."
+        },
+        "messenger": {
+            "name": "Messenger", "glyph": "horseshoe", "metal": "merchant", "weight": 6,
+            "people": [1, 1], "speed": 6, "purse": [0, 0], "bare": 0.5,
+            "toWeight": { "village": 0.3, "town": 1, "city": 1.6, "capital": 2.2 },
+            "talk": "Word for {to}, from {from}. Can't stop, friend."
+        }
+    }
+}

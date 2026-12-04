@@ -474,6 +474,8 @@ Object.assign(InnerMap, {
      */
     updateNPCs(deltaTime) {
         if (!this.active) return;
+        // The road's wayfarers: new arrivals by the hour, the drovers' flocks (world/innerMap/wildRoads.js)
+        if (this._rf && !this._insideBuilding && this._rfUpdate) this._rfUpdate(deltaTime);
         // Gates townsfolk opened to pass, shut behind them once the gateway is clear (world/innerMap/gates.js)
         if (!this._insideBuilding && this._closeGatesBehind) this._closeGatesBehind();
         // Stalls kept, services held, the tavern full — people come in to an empty room (world/innerMap/townScenes.js)
@@ -534,6 +536,8 @@ Object.assign(InnerMap, {
                 case 'idle':
                     npc.idleTimer -= deltaTime;
                     if (npc.idleTimer <= 0) {
+                        // A wayfarer stopped for a word goes on along the road (world/innerMap/wildRoads.js)
+                        if (npc._way && npc._way.full && this._wayResume && this._wayResume(npc)) break;
                         // Pick a new destination
                         this._npcPickDestination(npc);
                     }

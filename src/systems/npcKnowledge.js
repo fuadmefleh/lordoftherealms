@@ -481,11 +481,14 @@ export const NpcKnowledge = {
     /** Who an NPC is on the road: the keeper of the house they're in, a traveller, or someone else. */
     _roadRole(npc, opts) {
         if (opts.isKeeper) return 'keeper';
-        return npc && npc.type === 'traveler' ? 'traveler' : 'other';
+        // (those walking the road: world/innerMap/wildRoads.js, whose ends they know)
+        return npc && (npc.type === 'traveler' || (npc._way && npc._way.to)) ? 'traveler' : 'other';
     },
 
     /** A greeting fit for the open road (or null in town). */
     roadGreeting(world, npc, opts = {}) {
+        // A wayfarer on the road greets as their way is (data/roadFolk.json lines, said with their ends and goods)
+        if (npc && npc._way && npc._way.line) return npc._way.line;
         const G = _obj(NpcKnowledge.roadConfig().greet);
         if (!G) return null;
         const role = NpcKnowledge._roadRole(npc, opts);
@@ -540,7 +543,10 @@ export const NpcKnowledge = {
             const T = _obj(R.traveler) || {};
             // Which way they walk: a hash of who they are
             const flip = _h(`${seed}|way`) % 2 === 1 && B;
-            const from = flip ? B : A, to = flip ? A : (B || null);
+            let from = flip ? B : A, to = flip ? A : (B || null);
+            // (one walking the road tells their own journey: where they set out and where they are bound)
+            const way = npc && npc._way;
+            if (way && way.to) { from = { ...(from || A), name: way.from || (from || A).name }; to = { ...(to || A), name: way.to }; }
             if (to && T.journey) {
                 parts.push(_fill(pick(T.journey, 'journey'), { ...vars, from: from.name, to: to.name, daysTo: _cap(NpcKnowledge.roadDays(to.days)), daysFrom: NpcKnowledge.roadDays(from.days) }));
             } else if (T.nowhere) parts.push(pick(T.nowhere, 'nowhere'));

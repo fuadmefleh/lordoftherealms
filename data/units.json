@@ -239,8 +239,8 @@
             "relics": "luxuries", "scriptures": "book", "incense": "herbs", "holy_water": null, "poison": "rare_herbs",
             "stolen_goods": "luxuries", "forged_documents": "parchment", "royal_seal": null, "treaty": "parchment"
         },
-        "homeOnArrival": ["caravan", "ship", "trade_caravan", "trade_ship", "diplomatic_envoy", "lord_party", "road_patrol"],
-        "fallenTypes": ["raider", "pirate", "mercenary_band", "smuggler", "war_fleet", "patrol", "road_patrol"],
+        "homeOnArrival": ["caravan", "ship", "trade_caravan", "trade_ship", "diplomatic_envoy", "lord_party", "road_patrol", "road_folk"],
+        "fallenTypes": ["raider", "pirate", "mercenary_band", "smuggler", "war_fleet", "patrol", "road_patrol", "road_folk"],
         "poorPool": 3
     }
 }

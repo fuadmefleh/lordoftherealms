@@ -25,6 +25,7 @@ import { MaimMarks } from '../../systems/maimMarks.js';
 import { Interrogation } from '../../systems/interrogation.js';
 import { OutlawLairs } from '../../systems/outlawLairs.js';
 import { MerchantCaravans } from '../../systems/merchantCaravans.js';
+import { RoadTraffic } from '../../systems/roadTraffic.js';
 import { TempleKeeping } from '../templeKeeping.js';
 import { CourierRiders } from '../../systems/courierRiders.js';
 import { Hospitality } from '../../systems/hospitality.js';
@@ -726,6 +727,17 @@ export function addWildernessActions(actions, player, tile, world) {
             icon: trader.icon || '🐫',
             description: `${(trader.house && trader.house.name) || 'Merchants'} bound for ${trader.toName}: trade, hire on as escort, or rob it`,
             unitId: trader.id,
+        });
+    }
+
+    // Carters, peddlers, pilgrims and other ordinary folk on the road (systems/roadTraffic.js)
+    for (const folk of RoadTraffic.meetable(player, world)) {
+        actions.push({
+            type: 'meet_roadfolk',
+            label: `Hail the ${folk.name}`,
+            icon: folk.icon || '🚶',
+            description: `${RoadTraffic.describe(folk)}: pass the time of day, buy from their pack, or rob them`,
+            unitId: folk.id,
         });
     }
 

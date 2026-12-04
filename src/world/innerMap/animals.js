@@ -755,6 +755,7 @@ Object.assign(InnerMap, {
                 continue;
             }
             if (a.hunted) continue; // a hunt moves it (ui/mapTasks/wildTasks.js)
+            if (a.roadHerd != null) continue; // a drover's flock follows his trail (world/innerMap/wildRoads.js)
             if (a.cool > 0) a.cool = Math.max(0, a.cool - dt);
             const running = a.state === 'flee';
             a.animT += dt * (a.next ? 1 : 0);

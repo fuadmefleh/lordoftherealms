@@ -196,6 +196,8 @@ export const InnerMapCarts = {
         if (InnerMap.tiles !== this._tiles) this._newMap(game);
         if (!Carts.on()) return;
         this._clock += dt;
+        // Carts of the road's wayfarers, asked for by world/innerMap/wildRoads.js
+        if (InnerMap._rfCartQueue && InnerMap._rfCartQueue.length) this._roadCarts(game);
         // (the hauled cart first: whoever lies on it is laid where it now stands)
         if (this.pushing) this._haul(game);
         const carts = InnerMap.streetCarts();
@@ -419,6 +421,7 @@ export const InnerMapCarts = {
         if (c.job === 'plague') return this._plagueArrived(c, game, gaveUp);
         if (c.job === 'caravan') return this._caravanArrived(c, game, gaveUp);
         if (c.job === 'convoy') return this._convoyArrived(c, game, gaveUp);
+        if (c.job === 'transit') return this._transitArrived(c);
         this._freeDriver(c);
         c.parked = true;
         InnerMap._cartsChanged();
@@ -838,6 +841,59 @@ export const InnerMapCarts = {
         }
         if (c.phase === 'unload') return;
         // Out by the way it came in, and on down the road
+        const d = c.driver;
+        this._freeDriver(c);
+        if (d) d.state = 'gone';
+        this._remove(c);
+    },
+
+    // ──────────── THE ROAD'S CARTS ────────────
+
+    /** Carts the road's wayfarers push or drive (world/innerMap/wildRoads.js _rfQueueCart): each put on the road behind its driver. */
+    _roadCarts(game) {
+        const queue = InnerMap._rfCartQueue;
+        InnerMap._rfCartQueue = [];
+        for (const o of queue) {
+            if (o.tiles !== InnerMap.tiles || !o.npc || o.npc.state === 'gone') continue;
+            if (!this.startTransit(o)) {
+                // (no room for the cart: the wayfarer goes on foot)
+                const n = o.npc;
+                n._way.cart = null;
+                n._way.full = o.path;
+                n.state = 'idle';
+                n.idleTimer = 0;
+            }
+        }
+    },
+
+    /**
+     * A cart rolling along a path of cells to its end, then gone (no one's: a wayfarer's, passing through).
+     * o: { npc (the driver, on the path at index idx), kind, path: [{q, r}], idx }
+     */
+    startTransit(o) {
+        const d = o.npc;
+        const body = Math.max(1, Carts.length({ kind: o.kind }));
+        const idx = Math.max(body, o.idx);
+        if (!d || !o.path || o.path.length <= idx + 1 || !Carts.on()) return null;
+        const behind = [];
+        for (let k = 1; k <= body; k++) behind.push({ q: o.path[idx - k].q, r: o.path[idx - k].r });
+        const lead = o.path[idx];
+        d.q = d.prevQ = d.targetQ = lead.q;
+        d.r = d.prevR = d.targetR = lead.r;
+        const facing = Carts.facingOf(behind[0], lead);
+        const c = this._add(o.kind, behind, { owner: 'road', facing, job: 'transit', variant: 'loaded' });
+        this._takeHandles(c, d, 'On the road');
+        // (a carter is not a man at a task: no icon over him)
+        d.activity = null;
+        d.facing = facing;
+        c.path = o.path.slice(idx + 1).map(p => ({ q: p.q, r: p.r }));
+        c.pi = 0;
+        c.dest = { q: o.path[o.path.length - 1].q, r: o.path[o.path.length - 1].r };
+        return c;
+    },
+
+    /** The end of the road (the map's edge): the cart and its driver are gone down it. */
+    _transitArrived(c) {
         const d = c.driver;
         this._freeDriver(c);
         if (d) d.state = 'gone';

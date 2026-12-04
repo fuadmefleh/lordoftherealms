@@ -641,6 +641,10 @@ Object.assign(InnerMap, {
             }
         }
 
+        // --- The world's road across an open hex (world/innerMap/wildRoads.js; hash-placed: draws nothing from rng),
+        // before the grass, so the grass meets its edges, and before the water, so a river is bridged where it crosses ---
+        if (!worldTile.settlement && this._layWildRoad) this._layWildRoad(tiles, worldTile, worldQ, worldR, game && game.world);
+
         // Paint a second grass layer using saved 9-tile brushes (fallback: grass fill overlays).
         // Road tiles (isRoad) are excluded from the mask so the brush auto-tiles
         // smooth edges around dirt paths.
@@ -946,6 +950,8 @@ Object.assign(InnerMap, {
                 if (!tile.subTerrain.passable) continue;
                 // (nor on the shallows at the water's edge, a ford or a bridge)
                 if (tile._wet) continue;
+                // (no tree or rock stands in the road)
+                if (tile._wildRoad) continue;
                 // No wild trees inside a town; fewer the nearer you come to one (world/townPlanner.js)
                 if (tile._townCore || tile._townCleared) continue;
                 if (tile._townFade != null && rng() > Math.pow(tile._townFade, 1.6)) continue;

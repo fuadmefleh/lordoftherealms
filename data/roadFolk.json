@@ -1,0 +1,77 @@
+{
+    "_doc": "Road traffic on the inner map (world/roadFolk.js plans it; world/innerMap/wildRoads.js lays the road on an open hex and walks the wayfarers along it; ui/innerMapRoadFolk.js gives the carts and their draught). An open hex the world's road runs through (tile.hasRoad, its roadLinks the ways out) carries that road across its map: a dirt road from each linked side's gate to a hub near the middle. Wayfarers walk it, both ways, and leave by a gate. Nothing here is saved: who is on the road on a given day is a hash of the world seed, the hex and the day. Distances are map tiles; times are real seconds on the map or hours of the game's day.",
+    "enabled": true,
+    "_lay": "The road's width in tiles by its tier (track, road, highway: world/transport.js); hubJitter: how far off the middle the junction may lie; wiggle: how far the road may wander from the straight line between gate and hub; gateMargin: how far in from a corner a gate falls; townMargin: the same on the side of a town, whose own high street hits the edge near the middle.",
+    "lay": {
+        "width": { "track": 1, "road": 2, "highway": 3 },
+        "hubJitter": 8, "wiggle": 6, "cycles": [0.7, 1.7], "gateMargin": 14, "townMargin": 4
+    },
+    "_density": "How many wayfarers are on the map at once at the busiest hour: the road's tier, x nearTown on a hex beside a town and x townGate on the streets of a town itself (those at its gates), then x hours (a share of the day: [from, to, factor]), x weather, x season. Fractions are a chance of one more. cap: the most at once. A road with a single way out (it ends in this hex) carries none.",
+    "density": {
+        "tier": { "track": 1.6, "road": 3.4, "highway": 5.6 },
+        "nearTown": 1.45, "townGate": 0.9, "cap": 9, "townCap": 4,
+        "hours": [[0, 4, 0.05], [4, 6, 0.3], [6, 8, 0.85], [8, 17, 1], [17, 19, 0.75], [19, 21, 0.3], [21, 24, 0.08]],
+        "weather": { "rain": 0.55, "storm": 0.12, "snow": 0.5, "blizzard": 0.1, "fog": 0.7, "heatwave": 0.7, "cloudy": 0.95 },
+        "season": { "spring": 1, "summer": 1.15, "autumn": 1.05, "winter": 0.65 }
+    },
+    "_spawn": "initialFromPlayer: those already on the road when the map is entered stand at least this far (tiles) from the player; minFromPlayer: a newcomer comes in by a gate at least this far from the player (so no one pops into view); everySecs: the gap between one coming in and the next, [lo, hi]; townEverySecs: the same at a town's gates.",
+    "spawn": { "initialFromPlayer": 18, "minFromPlayer": 24, "everySecs": [4, 11], "townEverySecs": [14, 34], "maxCarts": 3, "maxAnimals": 10 },
+    "_kinds": "Each way of travelling: weight (chance among the rest), type (the NPC kind that is drawn and talked to), minTier / maxTier, hours (the hours of the day it is out, else any), nearTown (only on a hex beside a town, or a town's gates), speed [lo, hi] (the NPC walk speed: 0.5 is a tile a second), genders, title (what the map calls them, {from} {to} the towns at either end), cart (a kind of data/carts.json), animals (a species of data/animals.json and how many walk with them), party (how many more walk with them, and of what type), goods (what they carry, flavour only: a hash picks one, and they only talk of it, never part with it), lines (what they say first: {from} {to} {goods}).",
+    "kinds": {
+        "walker": {
+            "weight": 6, "type": "traveler", "speed": [0.46, 0.6], "title": "traveller bound for {to}",
+            "lines": ["Good day. Bound for {to}, and my feet ache already.", "Road's dry enough. {to} by dark, if my knees hold.", "From {from}, and glad to be out of it. Mind how you go."]
+        },
+        "pedlar": {
+            "weight": 3, "type": "traveler", "speed": [0.42, 0.52], "title": "pedlar from {from}",
+            "goods": ["ribbon and needles", "pots and pans", "salt and spice", "ballads and almanacs", "knives and whetstones", "lace and buttons"],
+            "lines": ["{goods}, friend! Fresh from {from}. Take a look, no harm in looking.", "A pedlar's life, eh? {goods}, and every road a market.", "Bound for {to} with a pack of {goods}. Best prices on the road!"]
+        },
+        "pilgrim": {
+            "weight": 1.6, "type": "traveler", "speed": [0.4, 0.5], "title": "pilgrim bound for {to}", "hours": [5, 19],
+            "lines": ["Peace be with you. I walk to {to}, to give thanks.", "A vow, friend. I take it on foot, as I swore.", "God keep you on the road. I'm for {to} and a candle."]
+        },
+        "farmfolk": {
+            "weight": 4, "type": "farmer", "speed": [0.42, 0.55], "title": "farm hand from {from}", "nearTown": true, "hours": [5, 18],
+            "goods": ["eggs", "a basket of turnips", "cheeses", "a sack of meal", "apples", "onions and leeks", "a brace of hens"],
+            "lines": ["Off to {to} market with {goods}. Not much, but it's honest.", "Morning. {goods}, and the price better be right at {to}.", "Mind the basket. {goods} for {to}."]
+        },
+        "carter": {
+            "weight": 3, "type": "merchant", "speed": [0.46, 0.56], "title": "carter of {from}", "cart": "handcart", "hours": [5, 18],
+            "goods": ["sacks of meal", "barrels", "cut timber", "hides", "wool bales", "firewood", "pots and tools"],
+            "lines": ["Mind the cart! {goods} for {to}, and the wheel squeals all the way.", "{goods} out of {from}. Heavy, this lot.", "Make way, if you would. {to} before dark, I hope."]
+        },
+        "horsecart": {
+            "weight": 1.8, "type": "merchant", "speed": [0.5, 0.62], "title": "carrier of {from}", "cart": "horsecart", "minTier": "road", "hours": [5, 18],
+            "goods": ["grain", "salt fish", "barrels of ale", "cloth", "iron bars", "cheeses"],
+            "lines": ["{goods} for {to}. The mare knows the way better than I do.", "Steady, girl. Good day to you. {goods}, out of {from}.", "A carrier's work is never done. {to} by dusk."]
+        },
+        "wagon": {
+            "weight": 1.1, "type": "merchant", "speed": [0.5, 0.58], "title": "wagoner of {from}", "cart": "wagon", "minTier": "road", "hours": [5, 17],
+            "goods": ["bolts of cloth", "barrels of wine", "bales of wool", "grain sacks", "salt", "ironware"],
+            "lines": ["{goods} for {to}. Don't stand in front of the horse.", "A merchant's wagon, aye. {from} to {to}, three times this season.", "Road tolls and bad axles. {goods}, and a long way yet."]
+        },
+        "drover": {
+            "weight": 1.6, "type": "farmer", "speed": [0.34, 0.42], "title": "drover from {from}", "animals": { "species": ["sheep", "sheep", "highland_cow"], "count": [3, 5] }, "hours": [5, 18],
+            "lines": ["Easy, easy! Sheep to {to}, and not a one to stray.", "Drover out of {from}. The flock is slow but sure.", "Stand aside, they spook easy. Bound for {to} market."]
+        },
+        "courier": {
+            "weight": 1.2, "type": "traveler", "speed": [0.78, 0.95], "title": "courier bound for {to}", "hours": [5, 20],
+            "lines": ["Can't stop, I've letters for {to}.", "Dispatch for {to}. Make way, if you please!", "A message from {from}. Good day, and goodbye."]
+        },
+        "patrol": {
+            "weight": 1.1, "type": "guard", "speed": [0.44, 0.5], "title": "road warden", "minTier": "road", "party": { "type": "guard", "count": [1, 2] }, "hours": [6, 20],
+            "lines": ["Keep to the road and you'll come to no harm. We watch it for {from} and {to}.", "Wardens of the road. Report any trouble, friend.", "Quiet today. The way's been safe, as far as we've walked."]
+        },
+        "noble": {
+            "weight": 0.5, "type": "noble", "speed": [0.4, 0.46], "title": "lord's party bound for {to}", "minTier": "road", "party": { "type": "guard", "count": [1, 2] }, "hours": [7, 18],
+            "lines": ["Stand aside. My lord rides, as you can see, to {to}.", "Make way for the household, good fellow.", "We are expected in {to}. Do not delay us."]
+        }
+    },
+    "_tiers": "Which tiers a road may be, and in what order (a kind's minTier / maxTier read this).",
+    "tierOrder": ["track", "road", "highway"],
+    "_town": "A town's gates: wayfarers coming in off the roads (they are townsfolk's travellers on arrival: the town's own travellers take them from there) and carts rolling through. gateCells: the town's road cells on the map's edge, the gates of its roads out.",
+    "town": { "arrivalKinds": ["walker", "pedlar", "pilgrim", "farmfolk", "courier", "carter", "horsecart", "drover"], "visitsLeft": [1, 3] },
+    "_say": "What they call out to the player in passing (once each, only near).",
+    "passing": ["Good day.", "Fair weather for walking.", "God keep you.", "Mind the road.", "Morning to you."]
+}

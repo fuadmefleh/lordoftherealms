@@ -35,6 +35,10 @@ const topLevel = [
     'finance',
     'markets',
     'merchantCaravans',
+    // Ordinary folk on the roads: carters, peddlers, drovers, pilgrims, hands, families (systems/roadTraffic.js)
+    'roadTraffic',
+    // Road traffic on the inner map: the road laid across an open hex and the wayfarers on it (world/roadFolk.js, world/innerMap/wildRoads.js)
+    'roadFolk',
     'merchantPrince',
     'labour',
     // How the poor of each town get by, and how many its houses hold (systems/townPoor.js, world/townHousing.js)

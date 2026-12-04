@@ -145,6 +145,7 @@ import { Patronage } from '../../systems/patronage.js';
 import { OutlawLairs } from '../../systems/outlawLairs.js';
 import { Gangs } from '../../systems/gangs.js';
 import { MerchantCaravans } from '../../systems/merchantCaravans.js';
+import { RoadTraffic } from '../../systems/roadTraffic.js';
 import { Finance } from '../../systems/finance.js';
 import { MarketFairs } from '../../systems/marketFairs.js';
 import { MerchantPrince } from '../../systems/merchantPrince.js';
@@ -761,6 +762,8 @@ function _endDay(game) {
     mark(game, 'Annals.processDay');
     game.caravanDay = MerchantCaravans.processDay(world, player);
     mark(game, 'MerchantCaravans.processDay');
+    RoadTraffic.processDay(world, player);
+    mark(game, 'RoadTraffic.processDay');
     game.fairDay = MarketFairs.processDay(world, player);
     mark(game, 'MarketFairs.processDay');
     game.harvestDay = Harvests.processDay(world, player);

@@ -131,6 +131,7 @@ import { LlmProse } from '../../systems/llmProse.js';
 import { Patronage } from '../../systems/patronage.js';
 import { OutlawLairs } from '../../systems/outlawLairs.js';
 import { MerchantCaravans } from '../../systems/merchantCaravans.js';
+import { RoadTraffic } from '../../systems/roadTraffic.js';
 import { Finance } from '../../systems/finance.js';
 import { Fiscal } from '../../systems/fiscal.js';
 import { MarketFairs } from '../../systems/marketFairs.js';
@@ -1358,6 +1359,8 @@ export function endDay() {
             // escorts, road wardens; cargo lands on arrival (systems/merchantCaravans.js)
             const caravanDay = MerchantCaravans.processDay(this.world, this.player);
             for (const n of caravanDay.notices) this.ui.showNotification(`${n.icon} ${n.title}`, n.text, n.type);
+            // The carters, peddlers, pilgrims and families on the roads (systems/roadTraffic.js)
+            RoadTraffic.processDay(this.world, this.player);
 
             yield;
             // Fairs open and close, and the week's market news goes to the heralds (systems/marketFairs.js)

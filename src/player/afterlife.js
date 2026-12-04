@@ -97,6 +97,7 @@ import { Stewards } from '../systems/stewards.js';
 import { Patronage } from '../systems/patronage.js';
 import { Heralds } from '../systems/heralds.js';
 import { MerchantCaravans } from '../systems/merchantCaravans.js';
+import { RoadTraffic } from '../systems/roadTraffic.js';
 import { MarketFairs } from '../systems/marketFairs.js';
 import { Harvests } from '../world/harvests.js';
 import { Engrossing } from '../systems/engrossing.js';
@@ -258,6 +259,8 @@ const WORLD_DAY = [
     { sys: 'Patronage', run: (w) => Patronage.processDay(w, null) },
     { sys: 'Heralds', run: (w) => Heralds.processDay(w, null) }, // waits (player-held)
     { sys: 'MerchantCaravans', run: (w) => MerchantCaravans.processDay(w, null) },
+    // The carters, peddlers, pilgrims and families on the roads (systems/roadTraffic.js)
+    { sys: 'RoadTraffic', run: (w) => RoadTraffic.processDay(w, null) },
     { sys: 'MarketFairs', run: (w) => MarketFairs.processDay(w, null) },
     { sys: 'Harvests', run: (w) => Harvests.processDay(w, null) },
     { sys: 'Engrossing', run: (w) => Engrossing.processDay(w, null) },

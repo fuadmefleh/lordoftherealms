@@ -606,3 +606,29 @@ describe('Manage Holding panel', () => {
         expect(notes.every(n => n.kind === 'success')).toBe(true);
     });
 });
+
+describe("The holding's purse", () => {
+    it('you can put coin in and draw some out, at the holding, and the coin only moves', () => {
+        const world = makeWorld();
+        const player = makePlayer(world);
+        const s = own(player, world, 5, 5);
+        const before = player.gold + Economy.townPurse(s);
+        expect(Holdings.deposit(player, world, 5, 5, 500).success).toBe(true);
+        expect(Holdings.purse(player, world, 5, 5)).toBeGreaterThanOrEqual(500);
+        const cap = Math.floor(Economy.townPurse(s) / 2);
+        expect(Holdings.withdraw(player, world, 5, 5, cap + 1).success).toBe(false);
+        expect(Holdings.withdraw(player, world, 5, 5, cap).success).toBe(true);
+        expect(Math.round(player.gold + Economy.townPurse(s))).toBe(Math.round(before));
+    });
+
+    it('needs you there, and the money', () => {
+        const world = makeWorld();
+        const player = makePlayer(world, { gold: 50 });
+        own(player, world, 5, 5);
+        expect(Holdings.deposit(player, world, 5, 5, 500).success).toBe(false);
+        player.gold = 5000;
+        player.q = 12; player.r = 12;
+        expect(Holdings.deposit(player, world, 5, 5, 100).success).toBe(false);
+        expect(Holdings.withdraw(player, world, 5, 5, 10).success).toBe(false);
+    });
+});

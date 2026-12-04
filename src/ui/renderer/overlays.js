@@ -38,6 +38,8 @@ const TOKEN_METALS = {
 
 function unitMetal(unit) {
     if (WorldUnit.isHostile(unit)) return TOKEN_METALS.hostile;
+    // (ordinary road folk name their own: systems/roadTraffic.js)
+    if (unit.metal && TOKEN_METALS[unit.metal]) return TOKEN_METALS[unit.metal];
     switch (unit.type) {
         case 'caravan': case 'trade_caravan': case 'ship': case 'trade_ship': case 'courier_rider': return TOKEN_METALS.merchant;
         case 'lord_party': return TOKEN_METALS.royal;
@@ -1005,8 +1007,9 @@ Object.assign(Renderer.prototype, {
      * tokens smoulder, a caravan you guard wears a gold halo.
      */
     renderUnitToken(ctx, unit, x, y, renderSize) {
-        const glyph = UNIT_GLYPHS[unit.type];
-        const r = Math.max(9, renderSize * 0.34);
+        const glyph = unit.glyph || UNIT_GLYPHS[unit.type];
+        // (the carters, peddlers and pilgrims of the road, systems/roadTraffic.js: a smaller token than the realm's own parties)
+        const r = unit.ambient ? Math.max(7, renderSize * 0.25) : Math.max(9, renderSize * 0.34);
         const metal = unitMetal(unit);
         const hostile = metal === TOKEN_METALS.hostile;
         const phase = (unit.q * 7 + unit.r * 13) % 10;
@@ -1061,7 +1064,8 @@ Object.assign(Renderer.prototype, {
             // FOW: only show units on tiles the player can currently see
             const unitTile = this.world.getTile(unit.q, unit.r);
             // (your own house's riders and your letters' riders report in: shown through the fog — systems/courierRiders.js)
-            if (!unitTile || (!unitTile.visible && !(unit.type === 'courier_rider' && (unit.own || unit.mine)))) continue;
+            // (ordinary road folk walk roads you have seen: shown there out of sight too, dimmed — public traffic, not intelligence)
+            if (!unitTile || (!unitTile.visible && !(unit.type === 'courier_rider' && (unit.own || unit.mine)) && !(unit.ambient && unitTile.explored))) continue;
 
             const pos = this.getHexPixelPos(unit.q, unit.r);
             const screen = this.camera.worldToScreen(pos.x, pos.y);
@@ -1071,10 +1075,13 @@ Object.assign(Renderer.prototype, {
             if (screen.x < -100 || screen.x > this.canvas.width + 100) continue;
             if (screen.y < -100 || screen.y > this.canvas.height + 100) continue;
 
+            const dim = unit.ambient && !unitTile.visible;
+            if (dim) { ctx.save(); ctx.globalAlpha = 0.55; }
             this.renderUnitToken(ctx, unit, screen.x, screen.y, renderSize);
+            if (dim) ctx.restore();
 
-            // Unit name label
-            if (this.camera.zoom > 0.4) {
+            // Unit name label (the road's ordinary folk only when zoomed in: a label on every cart would bury the map)
+            if (this.camera.zoom > (unit.ambient ? 0.85 : 0.4) && !dim) {
                 const fsize = Math.max(8, 10 * this.camera.zoom);
                 const font = `500 ${fsize}px 'Inter', sans-serif`;
 

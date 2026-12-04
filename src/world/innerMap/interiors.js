@@ -196,6 +196,8 @@ Object.assign(InnerMap, {
         if (this._spawnAnimals) this._spawnAnimals(game, worldTile, worldQ, worldR);
         // ...and the newcomers' beasts about their camp (world/innerMap/arrivalCamp.js)
         if (hasSettlement && this._campAnimals) this._campAnimals();
+        // The road's wayfarers: along an open hex's road, at a town's gates (world/innerMap/wildRoads.js)
+        if (this._roadFolkEnter) this._roadFolkEnter(game, worldTile, worldQ, worldR);
         // The season on the ground: ice, mud, the going, the fair or the bonfire (world/innerMap/streetSeasons.js)
         if (this._bindStreetSeason) this._bindStreetSeason(game.world, worldTile, worldQ, worldR);
         // The miners at your works, picks swinging (world/innerMap/mineYards.js)

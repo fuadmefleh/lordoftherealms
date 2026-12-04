@@ -91,6 +91,26 @@ Object.assign(ActionMenu, {
             html += card(body, { icon: '🚩', title: `<span style="color:#e0846a;">Under siege by ${esc(siege.hostName)}</span>`, tone: 'bad' });
         }
 
+        // ── The town's purse (deposit and draw, at the holding) ──
+        const tp = Holdings.purse(player, world, q, r);
+        {
+            const rows = [];
+            for (const g of [100, 500, 2000]) {
+                rows.push(smallBtn(present && player.gold >= g, `window._holding.deposit(${g})`, `+${g}`));
+            }
+            const draws = [];
+            const cap = tp == null ? 0 : Math.floor(tp / 2);
+            for (const g of [100, 500, 2000]) draws.push(smallBtn(present && g <= cap, `window._holding.drawPurse(${g})`, `−${g}`));
+            if (cap > 0 && ![100, 500, 2000].includes(cap)) draws.push(smallBtn(present, `window._holding.drawPurse(${cap})`, `half (${cap})`));
+            html += sectionHead("💰 The town's purse");
+            html += kv('In the purse', tp == null ? 'none (it trades in kind)' : `${Utils.formatGold(tp)}g`);
+            html += rowList([
+                { icon: '⬇️', name: 'Put coin in', desc: 'pays its wages and buys its goods; the people take heart', side: rows.join('') },
+                { icon: '⬆️', name: 'Draw coin out', desc: 'half of what it holds at most; the people grumble', side: draws.join('') },
+            ]);
+            if (!present) html += '<div style="font-size:10.5px; color:#9d937c; margin-top:-4px;">You must be at the holding to hand over or draw coin.</div>';
+        }
+
         // ── Stats summary ──
         html += sectionHead('The town');
         html += '<div style="display:grid; grid-template-columns:1fr 1fr; column-gap:18px; margin-bottom:8px;">';
@@ -243,6 +263,8 @@ Object.assign(ActionMenu, {
             station: (type, n) => after('🛡️ Garrison', Holdings.stationTroops(player, world, q, r, type, n)),
             withdraw: (type, n) => after('🛡️ Garrison', Holdings.withdrawTroops(player, world, q, r, type, n)),
             parley: () => after('🤝 Parley', Holdings.parley(player, world, q, r)),
+            deposit: (g) => after('💰 Town purse', Holdings.deposit(player, world, q, r, g)),
+            drawPurse: (g) => after('💰 Town purse', Holdings.withdraw(player, world, q, r, g)),
             crush: () => {
                 const hold = world.getTile(q, r).settlement.holding;
                 if (!hold || !hold.rebellion) return;
